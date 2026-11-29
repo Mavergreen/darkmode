@@ -234,6 +234,31 @@ static void gate_draw_widget(CGContextRef c, CGRect f, NSString *widget) {
 }
 @end
 
+/* The Dock's shelf as the window server draws it: the brightness plane
+   the Dock sends for its side shelf (level 219), through dm.dock.v1's
+   ds_dock_mirror_properties (looked up in gate_payload), filled at the
+   level it comes back with. */
+@interface GateDockShelfView : NSView @end
+@implementation GateDockShelfView
+- (void)drawRect:(NSRect)r {
+    (void)r;
+    typedef CFDictionaryRef (*props_fn)(CFDictionaryRef, int);
+    props_fn f = gate_payload ? (props_fn)dlsym(gate_payload, "ds_dock_mirror_properties") : NULL;
+    UInt8 level = 219;
+    CFDataRef plane = CFDataCreate(NULL, &level, 1);
+    const void *k[] = { CFSTR("com.apple.MagicMirrorGradient") }, *v[] = { plane };
+    CFDictionaryRef props = CFDictionaryCreate(NULL, k, v, 1, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+    CFRelease(plane);
+    CFDictionaryRef sent = f ? f(props, 1) : CFRetain(props);
+    CFDataRef p = sent ? CFDictionaryGetValue(sent, CFSTR("com.apple.MagicMirrorGradient")) : NULL;
+    if (p && CFDataGetLength(p)) level = CFDataGetBytePtr(p)[0];
+    if (sent) CFRelease(sent);
+    CFRelease(props);
+    [[NSColor colorWithDeviceWhite:level / 255.0 alpha:1] setFill];
+    NSRectFill([self bounds]);
+}
+@end
+
 int gate_catalogue(const gate_entry **out) {
     static gate_entry cat[] = {
         { "button.push", nil,
@@ -376,6 +401,10 @@ int gate_catalogue(const gate_entry **out) {
         { "statusitems.cell", nil,
           { RECT("glyph", GATE_BRIGHTEST, 0, 0, 3, 3, 1, 1, -6, -6) },
           { { "glyph > 0.8", "a status item's template glyph is white in dark (dm.statusitems.v1)" } } },
+        /* the Dock's shelf (VM only, ours only: native's is not drawn by an app; dm.dock.v1) */
+        { "dock.shelf", nil,
+          { AT("shelf", 0.5, 0.5, 0, 0) },
+          { { "shelf < 0.35", "the Dock's shelf is dark in dark (dm.dock.v1; provisional values)" } } },
     };
     static int ready;
     if (!ready) {
@@ -418,6 +447,7 @@ int gate_catalogue(const gate_entry **out) {
         cat[36].build = [^NSView *{ return [[NSClassFromString(@"DMGateNoSuchView") alloc] init]; } copy];
         cat[37].build = [^NSView *{ return [[GateMenuBarView alloc] initWithFrame:NSMakeRect(0, 0, 120, 22)]; } copy];
         cat[38].build = [^NSView *{ return [[GateStatusCellView alloc] initWithFrame:NSMakeRect(0, 0, 24, 22)]; } copy];
+        cat[39].build = [^NSView *{ return [[GateDockShelfView alloc] initWithFrame:NSMakeRect(0, 0, 300, 43)]; } copy];
         ready = 1;
     }
     *out = cat;

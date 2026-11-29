@@ -19,6 +19,7 @@
 #include "ds_params.h"
 #include "ds_menubar.h"
 #include "ds_statusitems.h"
+#include "ds_dock.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -37,13 +38,16 @@
    effect that could perturb a mis-injected faceless process, possibly off the
    main thread). NSApp is non-nil only once the app itself created its NSApp, so
    reading it never allocates. Pure C — GC-neutral. */
+static int ds_is_dock(void) {
+    CFBundleRef main = CFBundleGetMainBundle();
+    CFStringRef id = main ? CFBundleGetIdentifier(main) : NULL;
+    return id && CFEqual(id, CFSTR("com.apple.dock"));
+}
 static int ds_target_process(void) {
     id *nsapp = (id *)dlsym(RTLD_DEFAULT, "NSApp");   /* AppKit's global; NULL if no AppKit */
     if (nsapp && *nsapp != 0) return 1;
     /* The Dock has no AppKit: admitted for the system fixes only (ds_params_system_process) */
-    CFBundleRef main = CFBundleGetMainBundle();
-    CFStringRef id = main ? CFBundleGetIdentifier(main) : NULL;
-    if (id && CFEqual(id, CFSTR("com.apple.dock"))) return 1;
+    if (ds_is_dock()) return 1;
     /* Out-of-process prefpane XPC host (NSRemoteView): themed since Sub-project 1,
        but may not expose a conventional NSApp — accept it by exe path so the
        System Preferences path keeps working. */
@@ -188,12 +192,15 @@ static void app_install(void) {
 /* The system fixes (proof/CONTRACT.md, scope "system"): every process the
    payload loads into gets them, proven or not. */
 static void ds_system_install(void) {
-    ds_menubar_install(!ds_params_proven());   /* an unproven app has no CUIDraw replacement of its own */
+    /* the Dock has no menu bar of its own */
+    if (!ds_is_dock()) ds_menubar_install(!ds_params_proven());   /* an unproven app has no CUIDraw replacement of its own */
     ds_statusitems_install();
+    ds_dock_install(dm_mode_is_dark());
 }
 static void ds_system_apply(int dark) {
     ds_menubar_apply(dark);
     ds_statusitems_apply(dark);
+    ds_dock_apply(dark);
 }
 
 /* An app the bundle's parameters list as proven (or every app, until

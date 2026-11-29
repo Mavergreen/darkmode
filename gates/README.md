@@ -33,6 +33,7 @@ Native Dark Mode on the host is the oracle: rules are proved there
 |---|---|---|
 | VM | `make check` | the whole suite, `it_catalogue` among it (`CATALOGUE OK`) |
 | VM | `sh it_statusitems.sh` (in a built tree, our MIP turn) | dm.statusitems.v1 in the real SystemUIServer and Notification Center: every status item light in dark, stock in light, no crash (`ITSTATUSITEMS-SUI OK`); not in `make check`, it takes MIP |
+| VM | `sh it_dock.sh` (in a built tree, our MIP turn) | dm.dock.v1 in the real Dock: the shelf dark in dark and stock in light across switches without a restart, on the left too, the running lights showing, Launchpad its own, no crash (`ITDOCK OK`); not in `make check`, it takes MIP |
 | VM | `IT_DUMP=/tmp/x ./it_catalogue` | also writes each entry's light and dark renders and a contact sheet |
 | host | `sh gates/reference.sh` | proves every rule on native DarkAqua; writes `reference/macos-<ver>.txt` and a contact sheet |
 | host | `make gates-check` | fails when a gate source (`catalogue.m`, the harness, the rule language) changed since the reference was written |

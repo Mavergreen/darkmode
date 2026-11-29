@@ -275,6 +275,16 @@
     "statusitems.cell"
    ],
    "module": "ds_statusitems.c"
+  },
+  {
+   "id": "dm.dock.v1",
+   "kinds": [],
+   "scope": "system",
+   "params": [],
+   "catalogue": [
+    "dock.shelf"
+   ],
+   "module": "ds_dock.c"
   }
  ]
 }

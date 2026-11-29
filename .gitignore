@@ -37,3 +37,6 @@ it_rebind_late.dylib
 test_statusitems
 test_statusitems-host
 it_statusitems
+test_dock
+test_dock-host
+it_dock
