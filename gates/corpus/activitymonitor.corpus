@@ -1,0 +1,4 @@
+# Activity Monitor: the process table and its tab bar
+app com.apple.ActivityMonitor
+state launch
+  wait 4

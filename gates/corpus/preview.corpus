@@ -1,0 +1,5 @@
+# Preview: an image, with its toolbar
+app com.apple.Preview
+state image
+  open /Library/Desktop Pictures/Wave.jpg
+  wait 3

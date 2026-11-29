@@ -1,0 +1,27 @@
+COVERAGE HOLES (passed / unhandled / unaffected, by frequency)
+widgets (CUIDraw PASS):
+  (none)
+colors (NSColor handled=0):
+  selectedControlColor             x5
+  gridColor                        x4
+  knobColor                        x4
+  scrollBarColor                   x4
+  selectedMenuItemColor            x4
+  selectedTextBackgroundColor      x4
+  textBackgroundColor              x4
+views (affected=0):
+  NSKVONotifying_TDesktopIcon      x1
+  TBasicImageView                  x1
+  TDesktopIconSelectionView        x1
+  TDesktopSubtitleTextField        x1
+  TDesktopTitleBubbleView          x1
+  TDesktopView                     x1
+  TUpdateLayerView                 x1
+
+FIDELITY DELTAS vs reference/catalogues/macos-26.5.2.dark
+  windowBackgroundColor        ours 0.16,0.16,0.17  ref 0.118,0.118,0.118  d0.052
+  controlColor                 ours 0.24,0.24,0.25  ref 1.000,1.000,1.000  d0.760
+  controlBackgroundColor       ours 0.24,0.24,0.25  ref 0.118,0.118,0.118  d0.132
+  textColor                    ours 0.90,0.90,0.92  ref 1.000,1.000,1.000  d0.100
+  controlTextColor             ours 0.90,0.90,0.92  ref 1.000,1.000,1.000  d0.100
+  headerTextColor              ours 0.90,0.90,0.92  ref 1.000,1.000,1.000  d0.100

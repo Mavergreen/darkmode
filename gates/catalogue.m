@@ -1,0 +1,278 @@
+#include "catalogue.h"
+
+/* The catalogue: one entry per class of object found wrong in dark.
+   Probes are placed relative to the control's own bounds, so a probe means
+   the same part on 10.9 and on the host. Rules are relations proved on host
+   DarkAqua (gates/reference.sh); "ours only" marks where we keep 10.9 on
+   purpose. Adding a class = adding an entry here, then rerunning
+   gates/reference.sh on the host and it_catalogue on the VM.
+   The CoreUI widgets the entries draw, for corpus.sh's WIDGET report (a
+   widget an app draws that is not listed here is a candidate entry): */
+/* widgets: pushbutton kCUIWidgetButtonRoundHelp popupbutton combobox segmentedbutton kCUIWidgetFrameColorWell kCUIWidgetButtonComboBoxTextured kCUIWidgetButtonPopUpTextured kCUIWidgetButtonSegmentedSCurve */
+
+#define AT(n, fx, fy, dx, dy)               { n, GATE_AT, fx, fy, dx, dy, 0, 0, 0, 0 }
+#define RECT(n, m, fx, fy, dx, dy, fw, fh, dw, dh) { n, m, fx, fy, dx, dy, fw, fh, dw, dh }
+
+static NSView *button(NSBezelStyle style, CGFloat w, CGFloat h) {
+    NSButton *b = [[NSButton alloc] initWithFrame:NSMakeRect(0, 0, w, h)];
+    [b setBezelStyle:style];
+    [b setTitle:@""];
+    return b;
+}
+
+/* A legacy scroll bar over content: the scroller's own slot and knob
+   drawing (the methods ds_scroller replaces on 10.9) over a textBackground
+   fill. Drawn directly because the modern host leaves scroll bars out of a
+   view snapshot. */
+@interface GateScrollerView : NSView { NSScroller *s; } @end
+@implementation GateScrollerView
+- (id)initWithFrame:(NSRect)f {
+    if ((self = [super initWithFrame:f])) {
+        s = [[NSScroller alloc] initWithFrame:[self bounds]];
+        if ([s respondsToSelector:@selector(setScrollerStyle:)]) [s setScrollerStyle:NSScrollerStyleLegacy];
+        [s setKnobProportion:0.2]; [s setDoubleValue:0]; [s setEnabled:YES];
+    }
+    return self;
+}
+- (void)drawRect:(NSRect)r {
+    [[NSColor textBackgroundColor] set]; NSRectFill([self bounds]);
+    [s setFrame:[self bounds]];
+    [s drawKnobSlotInRect:[self bounds] highlight:NO];
+    [s drawKnob];
+}
+@end
+static void small(NSControl *c) { [[c cell] setControlSize:NSSmallControlSize]; [c setFont:[NSFont systemFontOfSize:11]]; }
+static NSView *popup(void) {
+    NSPopUpButton *p = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(0, 0, 100, 22) pullsDown:NO];
+    small(p); [p addItemWithTitle:@"H"];
+    return p;
+}
+static NSView *combo(CGFloat h, BOOL sm) {
+    NSComboBox *c = [[NSComboBox alloc] initWithFrame:NSMakeRect(0, 0, 70, h)];
+    if (sm) small(c); else [c setFont:[NSFont systemFontOfSize:11]];
+    [c setStringValue:@"88"];
+    return c;
+}
+static NSView *segments(CGFloat h, NSSegmentStyle style, NSSegmentSwitchTracking tracking, NSInteger selected) {
+    NSSegmentedControl *s = [[NSSegmentedControl alloc] initWithFrame:NSMakeRect(0, 0, 126, h)];
+    [[s cell] setControlSize:NSSmallControlSize];
+    if (style != NSSegmentStyleAutomatic) [s setSegmentStyle:style];
+    [s setSegmentCount:3];
+    [[s cell] setTrackingMode:tracking];
+    NSArray *labels = [NSArray arrayWithObjects:@"B", @"I", @"U", nil];
+    for (NSInteger i = 0; i < 3; i++) { [s setLabel:[labels objectAtIndex:i] forSegment:i]; [s setWidth:40 forSegment:i]; }
+    if (selected >= 0) [s setSelectedSegment:selected];
+    return s;
+}
+/* a titled window, not key, its frame view: the title bar, its title, the
+   window's own background below */
+static NSView *titled(NSUInteger extra) {
+    NSWindow *w = [[NSWindow alloc] initWithContentRect:NSMakeRect(200, 200, 300, 80)
+        styleMask:NSTitledWindowMask | NSClosableWindowMask | extra backing:NSBackingStoreBuffered defer:NO];
+    [w setReleasedWhenClosed:NO];
+    [w setTitle:@"MMMMMMMM"];
+    if (extra & NSTexturedBackgroundWindowMask) {   /* a bottom bar, as Font Book's */
+        [w setAutorecalculatesContentBorderThickness:NO forEdge:NSMinYEdge];
+        [w setContentBorderThickness:22 forEdge:NSMinYEdge];
+    }
+    return [[w contentView] superview];
+}
+static NSView *searchfield(void) {
+    NSSearchField *f = [[NSSearchField alloc] initWithFrame:NSMakeRect(0, 0, 160, 22)];
+    return f;
+}
+/* an unchecked checkbox or radio button with no title: the view is its box */
+static NSView *toggle(NSButtonType t, NSInteger state) {
+    NSButton *b = [[NSButton alloc] initWithFrame:NSMakeRect(0, 0, 18, 18)];
+    [b setButtonType:t];
+    [b setTitle:@""];
+    [b setState:state];
+    return b;
+}
+/* a textured button with a title, as Calendar's "Calendars" and Mail's */
+static NSView *textured_titled(void) {
+    NSButton *b = (NSButton *)button(NSTexturedRoundedBezelStyle, 80, 25);
+    [b setTitle:@"MMMM"];
+    return b;
+}
+/* a textured pop-up with a title (TextEdit's font and style pop-ups) */
+static NSView *textured_popup_titled(void) {
+    NSPopUpButton *p = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(0, 0, 100, 25) pullsDown:NO];
+    [p setBezelStyle:NSTexturedRoundedBezelStyle];
+    [p addItemWithTitle:@"MMMM"];
+    return p;
+}
+/* a flipped container, as TextEdit's format bar (__NSInspectorBarView) is:
+   CoreUI is then asked to draw flipped */
+@interface GateFlipped : NSView @end
+@implementation GateFlipped
+- (BOOL)isFlipped { return YES; }
+@end
+/* a combo box with the textured cell (TextEdit's font-size field), at its
+   size and control size, in a flipped view */
+static NSView *textured_combo_live(void) {
+    Class tc = NSClassFromString(@"NSTexturedComboBox");   /* 10.9's; not the host's */
+    NSComboBox *c = [[(tc ? tc : [NSComboBox class]) alloc] initWithFrame:NSMakeRect(0, 0, 45, 19)];
+    Class k = NSClassFromString(@"NSTexturedComboBoxCell");
+    if (k && ![[c cell] isKindOfClass:k]) [c setCell:[[k alloc] initTextCell:@"12"]];
+    [[c cell] setControlSize:NSMiniControlSize];   /* TextEdit's format bar: mini */
+    [[c cell] setBezeled:YES]; [[c cell] setEditable:YES];   /* as a combo box's own cell */
+    [c setFont:[NSFont systemFontOfSize:[NSFont systemFontSizeForControlSize:NSMiniControlSize]]];
+    [c setStringValue:@"12"];
+    GateFlipped *f = [[GateFlipped alloc] initWithFrame:[c frame]];
+    [f setWantsLayer:YES];   /* TextEdit's format bar draws through a layer */
+    [f addSubview:c];
+    return f;
+}
+static NSView *colorwell(void) {
+    NSColorWell *w = [[NSColorWell alloc] initWithFrame:NSMakeRect(0, 0, 40, 22)];
+    [w setColor:[NSColor blackColor]];
+    return w;
+}
+
+int gate_catalogue(const gate_entry **out) {
+    static gate_entry cat[] = {
+        { "button.push", nil,
+          { AT("face", 0, 0.5, 12, 0), AT("corner", 0, 0, 1, 1), AT("below", 0.5, 1, 0, -1) },
+          { { "face ~ over(surface, 0.07) +- 0.05", NULL },
+            { "corner ~ surface +- 0.03", "10.9's bezel shape, not the whole frame" },
+            { "below < 0.3", NULL } } },
+        { "button.help", nil,
+          { AT("face", 0, 0.5, 5, 0), RECT("glyph", GATE_BRIGHTEST, 0, 0, 8, 7, 1, 1, -16, -14), AT("corner", 0, 0, 1, 1) },
+          { { "face < 0.3", NULL },
+            { "glyph > face + 0.3", NULL },
+            { "corner ~ surface +- 0.03", "10.9's round shape, not the whole frame" } } },
+        /* legacy scroll bars sit on content (textBackgroundColor), which we draw
+           as native's 0.118, so their values compare directly: native track
+           7% of white 0.789 over it (~0.165), knob 54% of white over that (~0.61) */
+        /* along each bar's centre line: the darkest point is the track, the
+           brightest the knob, wherever the knob sits */
+        { "scroller.legacy.vertical", nil,
+          { RECT("track", GATE_DARKEST, 0.5, 0, 0, 4, 0, 1, 1, -8),
+            RECT("knob", GATE_BRIGHTEST, 0.5, 0, 0, 4, 0, 1, 1, -8) },
+          { { "track ~ 0.165 +- 0.04", NULL }, { "knob ~ 0.61 +- 0.06", NULL } } },
+        { "scroller.legacy.horizontal", nil,
+          { RECT("track", GATE_DARKEST, 0, 0.5, 4, 0, 1, 0, -8, 1),
+            RECT("knob", GATE_BRIGHTEST, 0, 0.5, 4, 0, 1, 0, -8, 1) },
+          { { "track ~ 0.165 +- 0.04", NULL }, { "knob ~ 0.61 +- 0.06", NULL } } },
+        /* a format bar's controls (10.9 TextEdit's ruler): reference/dump/ribbon.swift */
+        { "popup.small", nil,
+          { AT("face", 0.5, 0.5, 0, 0), RECT("title", GATE_BRIGHTEST, 0, 0, 6, 4, 0, 0, 20, 14),
+            AT("corner", 0, 0, 1, 1), RECT("arrows", GATE_BRIGHTEST, 1, 0, -18, 3, 0, 0, 14, 16) },
+          { { "face ~ over(surface, 0.07) +- 0.05", NULL }, { "title > face + 0.4", NULL },
+            { "corner ~ surface +- 0.03", "10.9's rounded bezel, not the whole frame" },
+            { "arrows > face + 0.3", NULL } } },
+        { "combo.small", nil,
+          { AT("field", 0, 0.5, 30, 0), RECT("text", GATE_BRIGHTEST, 0, 0, 2, 4, 0, 0, 22, 14),
+            AT("button", 1, 0.5, -4, 0), RECT("arrow", GATE_BRIGHTEST, 1, 0, -14, 4, 0, 0, 10, 14) },
+          { { "field < surface - 0.01", NULL }, { "field > 0.05", NULL }, { "text > field + 0.4", NULL },
+            { "button < 0.35", NULL }, { "arrow > button + 0.3", NULL } } },
+        { "combo.19pt", nil,
+          { AT("field", 0, 0.5, 30, 0), RECT("text", GATE_BRIGHTEST, 0, 0, 2, 3, 0, 0, 22, 13) },
+          { { "field < 0.3", NULL }, { "text > field + 0.4", NULL } } },
+        { "segment.small.selectone", nil,
+          { AT("selected", 0, 0.5, 8, 0), AT("unselected", 0, 0.5, 88, 0),
+            RECT("glyph", GATE_BRIGHTEST, 0, 0, 92, 4, 0, 0, 22, 14) },
+          { { "unselected ~ over(surface, 0.07) +- 0.05", NULL },
+            { "selected ~ over(surface, 0.195) +- 0.06", NULL },
+            { "glyph > unselected + 0.4", NULL } } },
+        { "segment.textured.selectany", nil,
+          { AT("face", 0, 0.5, 88, 0), RECT("glyph", GATE_BRIGHTEST, 0, 0, 92, 2, 0, 0, 22, 13) },
+          { { "face < 0.35", NULL }, { "glyph > 0.75", NULL } } },
+        /* unchecked: the box's middle, against the window around it.
+           Native: a well a step lighter than the window, 0.204 over 0.118 */
+        { "checkbox", nil,
+          { AT("box", 0.5, 0.5, 0, 0) },
+          { { "box > surface + 0.03", NULL }, { "box < surface + 0.2", NULL } } },
+        { "radio", nil,
+          { AT("box", 0.5, 0.5, 0, 0) },
+          { { "box > surface + 0.03", NULL }, { "box < surface + 0.2", NULL } } },
+        /* checked (in a window that is not key, so no accent colour): the
+           face is the darkest point inside the box, the mark the brightest.
+           Native: face 0.15 over the window, a near-white mark */
+        { "checkbox.on", nil,
+          { RECT("face", GATE_DARKEST, 0, 0, 4, 6, 0, 0, 9, 5), RECT("mark", GATE_BRIGHTEST, 0, 0, 2, 2, 0, 0, 13, 13) },
+          { { "face > surface + 0.1", NULL }, { "face < surface + 0.3", NULL }, { "mark > 0.8", NULL } } },
+        { "radio.on", nil,
+          { RECT("face", GATE_DARKEST, 0, 0, 4, 6, 0, 0, 9, 5), RECT("mark", GATE_BRIGHTEST, 0, 0, 2, 2, 0, 0, 13, 13) },
+          { { "face > surface + 0.1", NULL }, { "face < surface + 0.3", NULL }, { "mark > 0.8", NULL } } },
+        /* its title, the brightest point across the letters: light, as
+           a push button's (native 0.83 on the face) */
+        { "button.textured.title", nil,
+          { RECT("title", GATE_BRIGHTEST, 0.5, 0.5, -16, -4, 0, 0, 32, 8), AT("face", 0, 0.5, 6, 0) },
+          { { "title > face + 0.4", NULL } } },
+        { "popup.textured.title", nil,   /* its title, left of the arrows */
+          { RECT("title", GATE_BRIGHTEST, 0, 0.5, 8, -4, 0, 0, 40, 8), AT("face", 0, 0.5, 5, 0) },
+          { { "title > face + 0.4", NULL } } },
+        { "combo.textured.live", nil,   /* the field, past its text and short of the arrow, and its text */
+          { AT("field", 0, 0.5, 20, 0), RECT("text", GATE_BRIGHTEST, 0, 0.5, 4, -5, 0, 0, 12, 10) },
+          { { "field < 0.35", NULL }, { "text > field + 0.4", NULL } } },
+        { "colorwell", nil,
+          { AT("frame", 0.5, 0, 0, 2) },
+          { { "frame < 0.35", NULL } } },
+        /* pinned: artwork recorded from TextEdit's format bar (at the VM's 2x
+           device pixels, so probes are fractions), relit by the payload;
+           their relations come from the native entries named */
+        { "combo.textured", nil,
+          { AT("face", 0.3, 0.5, 0, 0), RECT("arrow", GATE_BRIGHTEST, 0.72, 0.2, 0, 0, 0.22, 0.6, 0, 0) },
+          { { "face < 0.35", "pinned artwork; relations from combo.small" },
+            { "arrow > face + 0.3", "pinned artwork; relations from combo.small" } },
+          "combo.small", "kCUIWidgetButtonComboBoxTextured-normal" },
+        { "popup.textured", nil,
+          { AT("face", 0.5, 0.5, 0, 0), RECT("arrows", GATE_BRIGHTEST, 0.84, 0.15, 0, 0, 0.12, 0.7, 0, 0) },
+          { { "face ~ over(surface, 0.07) +- 0.05", "pinned artwork; relations from popup.small" },
+            { "arrows > face + 0.3", "pinned artwork; relations from popup.small" } },
+          "popup.small", "kCUIWidgetButtonPopUpTextured-normal" },
+        { "segment.scurve", nil,
+          { AT("face", 0.5, 0.5, 0, 0) },
+          { { "face ~ over(surface, 0.07) +- 0.05", "pinned artwork; relations from segment.small.selectone" } },
+          "segment.small.selectone", "kCUIWidgetButtonSegmentedSCurve-normal" },
+        /* an empty search field (Mail's, Calendar's, Contacts' toolbars):
+           its well past the magnifier, and its frame's lower edge */
+        { "searchfield", nil,
+          { AT("well", 0.6, 0.5, 0, 0), AT("edge", 0.6, 1, 0, -1) },
+          { { "well < surface - 0.01", NULL }, { "well > 0.05", NULL } } },
+        /* windows, not key: probes from the frame's top left, in points. Native's
+           bar is the window's own grey, and a title in a window that is not key
+           is dim (tertiary-label-like): visible, well short of a key title */
+        { "window.titled", nil,
+          { AT("bar", 0.85, 0, 0, 11), RECT("title", GATE_BRIGHTEST, 0.5, 0, -40, 4, 0, 0, 80, 14),
+            AT("body", 0.5, 1, 0, -10) },
+          { { "bar ~ body +- 0.03", NULL }, { "title > bar + 0.08", NULL }, { "title < bar + 0.3", NULL } } },
+        { "window.textured", nil,
+          { AT("bar", 0.85, 0, 0, 11), RECT("title", GATE_BRIGHTEST, 0.5, 0, -40, 4, 0, 0, 80, 14),
+            AT("body", 0.5, 1, 0, -10) },
+          { { "bar < 0.3", NULL }, { "title > bar + 0.08", NULL }, { "title < bar + 0.3", NULL } } },
+        { "button.absent", nil, { AT("x", 0, 0, 0, 0) }, { { "x > 0", NULL } } },   /* proves a missing class is a SKIP */
+    };
+    static int ready;
+    if (!ready) {
+        cat[0].build = [^NSView *{ return button(NSRoundedBezelStyle, 100, 32); } copy];
+        cat[1].build = [^NSView *{ return button(NSHelpButtonBezelStyle, 25, 25); } copy];
+        cat[2].build = [^NSView *{ return [[GateScrollerView alloc] initWithFrame:NSMakeRect(0, 0, 15, 200)]; } copy];
+        cat[3].build = [^NSView *{ return [[GateScrollerView alloc] initWithFrame:NSMakeRect(0, 0, 200, 15)]; } copy];
+        cat[4].build = [^NSView *{ return popup(); } copy];
+        cat[5].build = [^NSView *{ return combo(22, YES); } copy];
+        cat[6].build = [^NSView *{ return combo(19, NO); } copy];
+        cat[7].build = [^NSView *{ return segments(22, NSSegmentStyleAutomatic, NSSegmentSwitchTrackingSelectOne, 0); } copy];
+        cat[8].build = [^NSView *{ return segments(17, NSSegmentStyleTexturedRounded, NSSegmentSwitchTrackingSelectAny, -1); } copy];
+        cat[9].build = [^NSView *{ return toggle(NSSwitchButton, NSOffState); } copy];
+        cat[10].build = [^NSView *{ return toggle(NSRadioButton, NSOffState); } copy];
+        cat[11].build = [^NSView *{ return toggle(NSSwitchButton, NSOnState); } copy];
+        cat[12].build = [^NSView *{ return toggle(NSRadioButton, NSOnState); } copy];
+        cat[13].build = [^NSView *{ return textured_titled(); } copy];
+        cat[14].build = [^NSView *{ return textured_popup_titled(); } copy];
+        cat[15].build = [^NSView *{ return textured_combo_live(); } copy];
+        cat[16].build = [^NSView *{ return colorwell(); } copy];
+        cat[17].build = [^NSView *{ return gate_pinned_view(cat[17].fixture, "kCUIWidgetButtonComboBoxTextured", -1); } copy];
+        cat[18].build = [^NSView *{ return gate_pinned_view(cat[18].fixture, "kCUIWidgetButtonPopUpTextured", -1); } copy];
+        cat[19].build = [^NSView *{ return gate_pinned_view(cat[19].fixture, "kCUIWidgetButtonSegmentedSCurve", 0); } copy];
+        cat[20].build = [^NSView *{ return searchfield(); } copy];
+        cat[21].build = [^NSView *{ return titled(0); } copy];
+        cat[22].build = [^NSView *{ return titled(NSTexturedBackgroundWindowMask); } copy];
+        cat[23].build = [^NSView *{ return [[NSClassFromString(@"DMGateNoSuchView") alloc] init]; } copy];
+        ready = 1;
+    }
+    *out = cat;
+    return (int)(sizeof cat / sizeof cat[0]);
+}

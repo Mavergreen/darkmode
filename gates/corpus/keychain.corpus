@@ -1,0 +1,5 @@
+# Keychain Access: the item list, with dmgate-Keychain's item in it
+app com.apple.keychainaccess
+fixture keychain
+state list
+  wait 3

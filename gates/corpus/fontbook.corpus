@@ -1,0 +1,4 @@
+# Font Book: the font list and sample
+app com.apple.FontBook
+state launch
+  wait 3

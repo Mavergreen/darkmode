@@ -1,0 +1,268 @@
+#import <Cocoa/Cocoa.h>
+#import <QuartzCore/QuartzCore.h>
+#include <objc/runtime.h>
+#include <objc/message.h>
+#include <stdlib.h>
+#include "ds_occurrence.h"
+#include "ds_paint.h"
+
+/* Integration test for ds_occurrence. Stands in for CalendarDraw's
+   +[CalDrawImageRendering cachedImageForOccurrenceColor:options:], which
+   renders an event's box as a pale tile of its calendar colour with a
+   darker border (Calendar's week view sets it as the box's layer contents).
+   Last line: OCCURRENCE OK / OCCURRENCE FAIL. */
+
+static int g_fail = 0;
+static void expect(const char *label, int ok) {
+    printf("%-60s %s\n", label, ok ? "ok" : "FAIL");
+    if (!ok) g_fail = 1;
+}
+
+static NSImage *g_tile;
+static id tile(id s, SEL c, id color, id options) { (void)s; (void)c; (void)color; (void)options; return g_tile; }
+
+/* CalendarDraw's tiles are an NSImage subclass that also answers the colour
+   to smooth text over it with (refreshAppearance asks a month bar's) */
+static NSColor *g_tile_smoothing;
+static id tile_smoothing(id s, SEL c) { (void)s; (void)c; return g_tile_smoothing; }
+
+/* a 2x tile, 8x8 points: pale lilac inside a dark purple border */
+static NSImage *make_tile(void) {
+    NSBitmapImageRep *rep = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL pixelsWide:16 pixelsHigh:16
+        bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES isPlanar:NO colorSpaceName:NSDeviceRGBColorSpace bytesPerRow:0 bitsPerPixel:0];
+    for (int y = 0; y < 16; y++) for (int x = 0; x < 16; x++) {
+        int edge = x < 2 || y < 2 || x > 13 || y > 13;
+        [rep setColor:edge ? [NSColor colorWithDeviceRed:0.45 green:0.20 blue:0.55 alpha:1]
+                           : [NSColor colorWithDeviceRed:0.85 green:0.78 blue:0.92 alpha:1] atX:x y:y];
+    }
+    [rep setSize:NSMakeSize(8, 8)];
+    Class sub = objc_allocateClassPair([NSImage class], "CalDrawTileImage", 0);
+    class_addMethod(sub, @selector(fontSmoothingColor), (IMP)tile_smoothing, "@16@0:8");
+    objc_registerClassPair(sub);
+    g_tile_smoothing = [NSColor colorWithDeviceRed:0.85 green:0.78 blue:0.92 alpha:1];
+    NSImage *img = [[sub alloc] initWithSize:NSMakeSize(8, 8)];
+    [img addRepresentation:rep];
+    return img;
+}
+static NSColor *px(NSImage *img, int x, int y) {
+    CGImageRef cg = [img CGImageForProposedRect:NULL context:nil hints:nil];
+    if (!cg) return nil;
+    NSBitmapImageRep *r = [[NSBitmapImageRep alloc] initWithCGImage:cg];
+    return [[r colorAtX:x y:y] colorUsingColorSpaceName:NSDeviceRGBColorSpace];
+}
+static CGFloat lum(NSColor *c) { return c ? (c.redComponent + c.greenComponent + c.blueComponent) / 3 : -1; }
+
+/* Calendar's week-view hour lines: CalUIDayLayerGridlineView's layer is
+   filled with -_backgroundColor, a pattern colour (a CGColor) of light grey
+   lines on clear, one tile the height of the view */
+static CGColorRef g_grid;
+static CGColorRef grid_bg(id s, SEL c) { (void)s; (void)c; return g_grid; }
+static int g_grid_marked;
+static void grid_mark(id s, SEL c, BOOL f) {
+    if (f) g_grid_marked++;
+    struct objc_super sup = { s, [NSView class] };
+    ((void (*)(struct objc_super *, SEL, BOOL))objc_msgSendSuper)(&sup, c, f);
+}
+/* the pattern as the layer would show it, w x h points at 1x: its grey and alpha at (x, y from the top) */
+static void pattern_px(CGColorRef c, int w, int h, int x, int y, CGFloat *grey, CGFloat *alpha) {
+    unsigned char *px = calloc((size_t)w * h, 4);
+    CGColorSpaceRef sp = CGColorSpaceCreateDeviceRGB();
+    CGContextRef bc = CGBitmapContextCreate(px, w, h, 8, w * 4, sp, (CGBitmapInfo)kCGImageAlphaPremultipliedLast);
+    CGColorSpaceRelease(sp);
+    CGContextSetFillColorWithColor(bc, c);
+    CGContextFillRect(bc, CGRectMake(0, 0, w, h));
+    unsigned char *p = px + ((size_t)y * w + x) * 4;   /* bitmap rows run top down */
+    *alpha = p[3] / 255.0;
+    *grey = p[3] ? (p[0] + p[1] + p[2]) / 3.0 / p[3] : 0;
+    CGContextRelease(bc); free(px);
+}
+
+/* Calendar's faders: a CalUILayerBackedView whose updateLayer shows its
+   _image ivar, a named white-to-clear image (timeLineFaderWhiteTop, ...) */
+static NSImage *g_shown;
+static int g_fader_updates;
+static void fader_update(id s, SEL c) {
+    (void)c; g_fader_updates++;
+    g_shown = object_getIvar(s, class_getInstanceVariable(object_getClass(s), "_image"));
+}
+static NSImage *white_fade(NSString *name) {
+    NSImage *i = [NSImage imageWithSize:NSMakeSize(4, 20) flipped:NO drawingHandler:^BOOL(NSRect rr) {
+        [[[NSGradient alloc] initWithStartingColor:[NSColor whiteColor] endingColor:[NSColor clearColor]] drawInRect:rr angle:-90];
+        return YES; }];
+    [i setName:name];
+    return i;
+}
+
+/* Calendar's month view: an all-day event's bar, a CalUIDotOccurrence (a
+   CalUILayerBackedView), whose refreshAppearance stores CalendarDraw's
+   +[CalDrawMonthOccurrence backgroundImageForColor:...] as its image; only
+   its updateLayer puts that on the layer, and its redraw policy is Never */
+static id bar(id s, SEL c, id color, char sel, char reply, char maybe, char allday, char fl, char fr) {
+    (void)s; (void)c; (void)color; (void)sel; (void)reply; (void)maybe; (void)allday; (void)fl; (void)fr; return g_tile; }
+static NSImage *g_bar_stored, *g_bar_shown;
+static int g_bar_steps;   /* 1 = refreshed, 2 = then updated */
+static id g_bar_smoothing;
+static void dot_refresh(id s, SEL c) {
+    (void)s; (void)c;
+    g_bar_stored = ((id (*)(id, SEL, id, char, char, char, char, char, char))objc_msgSend)(objc_getClass("CalDrawMonthOccurrence"),
+        @selector(backgroundImageForColor:selected:needsReply:isStatusMaybe:isAllDay:flatLeft:flatRight:), nil, 0, 0, 0, 1, 0, 0);
+    g_bar_smoothing = [g_bar_stored performSelector:@selector(fontSmoothingColor)];   /* as Calendar does: throws if it cannot */
+    g_bar_steps = 1;
+}
+static void dot_update(id s, SEL c) { (void)s; (void)c; g_bar_shown = g_bar_stored; if (g_bar_steps == 1) g_bar_steps = 2; }
+
+int main(void) {
+    @autoreleasepool {
+        [NSApplication sharedApplication];
+        g_tile = make_tile();
+        Class r = objc_allocateClassPair([NSObject class], "CalDrawImageRendering", 0);
+        objc_registerClassPair(r);
+        class_addMethod(object_getClass(r), @selector(cachedImageForOccurrenceColor:options:), (IMP)tile, "@32@0:8@16@24"   /* as on 10.9: options is an object */);
+        ds_occurrence_install();
+        ds_occurrence_install();   /* idempotent */
+        id (*get)(id, SEL, id, id) = (id (*)(id, SEL, id, id))objc_msgSend;
+        SEL s = @selector(cachedImageForOccurrenceColor:options:);
+
+        expect("inactive: the app's own tile", get(r, s, nil, 0) == g_tile);
+        ds_set_active(1);
+        NSImage *d = get(r, s, nil, 0);
+        expect("active: another tile", d && d != g_tile);
+        expect("active: same size in points", d && NSEqualSizes([d size], [g_tile size]));
+        NSColor *fill = px(d, 8, 8), *edge = px(d, 0, 8);
+        printf("  dark tile: fill %.2f, border %.2f\n", lum(fill), lum(edge));
+        expect("active: the pale fill is dark", lum(fill) >= 0 && lum(fill) < 0.3);
+        expect("active: ... and keeps its hue (blue over green)", fill && fill.blueComponent > fill.greenComponent);
+        expect("active: the dark border is light", lum(edge) > 0.5);
+        expect("active: asked again, the same dark tile", get(r, s, nil, 0) == d);
+        ds_set_active(0);
+        expect("inactive again: the app's own tile", get(r, s, nil, 0) == g_tile);
+
+        Class mo = objc_allocateClassPair([NSObject class], "CalDrawMonthOccurrence", 0);
+        objc_registerClassPair(mo);
+        class_addMethod(object_getClass(mo), @selector(backgroundImageForColor:selected:needsReply:isStatusMaybe:isAllDay:flatLeft:flatRight:),
+                        (IMP)bar, "@48@0:8@16c24c28c32c36c40c44");
+        ds_occurrence_install();
+        id (*getbar)(id, SEL, id, char, char, char, char, char, char) = (id (*)(id, SEL, id, char, char, char, char, char, char))objc_msgSend;
+        SEL bs = @selector(backgroundImageForColor:selected:needsReply:isStatusMaybe:isAllDay:flatLeft:flatRight:);
+        expect("inactive: the app's own month bar", getbar(mo, bs, nil, 0, 0, 0, 1, 0, 0) == g_tile);
+        ds_set_active(1);
+        NSImage *db = getbar(mo, bs, nil, 0, 0, 0, 1, 0, 0);
+        expect("active: the month bar is the dark tile", db && db != g_tile && db == d);
+        expect("active: ... and answers what the app's tile answers",
+               [db respondsToSelector:@selector(fontSmoothingColor)] && [db performSelector:@selector(fontSmoothingColor)] == g_tile_smoothing);
+        ds_set_active(0);
+
+        /* a 10x40 tile: clear, a light grey line at rows 19-20 */
+        NSImage *grid = [NSImage imageWithSize:NSMakeSize(10, 40) flipped:NO drawingHandler:^BOOL(NSRect rr) {
+            (void)rr; [[NSColor colorWithCalibratedWhite:0.88 alpha:1] set]; NSRectFill(NSMakeRect(0, 19, 10, 2)); return YES; }];
+        g_grid = CGColorRetain([[NSColor colorWithPatternImage:grid] CGColor]);
+        Class gv = objc_allocateClassPair([NSView class], "CalUIDayLayerGridlineView", 0);
+        class_addMethod(gv, @selector(_backgroundColor), (IMP)grid_bg, "^{CGColor=}16@0:8");
+        class_addMethod(gv, @selector(setNeedsDisplay:), (IMP)grid_mark, "v20@0:8c16");
+        objc_registerClassPair(gv);
+        NSWindow *gw = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 10, 40)
+                                                   styleMask:NSBorderlessWindowMask backing:NSBackingStoreBuffered defer:YES];
+        [gw setReleasedWhenClosed:NO];
+        NSView *gridv = [[gv alloc] initWithFrame:NSMakeRect(0, 0, 10, 40)];
+        [[gw contentView] addSubview:gridv];
+        ds_occurrence_install();
+        CGColorRef (*bgget)(id, SEL) = (CGColorRef (*)(id, SEL))objc_msgSend;
+        CGFloat gy, ga;
+        pattern_px(g_grid, 10, 40, 5, 20, &gy, &ga);
+        expect("inactive: the app's own lines", bgget(gridv, @selector(_backgroundColor)) == g_grid && gy > 0.8);
+        ds_set_active(1);
+        CGColorRef dg = bgget(gridv, @selector(_backgroundColor));
+        expect("active: another pattern", dg && dg != g_grid && CGColorGetPattern(dg));
+        if (dg && CGColorGetPattern(dg)) {
+            pattern_px(dg, 10, 40, 5, 20, &gy, &ga);
+            printf("  dark line: grey %.2f alpha %.2f\n", gy, ga);
+            expect("active: the light line is dark", ga > 0.9 && gy < 0.35);
+            pattern_px(dg, 10, 40, 5, 5, &gy, &ga);
+            expect("active: ... and clear stays clear", ga < 0.05);
+        }
+        expect("active: asked again, the same dark pattern", bgget(gridv, @selector(_backgroundColor)) == dg);
+        g_grid_marked = 0;
+        ds_set_active(0);
+        ds_occurrence_apply();
+        expect("a switch redisplays the gridlines", g_grid_marked > 0);
+        /* the view's updateLayer asks again only when its height or colour key
+           changes: a switch swaps the pattern on its layer itself */
+        [gridv setWantsLayer:YES];
+        [[gridv layer] setBackgroundColor:g_grid];
+        ds_set_active(1);
+        ds_occurrence_apply();
+        CGColorRef lb = [[gridv layer] backgroundColor];
+        expect("switched dark: the layer shows the dark lines", lb && lb != g_grid && CGColorGetPattern(lb)
+               && lb == bgget(gridv, @selector(_backgroundColor)));
+        ds_set_active(0);
+        ds_occurrence_apply();
+        expect("switched light: the layer shows the app's own again", [[gridv layer] backgroundColor] == g_grid);
+
+        Class lb2 = objc_allocateClassPair([NSView class], "CalUILayerBackedView", 0);
+        class_addIvar(lb2, "_image", sizeof(id), 3, "@\"NSImage\"");
+        class_addMethod(lb2, @selector(updateLayer), (IMP)fader_update, "v16@0:8");
+        objc_registerClassPair(lb2);
+        Class dot = objc_allocateClassPair(lb2, "CalUIDotOccurrence", 0);
+        class_addMethod(dot, @selector(refreshAppearance), (IMP)dot_refresh, "v16@0:8");
+        class_addMethod(dot, @selector(updateLayer), (IMP)dot_update, "v16@0:8");
+        objc_registerClassPair(dot);
+        /* Messages' SOStaticImageView: the same shape (an _image its updateLayer
+           shows), any light image: the sign-in backdrop, scroll-edge fades */
+        Class so = objc_allocateClassPair([NSView class], "SOStaticImageView", 0);
+        class_addIvar(so, "_image", sizeof(id), 3, "@\"NSImage\"");
+        class_addMethod(so, @selector(updateLayer), (IMP)fader_update, "v16@0:8");
+        objc_registerClassPair(so);
+        Ivar iv_so = class_getInstanceVariable(so, "_image");
+        NSImage *backdrop = white_fade(nil);
+        NSImage *ink = [NSImage imageWithSize:NSMakeSize(4, 4) flipped:NO drawingHandler:^BOOL(NSRect rr) {
+            [[NSColor colorWithCalibratedWhite:0.1 alpha:1] set]; NSRectFill(rr); return YES; }];
+        NSView *sov = [[so alloc] initWithFrame:NSMakeRect(0, 0, 4, 20)], *sdark = [[so alloc] initWithFrame:NSMakeRect(0, 0, 4, 4)];
+        object_setIvar(sov, iv_so, backdrop); object_setIvar(sdark, iv_so, ink);
+        [[gw contentView] addSubview:sov];
+        Ivar imv = class_getInstanceVariable(lb2, "_image");
+        NSImage *fade = white_fade(@"timeLineFaderWhiteTop"), *other = white_fade(@"SomethingElse");
+        NSView *fv = [[lb2 alloc] initWithFrame:NSMakeRect(0, 0, 4, 20)], *ov = [[lb2 alloc] initWithFrame:NSMakeRect(0, 0, 4, 20)];
+        object_setIvar(fv, imv, fade); object_setIvar(ov, imv, other);
+        [[gw contentView] addSubview:fv]; [[gw contentView] addSubview:ov];
+        ds_occurrence_install();
+        [fv updateLayer];
+        expect("inactive: the fader shows the app's white", g_shown == fade);
+        ds_set_active(1);
+        [fv updateLayer];
+        NSColor *top = px(g_shown, 2, 1);   /* rows from the top: the opaque end */
+        expect("active: the fader shows a dark copy", g_shown && g_shown != fade && lum(top) >= 0 && lum(top) < 0.25);
+        expect("active: ... its ivar is the app's own again after", object_getIvar(fv, imv) == fade);
+        [ov updateLayer];
+        expect("active: an image of another name is left alone", g_shown == other);
+        [sov updateLayer];
+        expect("active: Messages' light image shows a dark copy",
+               g_shown && g_shown != backdrop && lum(px(g_shown, 2, 1)) >= 0 && lum(px(g_shown, 2, 1)) < 0.25);
+        expect("active: ... its ivar is the app's own again after", object_getIvar(sov, iv_so) == backdrop);
+        [sdark updateLayer];
+        expect("active: a dark image of Messages' is left alone", g_shown == ink);
+        /* its redraw policy is Never: setNeedsDisplay: does not re-run updateLayer */
+        g_fader_updates = 0;
+        ds_set_active(0);
+        ds_occurrence_apply();
+        expect("a switch re-runs the faders' updateLayer (only)", g_fader_updates == 2);
+        expect("switched light: the app's white", g_shown == fade);
+        ds_set_active(1);
+        ds_occurrence_apply();
+        expect("switched dark: the dark copy", g_shown && g_shown != fade && g_shown != other);
+        ds_set_active(0);
+        /* the switch re-runs a bar's refreshAppearance, then puts it on its layer */
+        NSView *dv = [[dot alloc] initWithFrame:NSMakeRect(0, 0, 4, 20)];
+        [[gw contentView] addSubview:dv];
+        g_bar_steps = 0;
+        ds_set_active(1);
+        ds_occurrence_apply();
+        expect("switched dark: the bar is refreshed, then shown", g_bar_steps == 2 && g_bar_shown == d);
+        g_bar_steps = 0;
+        ds_set_active(0);
+        ds_occurrence_apply();
+        expect("switched light: the bar shows the app's own", g_bar_steps == 2 && g_bar_shown == g_tile);
+        expect("inactive again: the app's own lines", bgget(gridv, @selector(_backgroundColor)) == g_grid);
+    }
+    puts(g_fail ? "OCCURRENCE FAIL" : "OCCURRENCE OK");
+    return g_fail;
+}

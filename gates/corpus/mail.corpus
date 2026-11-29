@@ -1,0 +1,4 @@
+# Mail: what it shows at launch (on this VM, with no account, its setup)
+app com.apple.mail
+state launch
+  wait 4

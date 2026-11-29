@@ -1,0 +1,10 @@
+# TextEdit: a new document (format bar, ruler) and its save sheet
+app com.apple.TextEdit
+state new
+  key cmd+n
+  wait 2
+state save
+  key cmd+n
+  wait 1
+  key cmd+s
+  wait 2

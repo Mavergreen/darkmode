@@ -1,0 +1,13 @@
+# System Preferences: the grid and a few panes
+app com.apple.systempreferences
+state grid
+  wait 3
+state general
+  osa tell application "System Preferences" to set current pane to pane id "com.apple.preference.general"
+  wait 3
+state dock
+  osa tell application "System Preferences" to set current pane to pane id "com.apple.preference.dock"
+  wait 3
+state sound
+  osa tell application "System Preferences" to set current pane to pane id "com.apple.preference.sound"
+  wait 3

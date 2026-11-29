@@ -1,0 +1,5 @@
+# Dictionary: an entry
+app com.apple.Dictionary
+state entry
+  open dict://dark
+  wait 3

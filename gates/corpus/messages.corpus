@@ -1,0 +1,4 @@
+# Messages: what it shows at launch (on this VM, its sign-in)
+app com.apple.iChat
+state launch
+  wait 4

@@ -1,0 +1,7 @@
+# The crash dialog 10.9 shows when an app quits unexpectedly (its owner is
+# UserNotificationCenter); the crasher fixture provides the crash.
+app com.apple.UserNotificationCenter
+fixture crasher
+state dialog
+  sh open /tmp/dmgate/dmgate-Crasher.app
+  wait 8

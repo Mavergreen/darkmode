@@ -1,0 +1,623 @@
+#include "ds_appviews.h"
+#include "ds_remap.h"
+#include "ds_paint.h"      /* ds_is_active */
+#include "ds_syscolor.h"   /* ds_syscolor_resolving */
+#include "ds_fieldcell.h"  /* ds_fieldcell_on_literal_white */
+#include "ds_layerbg.h"    /* ds_layerbg_inside */
+#include "ds_palette.h"    /* ds_col_control */
+#include "ds_color.h"      /* ds_color */
+#include <CoreFoundation/CoreFoundation.h>
+#include <objc/runtime.h>
+#include <objc/message.h>
+#include <string.h>
+#include <stdlib.h>        /* free */
+#include <dlfcn.h>
+
+#define MSG(ret, ...) ((ret (*)(__VA_ARGS__))objc_msgSend)
+#define DRAWRECT_ENC "v48@0:8{CGRect={CGPoint=dd}{CGSize=dd}}16"
+
+/* Views that paint a fixed light colour from their own getter. Add rows as
+   the survey finds them; each needs an on-device check in that app. */
+static struct { const char *cls, *getter; IMP orig, orig_update, orig_draw; } g_rows[] = {
+    { "ABColoredView", "backgroundColor", 0, 0, 0 },   /* Contacts' column backgrounds */
+    { "TListHeaderRowView", "backgroundColor", 0, 0, 0 },   /* Finder's list header bar */
+    { "FBBackgroundView", "backgroundColor", 0, 0, 0 },   /* Font Book's panes, "No fonts selected" */
+};
+#define NROWS (sizeof g_rows / sizeof g_rows[0])
+
+/* While active, a light colour comes back dark (lightness inverted, hue
+   kept); a dark one, a pattern, or nil comes back as it was. Read in the
+   colour's own (calibrated) terms and given back in device RGB, as
+   ds_layerbg does for layers and as the palette is: given back calibrated
+   it shows lighter, and a label shows a box on the layer it should match.
+   (Text lightened stays calibrated: brighter on screen, as text should be.) */
+static id darken(id color) {
+    if (!color || !ds_is_active()) return color;
+    id rgb = MSG(id, id, SEL, id)(color, sel_registerName("colorUsingColorSpaceName:"),
+                                  (id)CFSTR("NSCalibratedRGBColorSpace"));
+    if (!rgb) return color;
+    ds_rgba in = {
+        MSG(CGFloat, id, SEL)(rgb, sel_registerName("redComponent")),
+        MSG(CGFloat, id, SEL)(rgb, sel_registerName("greenComponent")),
+        MSG(CGFloat, id, SEL)(rgb, sel_registerName("blueComponent")),
+        MSG(CGFloat, id, SEL)(rgb, sel_registerName("alphaComponent")) };
+    if ((in.r + in.g + in.b) / 3 < 0.5) return color;
+    ds_rgba o = ds_adaptive_remap(in);
+    return MSG(id, Class, SEL, CGFloat, CGFloat, CGFloat, CGFloat)(objc_getClass("NSColor"),
+        sel_registerName("colorWithDeviceRed:green:blue:alpha:"), o.r, o.g, o.b, o.a);
+}
+
+/* One trampoline per row, so each knows its original IMP. */
+#define ROW_IMP(i) static id imp_##i(id self, SEL _cmd) { \
+    return darken(((id (*)(id, SEL))g_rows[i].orig)(self, _cmd)); }
+ROW_IMP(0) ROW_IMP(1) ROW_IMP(2)
+static const IMP g_imps[] = { (IMP)imp_0, (IMP)imp_1, (IMP)imp_2 };
+
+/* A layer-backed view may paint its layer in -updateLayer straight from its
+   ivar. Afterwards, while active, paint the layer from the (darkened) getter. */
+#define ROW_UPDATE(i) static void upd_##i(id self, SEL _cmd) { \
+    ((void (*)(id, SEL))g_rows[i].orig_update)(self, _cmd); \
+    if (ds_is_active()) paint_layer(self, i); }
+static void paint_layer(id self, unsigned i) {
+    id layer = MSG(id, id, SEL)(self, sel_registerName("layer"));
+    id c = layer ? MSG(id, id, SEL)(self, sel_registerName(g_rows[i].getter)) : (id)0;
+    if (c) MSG(void, id, SEL, void *)(layer, sel_registerName("setBackgroundColor:"),
+                                      MSG(void *, id, SEL)(c, sel_registerName("CGColor")));
+}
+ROW_UPDATE(0) ROW_UPDATE(1) ROW_UPDATE(2)
+static const IMP g_updates[] = { (IMP)upd_0, (IMP)upd_1, (IMP)upd_2 };
+
+/* Outside a layer the view fills itself in -drawRect:, also from its ivar.
+   While active, fill the dirty rect with the (darkened) getter instead. */
+typedef struct { CGFloat x, y, w, h; } DSRect;   /* NSRect by value */
+typedef void (*NSRectFill_fn)(DSRect);   /* AppKit's NSRectFill, looked up: no AppKit link */
+#define ROW_DRAW(i) static void drw_##i(id self, SEL _cmd, DSRect r) { \
+    if (!ds_is_active()) { ((void (*)(id, SEL, DSRect))g_rows[i].orig_draw)(self, _cmd, r); return; } \
+    fill(self, i, r); }
+static void fill(id self, unsigned i, DSRect r) {
+    SEL dbg = sel_registerName("drawsBackground");   /* Font Book's: a view may draw none */
+    if (MSG(char, id, SEL, SEL)(self, sel_registerName("respondsToSelector:"), dbg) && !MSG(char, id, SEL)(self, dbg)) return;
+    id c = MSG(id, id, SEL)(self, sel_registerName(g_rows[i].getter));
+    if (!c) return;
+    MSG(void, id, SEL)(c, sel_registerName("set"));
+    NSRectFill_fn f = (NSRectFill_fn)dlsym(RTLD_DEFAULT, "NSRectFill");
+    if (f) f(r);
+}
+ROW_DRAW(0) ROW_DRAW(1) ROW_DRAW(2)
+static const IMP g_draws[] = { (IMP)drw_0, (IMP)drw_1, (IMP)drw_2 };
+typedef char row_tables_match[(sizeof g_imps / sizeof g_imps[0]) == NROWS &&
+                              (sizeof g_updates / sizeof g_updates[0]) == NROWS &&
+                              (sizeof g_draws / sizeof g_draws[0]) == NROWS ? 1 : -1];
+
+/* Views that render their text into a cached image, on their own opaque
+   background (for font smoothing), from a text colour getter and a
+   background getter: Calendar's month day numbers. While active the
+   background comes back as the view's own layer colour (which ds_layerbg
+   has darkened; the getter's darkened if it has none), and a
+   dark text colour lightened; a switch remakes the image with the view's
+   own -<refresh>NO, which keys its cache on those colours. */
+static struct { const char *cls, *bg, *text, *refresh; IMP orig_bg, orig_text; } g_imaged[] = {
+    { "CalUIMonthDayView", "backgroundColor", "dateStringColor", "updateDateFieldAnimated:", 0, 0 },
+};
+#define NIMAGED (sizeof g_imaged / sizeof g_imaged[0])
+static id lighten(id color) {   /* a dark colour, lightness inverted, hue kept */
+    if (!color || !ds_is_active()) return color;
+    id rgb = MSG(id, id, SEL, id)(color, sel_registerName("colorUsingColorSpaceName:"),
+                                  (id)CFSTR("NSCalibratedRGBColorSpace"));
+    if (!rgb) return color;
+    ds_rgba in = {
+        MSG(CGFloat, id, SEL)(rgb, sel_registerName("redComponent")),
+        MSG(CGFloat, id, SEL)(rgb, sel_registerName("greenComponent")),
+        MSG(CGFloat, id, SEL)(rgb, sel_registerName("blueComponent")),
+        MSG(CGFloat, id, SEL)(rgb, sel_registerName("alphaComponent")) };
+    if ((in.r + in.g + in.b) / 3 >= 0.5) return color;
+    ds_rgba o = ds_adaptive_remap(in);
+    return MSG(id, Class, SEL, CGFloat, CGFloat, CGFloat, CGFloat)(objc_getClass("NSColor"),
+        sel_registerName("colorWithCalibratedRed:green:blue:alpha:"), o.r, o.g, o.b, o.a);
+}
+/* the image sits on the view's layer: while active, its background is that
+   layer's (dark) colour exactly, else the getter's darkened */
+static id layer_or_darken(id self, id color) {
+    if (!color || !ds_is_active()) return color;
+    id layer = MSG(id, id, SEL)(self, sel_registerName("layer"));
+    void *cg = layer ? MSG(void *, id, SEL)(layer, sel_registerName("backgroundColor")) : 0;
+    id lc = cg ? MSG(id, Class, SEL, void *)(objc_getClass("NSColor"), sel_registerName("colorWithCGColor:"), cg) : (id)0;
+    return lc ? lc : darken(color);
+}
+#define IMG_IMP(i) \
+    static id img_bg_##i(id self, SEL _cmd) { return layer_or_darken(self, ((id (*)(id, SEL))g_imaged[i].orig_bg)(self, _cmd)); } \
+    static id img_text_##i(id self, SEL _cmd) { return lighten(((id (*)(id, SEL))g_imaged[i].orig_text)(self, _cmd)); }
+IMG_IMP(0)
+static const IMP g_img_bgs[] = { (IMP)img_bg_0 }, g_img_texts[] = { (IMP)img_text_0 };
+typedef char imaged_tables_match[(sizeof g_img_bgs / sizeof g_img_bgs[0]) == NIMAGED &&
+                                 (sizeof g_img_texts / sizeof g_img_texts[0]) == NIMAGED ? 1 : -1];
+static IMP swap_getter(Class c, const char *name, IMP mine) {
+    Method m = class_getInstanceMethod(c, sel_registerName(name));
+    if (!m || strcmp(method_getTypeEncoding(m), "@16@0:8") != 0) return 0;
+    IMP orig = method_getImplementation(m);
+    if (!class_addMethod(c, method_getName(m), mine, "@16@0:8")) method_setImplementation(m, mine);
+    return orig;
+}
+static void install_imaged(void) {
+    for (unsigned i = 0; i < NIMAGED; i++) {
+        if (g_imaged[i].orig_bg) continue;
+        Class c = objc_getClass(g_imaged[i].cls);
+        Method r = c ? class_getInstanceMethod(c, sel_registerName(g_imaged[i].refresh)) : 0;
+        char *arg = r ? method_copyArgumentType(r, 2) : 0;
+        int takes_bool = arg && (strcmp(arg, "c") == 0 || strcmp(arg, "B") == 0);
+        free(arg);
+        if (!takes_bool || !class_getInstanceMethod(c, sel_registerName(g_imaged[i].text))) continue;
+        IMP bg = swap_getter(c, g_imaged[i].bg, g_img_bgs[i]);
+        if (!bg) continue;
+        g_imaged[i].orig_text = swap_getter(c, g_imaged[i].text, g_img_texts[i]);
+        g_imaged[i].orig_bg = bg;
+    }
+}
+
+/* Views whose -drawRect: fills with a literal +[NSColor whiteColor]
+   (Keychain Access's item summary, Activity Monitor's box). While one of them draws and dark is on,
+   +whiteColor answers the darkened white; everywhere else it is untouched. */
+static struct { const char *cls; IMP orig; } g_literal[] = {
+    /* Keychain Access's item summary, one class per item type */
+    { "KeyPreview", 0 }, { "PasswordPreview", 0 }, { "NotePreview", 0 },
+    { "CertificatePrefPreview", 0 }, { "EmptyView", 0 },
+    { "BoxView", 0 },   /* Activity Monitor's CPU/memory/energy box */
+};
+#define NLITERAL (sizeof g_literal / sizeof g_literal[0])
+static int g_in_literal;   /* main thread only, as drawing is */
+#define LIT_DRAW(i) static void lit_##i(id self, SEL _cmd, DSRect r) { \
+    g_in_literal++; ((void (*)(id, SEL, DSRect))g_literal[i].orig)(self, _cmd, r); g_in_literal--; }
+LIT_DRAW(0) LIT_DRAW(1) LIT_DRAW(2) LIT_DRAW(3) LIT_DRAW(4) LIT_DRAW(5)
+static const IMP g_lit_draws[] = { (IMP)lit_0, (IMP)lit_1, (IMP)lit_2, (IMP)lit_3, (IMP)lit_4, (IMP)lit_5 };
+typedef char lit_table_matches[(sizeof g_lit_draws / sizeof g_lit_draws[0]) == NLITERAL ? 1 : -1];
+
+static IMP g_white;
+static id imp_white(id self, SEL _cmd) {
+    id c = ((id (*)(id, SEL))g_white)(self, _cmd);
+    return g_in_literal ? darken(c) : c;
+}
+
+/* Text drawn on a white we darkened: apps that paint their own white also
+   hard-code black text on it (Contacts' card values, Keychain Access's
+   fields with a nib's literal white), and so do table cells (Finder's list
+   names) on the rows we darken. -[NSTextFieldCell textColor], asked while
+   drawing to screen for a cell whose control sits inside a listed view or a
+   table row, or that fills its own literal white, inverts a dark colour's lightness (hue kept, so a
+   link stays blue). The stored colour never changes. */
+static int inside_listed(id view) {
+    for (id v = view; v; v = MSG(id, id, SEL)(v, sel_registerName("superview")))
+        for (unsigned i = 0; i < NROWS; i++) {
+            Class c = g_rows[i].orig ? objc_getClass(g_rows[i].cls) : 0;
+            if (c && MSG(char, id, SEL, Class)(v, sel_registerName("isKindOfClass:"), c)) return 1;
+        }
+    return 0;
+}
+/* A view-based table row: its background is dark while active (ds_listbg),
+   so its cells' literal dark text (Finder's list names) is dark on dark.
+   So is a cell-based table's (Activity Monitor's process list): there the
+   cell's control view is the table itself. */
+static int inside_table_row(id view) {
+    Class row = objc_getClass("NSTableRowView"), table = objc_getClass("NSTableView");
+    if (view && table && MSG(char, id, SEL, Class)(view, sel_registerName("isKindOfClass:"), table)) return 1;
+    for (id v = view; v && row; v = MSG(id, id, SEL)(v, sel_registerName("superview")))
+        if (MSG(char, id, SEL, Class)(v, sel_registerName("isKindOfClass:"), row)) return 1;
+    return 0;
+}
+static IMP g_cell_text;
+static id imp_cell_text(id self, SEL _cmd) {
+    id c = ((id (*)(id, SEL))g_cell_text)(self, _cmd);
+    if (!c || !ds_syscolor_resolving()) return c;
+    id cv = MSG(id, id, SEL)(self, sel_registerName("controlView"));
+    if (!ds_fieldcell_on_literal_white(self) && !inside_listed(cv) && !inside_table_row(cv)) return c;
+    id rgb = MSG(id, id, SEL, id)(c, sel_registerName("colorUsingColorSpaceName:"),
+                                  (id)CFSTR("NSCalibratedRGBColorSpace"));
+    if (!rgb) return c;
+    ds_rgba in = {
+        MSG(CGFloat, id, SEL)(rgb, sel_registerName("redComponent")),
+        MSG(CGFloat, id, SEL)(rgb, sel_registerName("greenComponent")),
+        MSG(CGFloat, id, SEL)(rgb, sel_registerName("blueComponent")),
+        MSG(CGFloat, id, SEL)(rgb, sel_registerName("alphaComponent")) };
+    if ((in.r + in.g + in.b) / 3 >= 0.5) return c;
+    ds_rgba o = ds_adaptive_remap(in);
+    return MSG(id, Class, SEL, CGFloat, CGFloat, CGFloat, CGFloat)(objc_getClass("NSColor"),
+        sel_registerName("colorWithCalibratedRed:green:blue:alpha:"), o.r, o.g, o.b, o.a);
+}
+
+/* A layer-backed text field's attributed string, as its cell draws it into
+   the NSTextLayer while active (ds_syscolor_in_textlayer), inside a surface
+   ds_layerbg darkens (Calendar's CalUI views): a literal dark foreground
+   (Calendar's week headers) comes back light, lightness inverted, hue kept.
+   Elsewhere a field may sit on the app's own light pane (Messages' sign-in),
+   left alone. A copy: the stored string never changes. */
+/* a copy of an attributed string with its dark foreground runs lightened
+   (lightness inverted, hue kept), or the string itself if it has none. A
+   run with no colour draws in dflt, if given (a cell's has its textColor). */
+static id lighten_attr(id as, id dflt) {
+    id key = (id)CFSTR("NSColor");   /* NSForegroundColorAttributeName */
+    unsigned long len = MSG(unsigned long, id, SEL)(as, sel_registerName("length"));
+    id copy = 0;
+    typedef struct { unsigned long loc, len; } NSRange_;
+    for (unsigned long i = 0; i < len; ) {
+        NSRange_ r = { i, 1 };
+        id c = MSG(id, id, SEL, id, unsigned long, NSRange_ *)(as,
+                   sel_registerName("attribute:atIndex:effectiveRange:"), key, i, &r);
+        if (r.len == 0) r.len = 1;
+        id l = c ? lighten(c) : dflt ? lighten(dflt) : (id)0;
+        if (l && l != c && l != dflt) {
+            if (!copy) copy = MSG(id, id, SEL)(MSG(id, id, SEL)(as, sel_registerName("mutableCopy")), sel_registerName("autorelease"));
+            MSG(void, id, SEL, id, id, NSRange_)(copy, sel_registerName("addAttribute:value:range:"), key, l, r);
+        }
+        i = r.loc + r.len > i ? r.loc + r.len : i + 1;
+    }
+    return copy ? copy : as;
+}
+
+static IMP g_cell_attr;
+static id imp_cell_attr(id self, SEL _cmd) {
+    id as = ((id (*)(id, SEL))g_cell_attr)(self, _cmd);
+    if (!as || !ds_syscolor_in_textlayer()
+        || !ds_layerbg_inside(MSG(id, id, SEL)(self, sel_registerName("controlView")))) return as;
+    return lighten_attr(as, 0);
+}
+
+/* With a font-smoothing colour that is not white, a text field's text layer
+   draws through -[NSTextFieldCell drawLayer:inGraphicsContext:], which sets
+   the cell's own _textColor (not its attributed string). For a cell inside
+   one of the apps' listed views (ds_layerbg) while dark, that ivar holds the
+   colour lightened for the length of the draw. */
+static IMP g_cell_layerdraw;
+static Ivar g_cell_textcolor;
+static void imp_cell_layerdraw(id self, SEL _cmd, id layer, id gc) {
+    id own = ds_is_active() && g_cell_textcolor ? object_getIvar(self, g_cell_textcolor) : (id)0;
+    id light = own && ds_layerbg_inside(MSG(id, id, SEL)(self, sel_registerName("controlView"))) ? lighten(own) : own;
+    if (light != own) object_setIvar(self, g_cell_textcolor, light);
+    ((void (*)(id, SEL, id, id))g_cell_layerdraw)(self, _cmd, layer, gc);
+    if (light != own) object_setIvar(self, g_cell_textcolor, own);
+}
+
+/* A label inside the listed views that paints its own white (Calendar's
+   weekday names, opaque): while dark it paints its container's colour, the
+   nearest layer background above it as ds_layerbg darkens it, so no box
+   shows; native dark labels have none. Editable
+   fields, and labels with no such layer above, keep theirs. */
+static IMP g_cell_bg;
+static id imp_cell_bg(id self, SEL _cmd) {
+    id own = ((id (*)(id, SEL))g_cell_bg)(self, _cmd);
+    if (!own || !ds_is_active() || MSG(signed char, id, SEL)(self, sel_registerName("isEditable"))) return own;
+    id cv = MSG(id, id, SEL)(self, sel_registerName("controlView"));
+    if (!ds_layerbg_inside(cv)) return own;
+    for (id v = cv ? MSG(id, id, SEL)(cv, sel_registerName("superview")) : (id)0; v;
+         v = MSG(id, id, SEL)(v, sel_registerName("superview"))) {
+        id layer = MSG(id, id, SEL)(v, sel_registerName("layer"));
+        void *cg = layer ? MSG(void *, id, SEL)(layer, sel_registerName("backgroundColor")) : 0;
+        if (!cg) continue;
+        /* a switch redraws the window before ds_layerbg darkens the layers:
+           a colour still light gets the same darkening here */
+        id c = MSG(id, Class, SEL, void *)(objc_getClass("NSColor"), sel_registerName("colorWithCGColor:"), cg);
+        return c ? darken(c) : own;
+    }
+    return own;
+}
+
+/* Calendar's CalUIFontSmoothedTextField smooths its text against a colour it
+   names (its layer's white). While dark, that colour comes back darkened,
+   as its layer's is (ds_layerbg): light text smoothed for a dark ground. */
+static struct { const char *sel; IMP orig; } g_smooth[] = {
+    { "fontSmoothingBackgroundColor", 0 }, { "backgroundColorForFontSmoothing", 0 },
+};
+#define NSMOOTH (sizeof g_smooth / sizeof g_smooth[0])
+static id smooth_0(id self, SEL _cmd) { return darken(((id (*)(id, SEL))g_smooth[0].orig)(self, _cmd)); }
+static id smooth_1(id self, SEL _cmd) { return darken(((id (*)(id, SEL))g_smooth[1].orig)(self, _cmd)); }
+static const IMP g_smooth_imps[] = { (IMP)smooth_0, (IMP)smooth_1 };
+typedef char smooth_tables_match[(sizeof g_smooth_imps / sizeof g_smooth_imps[0]) == NSMOOTH ? 1 : -1];
+static void install_smoothing(void) {
+    Class tfc = objc_getClass("NSTextFieldCell");
+    Method dm = tfc && !g_cell_layerdraw ? class_getInstanceMethod(tfc, sel_registerName("drawLayer:inGraphicsContext:")) : 0;
+    Ivar tc = tfc ? class_getInstanceVariable(tfc, "_textColor") : 0;
+    if (dm && tc && strcmp(method_getTypeEncoding(dm), "v32@0:8@16@24") == 0
+        && strcmp(ivar_getTypeEncoding(tc), "@\"NSColor\"") == 0) {
+        g_cell_textcolor = tc;
+        g_cell_layerdraw = method_getImplementation(dm);
+        if (!class_addMethod(tfc, method_getName(dm), (IMP)imp_cell_layerdraw, "v32@0:8@16@24"))
+            method_setImplementation(dm, (IMP)imp_cell_layerdraw);
+    }
+    Method bm = tfc && !g_cell_bg ? class_getInstanceMethod(tfc, sel_registerName("backgroundColor")) : 0;
+    if (bm && strcmp(method_getTypeEncoding(bm), "@16@0:8") == 0) {
+        g_cell_bg = method_getImplementation(bm);
+        if (!class_addMethod(tfc, method_getName(bm), (IMP)imp_cell_bg, "@16@0:8"))
+            method_setImplementation(bm, (IMP)imp_cell_bg);
+    }
+    Class fs = objc_getClass("CalUIFontSmoothedTextField");
+    for (unsigned i = 0; fs && i < NSMOOTH; i++) {
+        if (g_smooth[i].orig) continue;
+        Method m = class_getInstanceMethod(fs, sel_registerName(g_smooth[i].sel));
+        if (!m || strcmp(method_getTypeEncoding(m), "@16@0:8") != 0) continue;
+        g_smooth[i].orig = method_getImplementation(m);
+        if (!class_addMethod(fs, method_getName(m), g_smooth_imps[i], "@16@0:8"))
+            method_setImplementation(m, g_smooth_imps[i]);
+    }
+}
+
+/* Layers that draw their own attributed string in -drawInContext:
+   (Calendar's month title, "March 2025", over its dark content view):
+   while one draws and dark is on, its getter answers the string with dark
+   runs lightened; a switch redisplays them. */
+static struct { const char *cls, *getter; IMP orig_get, orig_draw; } g_textlayers[] = {
+    { "CalUIFontSmoothedTextLayer", "attrTitle", 0, 0 },
+};
+#define NTEXTLAYERS (sizeof g_textlayers / sizeof g_textlayers[0])
+static id black(void) {   /* what -drawInRect: uses for a run with no colour */
+    return MSG(id, Class, SEL)(objc_getClass("NSColor"), sel_registerName("blackColor"));
+}
+static int g_in_textlayer_draw;   /* main thread only, as drawing is */
+#define TL_IMPS(i) \
+    static id tl_get_##i(id self, SEL _cmd) { \
+        id as = ((id (*)(id, SEL))g_textlayers[i].orig_get)(self, _cmd); \
+        return as && g_in_textlayer_draw && ds_is_active() ? lighten_attr(as, black()) : as; } \
+    static void tl_draw_##i(id self, SEL _cmd, void *ctx) { \
+        g_in_textlayer_draw++; ((void (*)(id, SEL, void *))g_textlayers[i].orig_draw)(self, _cmd, ctx); g_in_textlayer_draw--; }
+TL_IMPS(0)
+static const IMP g_tl_gets[] = { (IMP)tl_get_0 }, g_tl_draws[] = { (IMP)tl_draw_0 };
+typedef char textlayer_tables_match[(sizeof g_tl_gets / sizeof g_tl_gets[0]) == NTEXTLAYERS &&
+                                    (sizeof g_tl_draws / sizeof g_tl_draws[0]) == NTEXTLAYERS ? 1 : -1];
+static void install_textlayers(void) {
+    for (unsigned i = 0; i < NTEXTLAYERS; i++) {
+        if (g_textlayers[i].orig_get) continue;
+        Class c = objc_getClass(g_textlayers[i].cls);
+        Method g = c ? class_getInstanceMethod(c, sel_registerName(g_textlayers[i].getter)) : 0;
+        Method d = c ? class_getInstanceMethod(c, sel_registerName("drawInContext:")) : 0;
+        if (!g || !d || strcmp(method_getTypeEncoding(g), "@16@0:8") != 0
+            || strcmp(method_getTypeEncoding(d), "v24@0:8^{CGContext=}16") != 0) continue;
+        g_textlayers[i].orig_draw = method_getImplementation(d);
+        if (!class_addMethod(c, method_getName(d), g_tl_draws[i], "v24@0:8^{CGContext=}16"))
+            method_setImplementation(d, g_tl_draws[i]);
+        g_textlayers[i].orig_get = method_getImplementation(g);
+        if (!class_addMethod(c, method_getName(g), g_tl_gets[i], "@16@0:8"))
+            method_setImplementation(g, g_tl_gets[i]);
+    }
+}
+/* Cells that draw an attributed string held in an ivar, read directly
+   (Calendar's date navigator, "Today"): while one draws and dark is on, the
+   ivar holds the string with dark runs lightened, the app's own restored
+   after. A switch redisplays the control (view) that holds one. */
+#define CELL_DRAW_ENC "v56@0:8{CGRect={CGPoint=dd}{CGSize=dd}}16@48"
+static struct { const char *cell, *view, *ivar; IMP orig; Ivar iv; } g_ivartext[] = {
+    { "CalUIDatePickerSegmentedCell", "CalUIDatePickerSegmentedControl", "_today", 0, 0 },
+};
+#define NIVARTEXT (sizeof g_ivartext / sizeof g_ivartext[0])
+typedef struct { CGFloat x, y, w, h; } DSRect_;
+#define IVT_IMP(i) \
+    static void ivt_draw_##i(id self, SEL _cmd, DSRect_ r, id view) { \
+        id own = ds_is_active() ? object_getIvar(self, g_ivartext[i].iv) : (id)0; \
+        id light = own ? lighten_attr(own, black()) : (id)0; \
+        if (light && light != own) object_setIvar(self, g_ivartext[i].iv, light); \
+        ((void (*)(id, SEL, DSRect_, id))g_ivartext[i].orig)(self, _cmd, r, view); \
+        if (light && light != own) object_setIvar(self, g_ivartext[i].iv, own); }
+IVT_IMP(0)
+static const IMP g_ivt_imps[] = { (IMP)ivt_draw_0 };
+typedef char ivartext_tables_match[(sizeof g_ivt_imps / sizeof g_ivt_imps[0]) == NIVARTEXT ? 1 : -1];
+static void install_ivartext(void) {
+    for (unsigned i = 0; i < NIVARTEXT; i++) {
+        if (g_ivartext[i].orig) continue;
+        Class c = objc_getClass(g_ivartext[i].cell);
+        Ivar iv = c ? class_getInstanceVariable(c, g_ivartext[i].ivar) : 0;
+        Method d = c ? class_getInstanceMethod(c, sel_registerName("drawWithFrame:inView:")) : 0;
+        if (!iv || !d || strcmp(ivar_getTypeEncoding(iv), "@\"NSAttributedString\"") != 0
+            || strcmp(method_getTypeEncoding(d), CELL_DRAW_ENC) != 0) continue;
+        g_ivartext[i].iv = iv;
+        g_ivartext[i].orig = method_getImplementation(d);
+        if (!class_addMethod(c, method_getName(d), g_ivt_imps[i], CELL_DRAW_ENC))
+            method_setImplementation(d, g_ivt_imps[i]);
+    }
+}
+
+/* a view's own sublayers of a listed class (the walk visits every view:
+   a window's content view need not be layer-backed for a view inside it) */
+static void redisplay_textlayers(id view) {
+    id layer = MSG(id, id, SEL)(view, sel_registerName("layer"));
+    id subl = layer ? MSG(id, id, SEL)(layer, sel_registerName("sublayers")) : (id)0;
+    unsigned long n = subl ? MSG(unsigned long, id, SEL)(subl, sel_registerName("count")) : 0;
+    for (unsigned long j = 0; j < n; j++) {
+        id l = MSG(id, id, SEL, unsigned long)(subl, sel_registerName("objectAtIndex:"), j);
+        for (unsigned i = 0; i < NTEXTLAYERS; i++) {
+            Class c = g_textlayers[i].orig_get ? objc_getClass(g_textlayers[i].cls) : 0;
+            if (c && MSG(char, id, SEL, Class)(l, sel_registerName("isKindOfClass:"), c))
+                MSG(void, id, SEL)(l, sel_registerName("setNeedsDisplay"));
+        }
+    }
+}
+
+/* The text ruler (TextEdit's) takes its colours from NSRulerView's private
+   class getters, cached once: +backgroundColor (a cached controlColor, so
+   the swapped +controlColor never reaches it), +labelColor (0.25 grey),
+   +rulerLineColor (black at a third). While active they answer the dark
+   control colour (what the swapped +controlColor answers), the text colour
+   for the numbers (native's are near white), and the hash marks lightened,
+   hue kept. */
+static IMP g_ruler_bg, g_ruler_label, g_ruler_line;
+static id imp_ruler_bg(id self, SEL _cmd)    {   /* a named colour: answer the dark control colour itself */
+    return ds_is_active() ? ds_color(ds_col_control()) : ((id (*)(id, SEL))g_ruler_bg)(self, _cmd); }
+static id imp_ruler_label(id self, SEL _cmd) {   /* native's numbers are near white: the text colour */
+    return ds_is_active() ? ds_color(ds_col_text()) : ((id (*)(id, SEL))g_ruler_label)(self, _cmd); }
+static id imp_ruler_line(id self, SEL _cmd)  { id c = ((id (*)(id, SEL))g_ruler_line)(self, _cmd); return ds_is_active() ? lighten(c) : c; }
+/* The numbers draw through one shared label cell, made once with the
+   +labelColor of that moment; the ruler fetches it (+_labelCell) to draw,
+   and the windows redraw before any apply, so the cell takes the colour of
+   this moment as it is fetched. */
+static IMP g_ruler_cell;
+static id imp_ruler_cell(id self, SEL _cmd) {
+    id cell = ((id (*)(id, SEL))g_ruler_cell)(self, _cmd);
+    id want = MSG(id, id, SEL)(self, sel_registerName("labelColor"));
+    if (cell && want && MSG(id, id, SEL)(cell, sel_registerName("textColor")) != want)
+        MSG(void, id, SEL, id)(cell, sel_registerName("setTextColor:"), want);
+    return cell;
+}
+static void install_ruler(void) {
+    Class r = objc_getClass("NSRulerView");
+    if (!r || g_ruler_bg) return;
+    Method mc = class_getClassMethod(r, sel_registerName("_labelCell"));
+    Class tf = objc_getClass("NSTextFieldCell");
+    if (mc && tf && strcmp(method_getTypeEncoding(mc), "@16@0:8") == 0
+        && class_getInstanceMethod(tf, sel_registerName("setTextColor:")))
+        g_ruler_cell = method_setImplementation(mc, (IMP)imp_ruler_cell);
+    const char *names[] = { "backgroundColor", "labelColor", "rulerLineColor" };
+    IMP mine[] = { (IMP)imp_ruler_bg, (IMP)imp_ruler_label, (IMP)imp_ruler_line };
+    IMP *orig[] = { &g_ruler_bg, &g_ruler_label, &g_ruler_line };
+    for (int i = 0; i < 3; i++) {
+        Method m = class_getClassMethod(r, sel_registerName(names[i]));
+        if (!m || strcmp(method_getTypeEncoding(m), "@16@0:8") != 0) continue;
+        *orig[i] = method_setImplementation(m, mine[i]);
+    }
+}
+
+/* The ruler's markers (TextEdit's tab stops and indents) are dark-grey
+   images that -[NSRulerMarker drawRect:] composites from its _image ivar.
+   While active it draws a copy tinted the text colour (native's are near
+   white), made once per image; the marker keeps its own image. */
+typedef struct { CGFloat x, y; } DSPt;
+typedef struct { CGFloat x, y, w, h; } DSRc;
+static char k_light_copy;
+static id light_copy(id img) {
+    id t = objc_getAssociatedObject(img, &k_light_copy);
+    if (t) return t;
+    typedef void (*fill_fn)(DSRc, unsigned long);
+    static fill_fn fill_op;
+    if (!fill_op) fill_op = (fill_fn)dlsym(RTLD_DEFAULT, "NSRectFillUsingOperation");
+    if (!fill_op) return img;
+    struct { CGFloat w, h; } sz = MSG(__typeof__(sz), id, SEL)(img, sel_registerName("size"));
+    if (sz.w <= 0 || sz.h <= 0) return img;
+    t = MSG(id, id, SEL)((id)objc_getClass("NSImage"), sel_registerName("alloc"));
+    t = MSG(id, id, SEL, __typeof__(sz))(t, sel_registerName("initWithSize:"), sz);
+    if (!t) return img;
+    MSG(void, id, SEL)(t, sel_registerName("lockFocus"));
+    DSPt zero = { 0, 0 }; DSRc none = { 0, 0, 0, 0 }, all = { 0, 0, sz.w, sz.h };
+    MSG(void, id, SEL, DSPt, DSRc, unsigned long, CGFloat)(img, sel_registerName("drawAtPoint:fromRect:operation:fraction:"),
+                                                            zero, none, 2 /* NSCompositeSourceOver */, 1.0);
+    MSG(void, id, SEL)(ds_color(ds_col_text()), sel_registerName("set"));
+    fill_op(all, 5 /* NSCompositeSourceAtop */);
+    MSG(void, id, SEL)(t, sel_registerName("unlockFocus"));
+    objc_setAssociatedObject(img, &k_light_copy, t, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    MSG(void, id, SEL)(t, sel_registerName("release"));
+    return t;
+}
+static IMP g_marker_draw;
+static Ivar g_marker_iv;
+static void imp_marker_draw(id self, SEL _cmd, DSRc r) {
+    id own = g_marker_iv ? object_getIvar(self, g_marker_iv) : (id)0;
+    if (!ds_is_active() || !own) { ((void (*)(id, SEL, DSRc))g_marker_draw)(self, _cmd, r); return; }
+    object_setIvar(self, g_marker_iv, light_copy(own));
+    ((void (*)(id, SEL, DSRc))g_marker_draw)(self, _cmd, r);
+    object_setIvar(self, g_marker_iv, own);
+}
+static void install_marker(void) {
+    Class mk = objc_getClass("NSRulerMarker");
+    if (!mk || g_marker_draw) return;
+    Ivar iv = class_getInstanceVariable(mk, "_image");
+    Method m = class_getInstanceMethod(mk, sel_registerName("drawRect:"));
+    if (!iv || !m || strcmp(method_getTypeEncoding(m), DRAWRECT_ENC) != 0) return;
+    g_marker_iv = iv;
+    g_marker_draw = method_setImplementation(m, (IMP)imp_marker_draw);
+}
+
+void ds_appviews_install(void) {
+    install_ruler();
+    install_marker();
+    install_imaged();
+    install_textlayers();
+    install_ivartext();
+    install_smoothing();
+    Class tfc0 = objc_getClass("NSTextFieldCell");
+    Method am = tfc0 ? class_getInstanceMethod(tfc0, sel_registerName("attributedStringValue")) : 0;
+    if (am && !g_cell_attr && strcmp(method_getTypeEncoding(am), "@16@0:8") == 0) {
+        g_cell_attr = method_getImplementation(am);
+        if (!class_addMethod(tfc0, method_getName(am), (IMP)imp_cell_attr, "@16@0:8"))
+            method_setImplementation(am, (IMP)imp_cell_attr);
+    }
+    Class tfc = objc_getClass("NSTextFieldCell");
+    Method tm = tfc ? class_getInstanceMethod(tfc, sel_registerName("textColor")) : 0;
+    if (tm && !g_cell_text && strcmp(method_getTypeEncoding(tm), "@16@0:8") == 0) {
+        g_cell_text = method_getImplementation(tm);
+        if (!class_addMethod(tfc, method_getName(tm), (IMP)imp_cell_text, "@16@0:8"))
+            method_setImplementation(tm, (IMP)imp_cell_text);
+    }
+    for (unsigned i = 0; i < NLITERAL; i++) {
+        if (g_literal[i].orig) continue;
+        Class c = objc_getClass(g_literal[i].cls);
+        Method d = c ? class_getInstanceMethod(c, sel_registerName("drawRect:")) : 0;
+        if (!d || strcmp(method_getTypeEncoding(d), DRAWRECT_ENC) != 0) continue;
+        if (!g_white) {
+            Method w = class_getClassMethod(objc_getClass("NSColor"), sel_registerName("whiteColor"));
+            if (!w) continue;
+            g_white = method_getImplementation(w);
+            method_setImplementation(w, (IMP)imp_white);
+        }
+        g_literal[i].orig = method_getImplementation(d);
+        if (!class_addMethod(c, method_getName(d), g_lit_draws[i], DRAWRECT_ENC))
+            method_setImplementation(d, g_lit_draws[i]);
+    }
+    for (unsigned i = 0; i < NROWS; i++) {
+        if (g_rows[i].orig) continue;
+        Class c = objc_getClass(g_rows[i].cls);
+        if (!c) continue;   /* not this app, or not loaded yet */
+        Method m = class_getInstanceMethod(c, sel_registerName(g_rows[i].getter));
+        if (!m || strcmp(method_getTypeEncoding(m), "@16@0:8") != 0) continue;
+        g_rows[i].orig = method_getImplementation(m);
+        if (!class_addMethod(c, method_getName(m), g_imps[i], "@16@0:8"))
+            method_setImplementation(m, g_imps[i]);
+        Method d = class_getInstanceMethod(c, sel_registerName("drawRect:"));
+        if (d && strcmp(method_getTypeEncoding(d), DRAWRECT_ENC) == 0) {
+            g_rows[i].orig_draw = method_getImplementation(d);
+            if (!class_addMethod(c, method_getName(d), g_draws[i], DRAWRECT_ENC))
+                method_setImplementation(d, g_draws[i]);
+        }
+        Method u = class_getInstanceMethod(c, sel_registerName("updateLayer"));
+        if (u && strcmp(method_getTypeEncoding(u), "v16@0:8") == 0) {
+            g_rows[i].orig_update = method_getImplementation(u);
+            if (!class_addMethod(c, method_getName(u), g_updates[i], "v16@0:8"))
+                method_setImplementation(u, g_updates[i]);
+        }
+    }
+}
+
+static void walk(id v) {
+    if (!v) return;
+    for (unsigned i = 0; i < NROWS; i++) {
+        Class c = g_rows[i].orig ? objc_getClass(g_rows[i].cls) : 0;
+        if (c && MSG(char, id, SEL, Class)(v, sel_registerName("isKindOfClass:"), c))
+            MSG(void, id, SEL, char)(v, sel_registerName("setNeedsDisplay:"), 1);
+    }
+    for (unsigned i = 0; i < NLITERAL; i++) {
+        Class c = g_literal[i].orig ? objc_getClass(g_literal[i].cls) : 0;
+        if (c && MSG(char, id, SEL, Class)(v, sel_registerName("isKindOfClass:"), c))
+            MSG(void, id, SEL, char)(v, sel_registerName("setNeedsDisplay:"), 1);
+    }
+    for (unsigned i = 0; i < NIMAGED; i++) {
+        Class c = g_imaged[i].orig_text ? objc_getClass(g_imaged[i].cls) : 0;
+        if (c && MSG(char, id, SEL, Class)(v, sel_registerName("isKindOfClass:"), c))
+            MSG(void, id, SEL, char)(v, sel_registerName(g_imaged[i].refresh), 0);
+    }
+    redisplay_textlayers(v);
+    for (unsigned i = 0; i < NIVARTEXT; i++) {
+        Class c = g_ivartext[i].orig ? objc_getClass(g_ivartext[i].view) : 0;
+        if (c && MSG(char, id, SEL, Class)(v, sel_registerName("isKindOfClass:"), c))
+            MSG(void, id, SEL, char)(v, sel_registerName("setNeedsDisplay:"), 1);
+    }
+    id subs = MSG(id, id, SEL)(v, sel_registerName("subviews"));
+    unsigned long n = subs ? MSG(unsigned long, id, SEL)(subs, sel_registerName("count")) : 0;
+    for (unsigned long j = 0; j < n; j++)
+        walk(MSG(id, id, SEL, unsigned long)(subs, sel_registerName("objectAtIndex:"), j));
+}
+
+void ds_appviews_apply(void) {
+    ds_appviews_install();
+    Class appc = objc_getClass("NSApplication");
+    if (!appc) return;
+    id app = MSG(id, Class, SEL)(appc, sel_registerName("sharedApplication"));
+    id wins = app ? MSG(id, id, SEL)(app, sel_registerName("windows")) : (id)0;
+    unsigned long n = wins ? MSG(unsigned long, id, SEL)(wins, sel_registerName("count")) : 0;
+    for (unsigned long i = 0; i < n; i++) {
+        id w = MSG(id, id, SEL, unsigned long)(wins, sel_registerName("objectAtIndex:"), i);
+        id cv = w ? MSG(id, id, SEL)(w, sel_registerName("contentView")) : (id)0;
+        walk(cv ? MSG(id, id, SEL)(cv, sel_registerName("superview")) : (id)0);
+    }
+}

@@ -1,0 +1,23 @@
+COVERAGE HOLES (passed / unhandled / unaffected, by frequency)
+widgets (CUIDraw PASS):
+  image                            x42
+  buttonsearchfieldfind            x21
+  titlebarclose                    x21
+  titlebarcollapse                 x21
+  titlebarzoom                     x21
+colors (NSColor handled=0):
+  (none)
+views (affected=0):
+  NSButton                         x1
+  NSMatrix                         x1
+  NSRemoteView                     x1
+  NSTextField                      x1
+  NSView                           x1
+
+FIDELITY DELTAS vs reference/catalogues/macos-26.5.2.dark
+  windowBackgroundColor        ours 0.16,0.16,0.17  ref 0.118,0.118,0.118  d0.052
+  controlColor                 ours 0.24,0.24,0.25  ref 1.000,1.000,1.000  d0.760
+  controlBackgroundColor       ours 0.24,0.24,0.25  ref 0.118,0.118,0.118  d0.132
+  textColor                    ours 0.90,0.90,0.92  ref 1.000,1.000,1.000  d0.100
+  controlTextColor             ours 0.90,0.90,0.92  ref 1.000,1.000,1.000  d0.100
+  headerTextColor              ours 0.90,0.90,0.92  ref 1.000,1.000,1.000  d0.100

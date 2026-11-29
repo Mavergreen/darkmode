@@ -1,0 +1,19 @@
+# Calendar: the pim fixture's dmgate-Calendar, with timed and all-day events
+# in the week of 10 March 2025 (fixed dates, so the grids don't change from
+# day to day), in the month grid and the week
+app com.apple.iCal
+fixture pim
+state month
+  key cmd+3
+  key cmd+shift+t
+  wait 1
+  osa tell application "System Events" to keystroke "3/12/2025"
+  key return
+  wait 3
+state week
+  key cmd+2
+  key cmd+shift+t
+  wait 1
+  osa tell application "System Events" to keystroke "3/12/2025"
+  key return
+  wait 3

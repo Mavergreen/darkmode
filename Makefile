@@ -1,0 +1,153 @@
+CC = clang
+ARCH = -arch x86_64
+CFLAGS = $(ARCH) -Wall -Werror=implicit-function-declaration -O2 -fPIC   # an undeclared call returns int: a pointer cut in half
+CF = -framework CoreFoundation -framework ApplicationServices
+COCOA = -framework Cocoa
+
+PAYLOAD_SRC = darkmode_payload.c ds_core.c ds_rebind.c ds_paint.c ds_textcolor.c ds_toggle.c ds_listbg.c ds_titlebar.c ds_coverage.c ds_remap.c ds_textview.c ds_color.c ds_syscolor.c ds_fieldcell.c ds_iconview.c ds_appviews.c ds_scroller.c ds_segment.c ds_layerbg.c ds_occurrence.c ds_webview.c
+PAYLOAD_HDR = ds_core.h ds_rebind.h ds_paint.h ds_textcolor.h ds_palette.h ds_toggle.h ds_listbg.h ds_titlebar.h ds_coverage.h ds_remap.h ds_textview.h ds_color.h ds_syscolor.h ds_fieldcell.h ds_iconview.h ds_appviews.h ds_scroller.h ds_segment.h ds_layerbg.h ds_occurrence.h ds_webview.h
+
+all: darkmode.dylib sanity_checks it_rebind it_textcolor it_reference it_covreport it_textview it_inspector it_syscolor it_textfield it_earlyload it_iconview it_titlebar it_appviews it_layerbg it_redraw it_textlayer it_titletext it_viewtree it_occurrence it_webview gates/test_gate it_catalogue darkmode
+
+# The payload MIP loads into each app — pure C, GC-neutral, self-gated.
+darkmode.dylib: $(PAYLOAD_SRC) $(PAYLOAD_HDR)
+	$(CC) $(CFLAGS) -dynamiclib -install_name @rpath/darkmode.dylib $(CF) -lobjc -o $@ $(PAYLOAD_SRC)
+	@if otool -l $@ | grep -qi imageinfo; then echo "GC CHECK FAILED: __objc_imageinfo present"; exit 1; else echo "GC-neutral OK"; fi
+
+sanity_checks: sanity_checks.c ds_core.c ds_paint.c ds_coverage.c ds_remap.c ds_core.h ds_paint.h ds_palette.h ds_coverage.h ds_remap.h
+	$(CC) $(CFLAGS) $(CF) -lobjc -o $@ sanity_checks.c ds_core.c ds_paint.c ds_coverage.c ds_remap.c
+
+it_rebind: it_rebind.m ds_rebind.c ds_core.c $(PAYLOAD_HDR)
+	$(CC) $(CFLAGS) -Wl,-undefined,dynamic_lookup $(COCOA) $(CF) -o $@ it_rebind.m ds_rebind.c ds_core.c
+
+it_textcolor: it_textcolor.m ds_textcolor.c ds_color.c ds_color.h ds_paint.c ds_coverage.c ds_textcolor.h ds_paint.h ds_palette.h ds_coverage.h
+	$(CC) $(CFLAGS) $(COCOA) -o $@ it_textcolor.m ds_textcolor.c ds_color.c ds_paint.c ds_coverage.c
+
+it_textview: it_textview.m ds_textview.c ds_syscolor.c ds_color.c ds_remap.c ds_paint.c ds_coverage.c ds_textview.h ds_syscolor.h ds_remap.h ds_paint.h ds_palette.h ds_coverage.h
+	$(CC) $(CFLAGS) $(COCOA) -o $@ it_textview.m ds_textview.c ds_syscolor.c ds_color.c ds_remap.c ds_paint.c ds_coverage.c
+
+it_syscolor: it_syscolor.m ds_syscolor.c ds_listbg.c ds_color.c ds_paint.c ds_coverage.c ds_syscolor.h ds_listbg.h ds_color.h ds_paint.h ds_palette.h
+	$(CC) $(CFLAGS) $(COCOA) -o $@ it_syscolor.m ds_syscolor.c ds_listbg.c ds_color.c ds_paint.c ds_coverage.c
+
+gates/vm/viewtree.dylib: gates/vm/viewtree.m
+	$(CC) $(ARCH) -Wall -O2 -dynamiclib -framework Cocoa -framework QuartzCore -o $@ gates/vm/viewtree.m
+
+it_viewtree: it_viewtree.m ds_coverage.c ds_coverage.h gates/vm/viewtree.dylib
+	$(CC) $(CFLAGS) $(COCOA) -framework QuartzCore -o $@ it_viewtree.m ds_coverage.c
+
+it_occurrence: it_occurrence.m ds_occurrence.c ds_occurrence.h ds_remap.c ds_remap.h ds_color.c ds_paint.c ds_coverage.c ds_paint.h ds_palette.h
+	$(CC) $(CFLAGS) $(COCOA) -o $@ it_occurrence.m ds_occurrence.c ds_remap.c ds_color.c ds_paint.c ds_coverage.c -framework QuartzCore
+
+it_textlayer: it_textlayer.m it_grab.h darkmode.dylib
+	$(CC) $(CFLAGS) $(COCOA) -o $@ it_textlayer.m
+
+it_titletext: it_titletext.m it_grab.h darkmode.dylib
+	$(CC) $(CFLAGS) $(COCOA) -o $@ it_titletext.m
+
+it_redraw: it_redraw.m darkmode.dylib
+	$(CC) $(CFLAGS) $(COCOA) -framework QuartzCore -o $@ it_redraw.m
+
+it_textfield: it_textfield.m darkmode.dylib
+	$(CC) $(CFLAGS) -fobjc-arc $(COCOA) -o $@ it_textfield.m
+
+it_iconview: it_iconview.m ds_iconview.c ds_iconview.h ds_color.c ds_paint.c ds_coverage.c ds_paint.h ds_palette.h
+	$(CC) $(CFLAGS) $(COCOA) -framework Quartz -o $@ it_iconview.m ds_iconview.c ds_color.c ds_paint.c ds_coverage.c
+
+it_titlebar: it_titlebar.m ds_titlebar.c ds_titlebar.h ds_paint.c ds_coverage.c ds_paint.h ds_palette.h
+	$(CC) $(CFLAGS) $(COCOA) -framework QuartzCore -o $@ it_titlebar.m ds_titlebar.c ds_paint.c ds_coverage.c
+
+it_webview: it_webview.m ds_webview.c ds_webview.h ds_remap.c ds_remap.h ds_color.c ds_paint.c ds_coverage.c ds_paint.h ds_palette.h
+	$(CC) $(CFLAGS) $(COCOA) -framework WebKit -o $@ it_webview.m ds_webview.c ds_remap.c ds_color.c ds_paint.c ds_coverage.c
+
+it_layerbg: it_layerbg.m ds_layerbg.c ds_layerbg.h ds_remap.c ds_remap.h ds_color.c ds_paint.c ds_coverage.c ds_paint.h ds_palette.h
+	$(CC) $(CFLAGS) $(COCOA) -framework QuartzCore -o $@ it_layerbg.m ds_layerbg.c ds_remap.c ds_color.c ds_paint.c ds_coverage.c
+
+it_appviews: it_appviews.m ds_appviews.c ds_appviews.h ds_layerbg.c ds_layerbg.h ds_fieldcell.c ds_fieldcell.h ds_syscolor.c ds_color.c ds_remap.c ds_remap.h ds_paint.c ds_coverage.c ds_paint.h ds_palette.h
+	$(CC) $(CFLAGS) $(COCOA) -framework QuartzCore -o $@ it_appviews.m ds_appviews.c ds_layerbg.c ds_fieldcell.c ds_syscolor.c ds_color.c ds_remap.c ds_paint.c ds_coverage.c
+
+
+GATES_SRC = gates/gate.m gates/harness.m gates/catalogue.m gates/pinned.m
+GATES_HDR = gates/gate.h gates/catalogue.h
+it_catalogue: it_catalogue.m $(GATES_SRC) $(GATES_HDR) darkmode.dylib
+	$(CC) $(CFLAGS) -fno-objc-arc $(COCOA) -Igates -o $@ it_catalogue.m $(GATES_SRC)
+
+gates/test_gate: gates/test_gate.m gates/gate.m gates/gate.h
+	$(CC) $(CFLAGS) -fno-objc-arc $(COCOA) -Igates -o $@ gates/test_gate.m gates/gate.m
+
+
+it_earlyload: it_earlyload.m ds_toggle.h darkmode.dylib
+	$(CC) $(CFLAGS) -fobjc-arc $(COCOA) -o $@ it_earlyload.m
+
+# The payload as a MIP bundle; filter keys come from targets.conf.
+DarkMode.bundle: darkmode.dylib targets.conf mipbundle.sh
+	sh mipbundle.sh darkmode.dylib targets.conf $@
+
+# One look-and-fix step on the VM, run from the host (see vmshot.sh):
+#   make vmshot APP=com.apple.finder OPEN=~   [MODE=light]
+vmshot:
+	sh vmshot.sh $(APP) "$(OPEN)" $(MODE)
+
+it_inspector: it_inspector.m $(PAYLOAD_SRC) $(PAYLOAD_HDR)
+	$(CC) $(CFLAGS) $(COCOA) -o $@ it_inspector.m ds_textview.c ds_syscolor.c ds_textcolor.c ds_listbg.c ds_color.c ds_remap.c ds_paint.c ds_coverage.c
+
+it_reference: it_reference.c ds_reference.c ds_reference.h
+	$(CC) $(CFLAGS) -o $@ it_reference.c ds_reference.c
+
+it_covreport: it_covreport.c reference/report/covreport.c ds_reference.c ds_reference.h
+	$(CC) $(CFLAGS) -DCOVREPORT_NO_MAIN -I. -Ireference/report -o $@ it_covreport.c reference/report/covreport.c ds_reference.c
+
+covreport: reference/report/covreport.c ds_reference.c ds_reference.h
+	$(CC) $(CFLAGS) -I. -o $@ reference/report/covreport.c ds_reference.c
+
+darkmode: darkmode.c ds_toggle.c ds_toggle.h
+	$(CC) $(CFLAGS) -o $@ darkmode.c ds_toggle.c
+
+check: sanity_checks gates/test_gate it_catalogue it_rebind it_textcolor it_textview it_inspector it_syscolor it_textfield it_earlyload it_iconview it_titlebar it_appviews it_layerbg it_redraw it_textlayer it_titletext it_viewtree it_occurrence it_webview it_reference it_covreport
+	./sanity_checks
+	@out=`gates/test_gate 2>&1`; st=$$?; echo "$$out" | tail -1; [ $$st -eq 0 ] || { echo "$$out" | grep -v '^ok'; exit 1; }   # the gates: red fails make check
+	@base=`./it_rebind`; hooked=`./it_rebind hook`; \
+	 echo "rebind baseline=$$base hooked=$$hooked"; \
+	 if [ "$$hooked" -lt `expr $$base - 50` ]; then echo "REBIND OK"; else echo "REBIND FAILED"; exit 1; fi
+	@sh gates/suite.sh ./it_textcolor
+	@sh gates/suite.sh ./it_textview
+	@sh gates/suite.sh ./it_inspector
+	@sh gates/suite.sh ./it_syscolor
+	@sh gates/suite.sh ./it_textfield
+	@sh gates/suite.sh ./it_earlyload
+	@sh gates/suite.sh ./it_iconview
+	@sh gates/suite.sh ./it_titlebar
+	@sh gates/suite.sh ./it_appviews
+	@sh gates/suite.sh ./it_layerbg
+	@sh gates/suite.sh ./it_redraw
+	@sh gates/suite.sh ./it_textlayer
+	@sh gates/suite.sh ./it_titletext
+	@sh gates/suite.sh ./it_viewtree
+	@sh gates/suite.sh ./it_occurrence
+	@sh gates/suite.sh ./it_webview
+	@out=`./it_catalogue 2>&1`; st=$$?; echo "$$out" | tail -1; [ $$st -eq 0 ] || { echo "$$out" | grep -v '^ok'; exit 1; }   # the gates: red fails make check
+	@sh gates/suite.sh sh it_mipbundle.sh
+	@./it_reference
+	@./it_covreport
+
+# host only: the newest reference must have been made from this catalogue
+gates-check:
+	@ref=`ls gates/reference/macos-*.txt 2>/dev/null | sort -V | tail -1`; \
+	 [ -n "$$ref" ] || { echo "gates-check: no reference file in gates/reference/"; exit 1; }; \
+	 want=`sh gates/reference.sh --hash`; \
+	 have=`sed -n 's/^# gates-sha256 //p' "$$ref"`; \
+	 [ "$$want" = "$$have" ] || { echo "gates-check: $$ref is stale (the gate sources changed): run sh gates/reference.sh"; exit 1; }; \
+	 echo "GATES-CHECK OK ($$ref)"
+
+# host-only tools (the modern Mac): Apple's clang, whatever CC is
+HOSTCC = /usr/bin/clang
+gates/analyze: gates/analyze.m
+	$(HOSTCC) -O2 -Wall -fno-objc-arc -Wno-deprecated-declarations -framework Cocoa -o $@ gates/analyze.m
+
+gates-host-test: gates/analyze
+	@for t in gates/test_analyze.sh gates/test_ratchet.sh gates/test_corpus.sh gates/test_suite.sh; do \
+	     out=`sh $$t`; st=$$?; echo "$$out" | tail -1; [ $$st -eq 0 ] || { echo "$$out"; exit 1; }; \
+	 done
+
+clean:
+	rm -f darkmode.dylib sanity_checks it_rebind it_textcolor it_textview it_inspector it_syscolor it_textfield it_reference it_covreport covreport darkmode it_earlyload it_iconview it_titlebar it_appviews it_layerbg it_redraw it_textlayer it_titletext it_viewtree it_occurrence it_webview gates/vm/viewtree.dylib gates/test_gate it_catalogue gates/analyze
+	rm -rf DarkMode.bundle

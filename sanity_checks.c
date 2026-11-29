@@ -1,0 +1,192 @@
+#include "ds_core.h"
+#include "ds_paint.h"
+#include "ds_palette.h"
+#include "ds_remap.h"
+#include "ds_coverage.h"
+#include <pthread.h>
+#include <unistd.h>
+#include <math.h>
+#include <assert.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+/* coverage artwork recorded from many threads at once (apps draw off the
+   main thread): each widget+state saved once, never more than the table holds */
+static CGImageRef g_px;
+static void *art_hammer(void *arg) {
+    (void)arg; char w[32];
+    for (int round = 0; round < 3; round++)
+        for (int i = 0; i < 300; i++) { snprintf(w, sizeof w, "w%03d", i); ds_coverage_widget_art(w, "normal", g_px); }
+    return NULL;
+}
+static int coverage_art_threads(void) {
+    char dir[] = "/tmp/dmsanity.XXXXXX", log[200], cmd[300];
+    if (!mkdtemp(dir)) return 0;
+    setenv("TMPDIR", dir, 1);
+    snprintf(log, sizeof log, "%s/cov.log", dir);
+    ds_coverage_open(log);
+    unsigned char px[4] = { 0, 0, 0, 255 };
+    CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
+    CGContextRef bc = CGBitmapContextCreate(px, 1, 1, 8, 4, cs, kCGImageAlphaPremultipliedLast);
+    g_px = CGBitmapContextCreateImage(bc);
+    pthread_t t[8];
+    for (int i = 0; i < 8; i++) pthread_create(&t[i], NULL, art_hammer, NULL);
+    for (int i = 0; i < 8; i++) pthread_join(t[i], NULL);
+    snprintf(cmd, sizeof cmd, "n=$(grep -c '^WIDGETART' %s/cov.log); u=$(grep '^WIDGETART' %s/cov.log | sort -u | wc -l);"
+             " ls %s/dm-widgets | wc -l | tr -d ' ' > %s/files; [ $n -eq 256 ] && [ $u -eq 256 ]", dir, dir, dir, dir);
+    int ok = system(cmd) == 0 && !ds_coverage_wants_art("w299", "normal") && !ds_coverage_wants_art("fresh", "normal");
+    if (!ok) { snprintf(cmd, sizeof cmd, "echo coverage art: $(grep -c ^WIDGETART %s/cov.log) records, $(grep ^WIDGETART %s/cov.log | sort -u | wc -l) unique", dir, dir); system(cmd); }
+    snprintf(cmd, sizeof cmd, "rm -rf %s", dir); system(cmd);
+    CGImageRelease(g_px); CGContextRelease(bc); CGColorSpaceRelease(cs);
+    return ok;
+}
+
+static int near(CGFloat a, CGFloat b, CGFloat tol) { return fabs(a - b) < tol; }
+
+/* stands in for CoreUI's CUIDraw: a status callers rely on (HIToolbox's menu bar) */
+static int g_real_calls;
+static int fake_cuidraw(void *r, CGRect f, CGContextRef c, CFDictionaryRef o, CFDictionaryRef *res) {
+    (void)r; (void)f; (void)c; (void)o; (void)res; g_real_calls++; return 0x5eed;
+}
+static int cuidraw_status(const char *widget, int active) {
+    CFStringRef k[] = { CFSTR("widget") };
+    CFStringRef w = CFStringCreateWithCString(NULL, widget, kCFStringEncodingUTF8);
+    CFDictionaryRef o = CFDictionaryCreate(NULL, (const void **)k, (const void **)&w, 1,
+        &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+    CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
+    CGContextRef c = CGBitmapContextCreate(NULL, 40, 30, 8, 160, cs, kCGImageAlphaPremultipliedLast);
+    ds_set_active(active);
+    int st = ds_paint_cuidraw(fake_cuidraw, NULL, CGRectMake(2, 2, 30, 22), c, o, NULL);
+    ds_set_active(0);
+    CGContextRelease(c); CGColorSpaceRelease(cs); CFRelease(o); CFRelease(w);
+    return st;
+}
+
+/* A textured window's frame: CoreUI draws its background first, then, once
+   the title and content are drawn over it, again with "borders only". What
+   the window drew in between stays: the red middle pixel's red, after. */
+static double red_after_frame(int borders_only) {
+    CFStringRef k[] = { CFSTR("widget"), CFSTR("windowtype"), CFSTR("borders only") };
+    const void *v[] = { CFSTR("kCUIWidgetWindowFrame"), CFSTR("kCUIWindowTypeTextured"), kCFBooleanTrue };
+    CFDictionaryRef o = CFDictionaryCreate(NULL, (const void **)k, v, borders_only ? 3 : 2,
+        &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+    CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
+    unsigned char px[40 * 30 * 4];
+    CGContextRef c = CGBitmapContextCreate(px, 40, 30, 8, 160, cs, kCGImageAlphaPremultipliedLast);
+    CGContextSetRGBFillColor(c, 1, 0, 0, 1); CGContextFillRect(c, CGRectMake(0, 0, 40, 30));
+    ds_set_active(1);
+    ds_paint_cuidraw(fake_cuidraw, NULL, CGRectMake(0, 0, 40, 30), c, o, NULL);
+    ds_set_active(0);
+    double r = px[(15 * 40 + 20) * 4] / 255.0;
+    CGContextRelease(c); CGColorSpaceRelease(cs); CFRelease(o);
+    return r;
+}
+
+int main(void) {
+    /* mode parsing (one free line) */
+    setenv("DARKSPIKE_MODE", "paint", 1); assert(ds_mode_from_env() == DS_MODE_PAINT);
+    unsetenv("DARKSPIKE_MODE");           assert(ds_mode_from_env() == DS_MODE_LOG);
+
+    /* serializer: stays one line, carries rect + dict contents */
+    CFStringRef k[] = { CFSTR("widget"), CFSTR("state") };
+    CFStringRef v[] = { CFSTR("kCUIWidgetWindowFrame"), CFSTR("normal") };
+    CFDictionaryRef d = CFDictionaryCreate(NULL, (const void**)k, (const void**)v, 2,
+        &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+    char *s = ds_serialize_options(d, CGRectMake(1,2,3,4));
+    assert(s && strstr(s, "kCUIWidgetWindowFrame") && strstr(s, "widget"));
+    assert(strstr(s, "rect=[1.0 2.0 3.0 4.0]") && !strchr(s, '\n'));
+    free(s); CFRelease(d);
+
+    /* wash blend math: black@0.55 over opaque white ~= 114 */
+    size_t w=4,h=4; unsigned char *px=calloc(w*h,4);
+    CGColorSpaceRef cs=CGColorSpaceCreateDeviceRGB();
+    CGContextRef ctx=CGBitmapContextCreate(px,w,h,8,w*4,cs,kCGImageAlphaPremultipliedLast);
+    CGContextSetRGBFillColor(ctx,1,1,1,1); CGContextFillRect(ctx,CGRectMake(0,0,w,h));
+    ds_paint_wash(ctx, CGRectMake(0,0,2,2));            /* CG bottom-left quadrant */
+    /* buffer row 0 = TOP; CG origin = bottom-left, so CG(0,0) maps to LAST rows */
+    unsigned char in  = px[((h-1)*w + 0)*4];            /* inside wash  */
+    unsigned char out = px[(0*w + (w-1))*4];            /* outside wash */
+    assert(in >= 100 && in <= 125);
+    assert(out == 255);
+    CGContextRelease(ctx); CGColorSpaceRelease(cs); free(px);
+
+    /* widget -> treatment mapping */
+    assert(ds_treatment_for_widget("kCUIWidgetWindowFrame") == DS_TREAT_SURFACE);
+    assert(ds_treatment_for_widget("kCUIWidgetWindowBottomBar") == DS_TREAT_SURFACE);
+    assert(ds_treatment_for_widget("tabpane") == DS_TREAT_SURFACE);
+    /* push and help buttons keep CoreUI's shape and glyph, lightness mapped */
+    assert(ds_treatment_for_widget("pushbutton") == DS_TREAT_RELIGHT);
+    assert(ds_treatment_for_widget("kCUIWidgetButtonRoundHelp") == DS_TREAT_RELIGHT);
+    assert(ds_treatment_for_widget("popupbutton") == DS_TREAT_RELIGHT);
+    assert(ds_treatment_for_widget("combobox") == DS_TREAT_RELIGHT);
+    assert(ds_treatment_for_widget("segmentedbutton") == DS_TREAT_RELIGHT);
+    assert(ds_treatment_for_widget("kCUIWidgetFrameColorWell") == DS_TREAT_RELIGHT);
+    /* the textured variants TextEdit's format bar draws */
+    assert(ds_treatment_for_widget("kCUIWidgetButtonSegmentedSCurve") == DS_TREAT_RELIGHT);
+    assert(ds_treatment_for_widget("kCUIWidgetButtonComboBoxTextured") == DS_TREAT_RELIGHT);
+    assert(ds_treatment_for_widget("kCUIWidgetButtonPopUpTextured") == DS_TREAT_RELIGHT);
+    assert(ds_treatment_for_widget("kCUIWidgetButtonPopDownTextured") == DS_TREAT_RELIGHT);
+    assert(ds_treatment_for_widget("tab") == DS_TREAT_CONTROL);
+    assert(ds_treatment_for_widget("textfieldround") == DS_TREAT_FIELD);
+    /* the search field magnifier is a glyph: native look, never a painted box */
+    assert(ds_treatment_for_widget("buttonsearchfieldfind") == DS_TREAT_PASS);
+    /* table header bar: dark with thin dividers, as native (one widget per column) */
+    assert(ds_treatment_for_widget("listheader") == DS_TREAT_FIELD);
+    assert(ds_treatment_for_widget("well") == DS_TREAT_FIELD);
+    /* checkboxes and radio buttons: a face a step above the window, a light mark */
+    assert(ds_treatment_for_widget("checkbox") == DS_TREAT_RELIGHT);
+    assert(ds_treatment_for_widget("radiobutton") == DS_TREAT_RELIGHT);
+    assert(ds_treatment_for_widget("slider") == DS_TREAT_PASS);
+    assert(ds_treatment_for_widget(NULL) == DS_TREAT_PASS);
+
+    /* palette sanity: dark surfaces, light text, opaque */
+    ds_rgba win = ds_col_window(), txt = ds_col_text();
+    assert(win.r < 0.30f && win.g < 0.30f && win.b < 0.30f && win.a == 1.0f);
+    assert(txt.r > 0.70f && txt.g > 0.70f && txt.b > 0.70f);
+
+    /* adaptive remap: white page -> dark text background */
+    { ds_rgba w = {1,1,1,1}, o = ds_adaptive_remap(w);
+      assert(near(o.r,0.118,0.01) && near(o.g,0.118,0.01) && near(o.b,0.118,0.01) && o.a == 1.0f); }
+    /* black text -> light text colour */
+    { ds_rgba k = {0,0,0,1}, o = ds_adaptive_remap(k), t = ds_col_text();
+      assert(near(o.r,t.r,0.01) && near(o.g,t.g,0.01) && near(o.b,t.b,0.02)); }
+    /* pure red stays clearly red */
+    { ds_rgba r = {1,0,0,1}, o = ds_adaptive_remap(r);
+      assert(o.r > o.g + 0.3f && o.r > o.b + 0.3f); }
+    /* dark red becomes lighter, hue kept */
+    { ds_rgba r = {0.5f,0,0,1}, o = ds_adaptive_remap(r);
+      assert(o.r > 0.6f && o.r > o.g && o.r > o.b); }
+    /* perceptual: bright yellow (L* ~97) darkens to an olive, hue kept */
+    { ds_rgba y = {1,1,0,1}, o = ds_adaptive_remap(y);
+      assert((o.r + o.g + o.b) / 3 < 0.35f && o.r > o.b + 0.05f && o.g > o.b + 0.05f); }
+    /* perceptual: saturated blue (L* ~32) gets lighter, stays blue */
+    { ds_rgba bl = {0,0,1,1}, o = ds_adaptive_remap(bl);
+      assert(o.b > 0.7f && o.b > o.r + 0.2f && o.b > o.g + 0.1f); }
+    /* alpha kept */
+    { ds_rgba k = {0,0,0,0.4f}, o = ds_adaptive_remap(k); assert(near(o.a,0.4,0.001)); }
+    /* monotonic (inverting): dark grey remaps lighter than light grey */
+    { ds_rgba d = {0.2f,0.2f,0.2f,1}, l = {0.8f,0.8f,0.8f,1};
+      assert(ds_adaptive_remap(d).r > ds_adaptive_remap(l).r); }
+    /* new palette entries */
+    { ds_rgba tb = ds_col_text_bg(), sel = ds_col_selection();
+      assert(near(tb.r,0.118,0.001) && tb.a == 1.0f);
+      assert(near(sel.r,0.247,0.001) && near(sel.g,0.388,0.001) && near(sel.b,0.545,0.001)); }
+
+    /* CUIDraw's status passes through whatever we paint: passed-through,
+       painted-over and relit widgets, dark and light */
+    const char *widgets[] = { "kCUIWidgetMenuTitle", "kCUIWidgetWindowFrame", "pushbutton" };
+    for (int i = 0; i < 3; i++) for (int a = 0; a <= 1; a++) {
+        g_real_calls = 0;
+        if (cuidraw_status(widgets[i], a) != 0x5eed || g_real_calls != 1) {
+            printf("CUIDraw status lost: %s active=%d calls=%d\n", widgets[i], a, g_real_calls); return 1; }
+    }
+
+    if (red_after_frame(0) > 0.5) { printf("a window frame's background is not dark\n"); return 1; }
+    if (red_after_frame(1) < 0.9) { printf("a frame's \"borders only\" pass paints over the title and content\n"); return 1; }
+
+    if (!coverage_art_threads()) { printf("coverage artwork table not safe across threads\n"); return 1; }
+
+    printf("SANITY OK\n");
+    return 0;
+}

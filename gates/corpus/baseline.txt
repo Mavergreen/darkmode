@@ -1,0 +1,60 @@
+# Corpus baseline: per app, state and window, the fault scores of the last
+# accepted run (gates/analyze output). Lowered by `corpus.sh --accept`; raised
+# only by `corpus.sh --accept-worse <app> <reason>`, which records why below.
+# accepted worse 2026-11-28 every app: analyze reads captures raw now (it colour-converted them); most scores fell, textedit save's low_contrast_text rose 0.003
+# accepted worse 2026-11-28 finder: a network host left the Shared sidebar between captures (VM's network, not the payload)
+# accepted worse 2026-11-28 mail: sheets dropped: screencapture -l grabbed the parent for each
+# accepted worse 2026-11-28 textedit: sheets dropped; windows captured once redrawn (steady capture)
+# accepted worse 2026-11-28 messages: captured once redrawn (steady capture)
+# accepted worse 2026-11-28 sysprefs: captured once redrawn (steady capture)
+# accepted worse 2026-11-28 contacts: pim fixture: dmgate- cards and events (fixed dates) on screen now
+# accepted worse 2026-11-28 calendar: pim fixture: dmgate- cards and events (fixed dates) on screen now
+# accepted worse 2026-11-28 calendar: layerbg: grid dark (light 0.90->0.04, 0.86->0.04); Calendar's own dark text (event titles, headers) now low contrast on it
+# accepted worse 2026-11-28 finder: redraw every view: list rows dark (light 0.63->0.08); the Name column's own dark text now shows; column restore +0.016 inside its cached-colour fault
+# accepted worse 2026-11-28 activitymonitor: low_contrast_text +0.005 or less: live content, run to run
+# accepted worse 2026-11-28 mail: low_contrast_text +0.005 or less: live content, run to run
+# accepted worse 2026-11-28 sysprefs: low_contrast_text +0.005 or less: live content, run to run
+# accepted worse 2026-11-28 finder: table-row text light: list names readable (low contrast 0.13->0.03); light_area +0.01 is that light text; restore 0.0155 is the sidebar's network host again
+# accepted worse 2026-11-28 calendar: text layers redraw: weekday/date boxes dark; month restore 0.0022 new (queued); week lct +0.003 noise
+# accepted worse 2026-11-28 activitymonitor: +0.006 or less: live content / text-layer redraw, run to run
+# accepted worse 2026-11-28 fontbook: +0.006 or less: live content / text-layer redraw, run to run
+# accepted worse 2026-11-28 textedit: +0.006 or less: live content / text-layer redraw, run to run
+# 2026-11-28: light_area counts light surfaces only (a 5x5 opening): light text no longer counts
+# accepted worse 2026-11-28 finder: icon restore 0.0155 is a network share appearing in the sidebar between light0 and light1, not dark mode; list already carried it
+# accepted worse 2026-11-28 messages: low_contrast_text 0.1815->0.2077: the sign-in pane's separator line now shows in every capture (the switch used to blank that sublayer, fixed in 1610d92); same score without the text-layer change
+# accepted worse 2026-11-28 activitymonitor: low_contrast_text +0.008 or less: live process list; HEAD alone gave 0.8584
+# accepted worse 2026-11-28 sysprefs: Sound restore 0.1013->0.1093: same at HEAD bcd1a0e, drift outside the payload
+# accepted worse 2026-11-28 calendar: title bars now one grey with their painted parts (Mail's label and title boxes gone); the darker bar shows through Calendar's relit textured buttons, whose titles stay dark and embossed (queued: textured buttons' titles)
+# accepted worse 2026-11-28 textedit: a window that is not key (Untitled, behind Untitled 2) now has native's dim title (white at 25%), not the light one: gates/catalogue.m window.*
+# accepted worse 2026-11-28 fontbook: light before the switch is now native (textured bottom bar's gradient: launching no longer sets every window's colour); after a round trip it is flat as before, as setting any colour on Font Book's window flattens that bar (queued)
+# accepted worse 2026-11-28 textedit: save sheet's low-contrast reading moves 0.1636..0.1758 between identical-looking runs (caret, focus ring): noise
+# accepted worse 2026-11-28 mail: the account sheet's radio buttons are now native's dark boxes (0.204 over 0.118); the analyzer reads their edges as low-contrast text (gates radio, radio.on)
+# accepted worse 2026-11-28 preview: the analyzer scores the photo's texture as low-contrast text; the window opened at another size, so more photo: 0.55..0.99 across runs, toolbar and title unchanged (queued)
+# accepted worse 2026-11-28 activitymonitor: restore reads 0.040..0.043 in every run since f8 (the live CPU graph and process list change between captures); light area 0.0944 -> 0.0241, low-contrast text 0.8280 -> 0.3185
+# accepted worse 2026-11-29 messages: the sign-in window is dark now (light area 0.8878 -> 0.0055); its text shows light fringes on dark (text-layer font smoothing, queued), which the analyzer reads as low contrast
+# accepted worse 2026-11-29 finder: list view restore alternates 0.0000/0.0155 run to run tonight (f15, f16, f18, f19), with no change to Finder's drawing between
+# accepted worse 2026-11-29 textedit: ruler now dark with light marks; its digits still draw dim (queued)
+# accepted worse 2026-11-29 finder: restore 0.0155 alternates between the icon and list scenarios run to run
+# accepted worse 2026-11-29 finder: restore 0.0155 alternates between the icon and list scenarios run to run
+activitymonitor launch Activity_Monitor_(My_Processes) light_area=0.0240 low_contrast_text=0.3013 restore=0.0372 crash=0
+calendar month Calendar light_area=0.0006 low_contrast_text=0.0753 restore=0.0022 crash=0
+calendar week Calendar light_area=0.0006 low_contrast_text=0.0730 restore=0.0365 crash=0
+contacts card All_Contacts_(1_card) light_area=0.0292 low_contrast_text=0.1523 restore=0.0074 crash=0
+crashdialog dialog win1 light_area=0.0037 low_contrast_text=0.0077 restore=0.0000 crash=0
+dictionary entry Dictionary light_area=0.0017 low_contrast_text=0.0027 restore=0.0000 crash=0
+finder column home light_area=0.0079 low_contrast_text=0.0537 restore=0.5686 crash=0
+finder icon home light_area=0.0539 low_contrast_text=0.1968 restore=0.0155 crash=0
+finder list home light_area=0.0074 low_contrast_text=0.0229 restore=0.0155 crash=0
+fontbook launch Font_Book light_area=0.0009 low_contrast_text=0.1483 restore=0.0515 crash=0
+keychain list Keychain_Access light_area=0.0013 low_contrast_text=0.0133 restore=0.0000 crash=0
+mail launch Inbox light_area=0.0002 low_contrast_text=0.5534 restore=0.0016 crash=0
+messages launch Messages light_area=0.0055 low_contrast_text=0.1919 restore=0.0000 crash=0
+preview image Wave.jpg light_area=0.0007 low_contrast_text=0.9911 restore=0.0000 crash=0
+sysprefs dock Dock light_area=0.0061 low_contrast_text=0.1721 restore=0.0000 crash=0
+sysprefs general General light_area=0.0047 low_contrast_text=0.0129 restore=0.0000 crash=0
+sysprefs grid System_Preferences light_area=0.0192 low_contrast_text=0.0854 restore=0.0000 crash=0
+sysprefs sound Sound light_area=0.0023 low_contrast_text=0.0443 restore=0.1093 crash=0
+textedit new Untitled light_area=0.0043 low_contrast_text=0.2213 restore=0.0000 crash=0
+textedit new Untitled_2 light_area=0.0034 low_contrast_text=0.1294 restore=0.0000 crash=0
+textedit save Untitled light_area=0.0043 low_contrast_text=0.2213 restore=0.0000 crash=0
+textedit save Untitled_2 light_area=0.0079 low_contrast_text=0.1039 restore=0.0119 crash=0

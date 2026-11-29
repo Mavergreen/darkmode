@@ -1,0 +1,19 @@
+# Finder: a home window in each view (sidebar, list rows, column panes).
+# The view is set by AppleScript, not cmd+1/2/3: a keystroke sent while the
+# folder is still loading is lost (the list state once came out as icons).
+app com.apple.finder
+state icon
+  open ~
+  wait 1
+  osa tell application "Finder" to set current view of front Finder window to icon view
+  wait 2
+state list
+  open ~
+  wait 1
+  osa tell application "Finder" to set current view of front Finder window to list view
+  wait 2
+state column
+  open ~
+  wait 1
+  osa tell application "Finder" to set current view of front Finder window to column view
+  wait 2

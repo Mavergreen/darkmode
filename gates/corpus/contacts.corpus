@@ -1,0 +1,11 @@
+# Contacts: the card window with the pim fixture's dmgate- cards; one found
+# by search, so the list has a selected row and the card is filled in
+app com.apple.AddressBook
+fixture pim
+state card
+  wait 3
+  key cmd+f
+  osa tell application "System Events" to keystroke "Lovelace"
+  wait 2
+  key down
+  wait 1
