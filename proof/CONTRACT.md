@@ -76,14 +76,31 @@ FIX:
 - `id` (string, unique): `dm.<module>[.<shape>].v<N>`. A changed behaviour is a new version.
 - `kinds` (array of finding kinds): what it covers. Empty for a general fix: semantic colours and
   standard controls are not findings.
-- `scope`: `"general"` (always on in every listed app) or `"app"` (on in an app only when that
-  app's record lists it, with its parameters).
+- `scope`: `"general"` (always on in every listed app), `"app"` (on in an app only when that
+  app's record lists it, with its parameters), or `"system"` (on in every process the payload loads
+  into, proven or not: the system's own look, as the menu bar, which native Dark Mode darkens
+  whatever app is in front). A system fix has no `kinds` and no `params`, and no record lists it.
 - `params` (array of key names): the keys each of its rows may carry. `role` takes a role name.
 - `catalogue` (array of catalogue entry names): the entries that prove it. Each must be in the
   newest `gates/reference/macos-*.txt`. A fix with no entries covers nothing: a finding `COVERED`
   by it is refused. An entry must drive the fix's own module: the `fix.<role>` entries drive a
   fixed white getter through `dm.appviews.fixed-getter.v1`, so only that fix may cite them.
 - `module` (string): the source file that implements it.
+- `off` (optional, `true`): the fix is switched off in every process (`fixes.plist`'s `off`), to
+  ship its code before it is ready or to take a bad fix out with a rebuilt bundle.
+
+Catalogue entries named `menubar.*`, `statusitems.*` and `dock.*` are the system's own (VM only, ours
+only): only a system fix may cite them, and a system fix cites only them.
+
+## The bundle's parameters: `fixes.plist`
+
+`records params` writes `Contents/Resources/fixes.plist`, read by the payload (`ds_params`):
+
+- `<bundle-id>`: that app's record's `fixes`, rows as in the record.
+- `off`: the ids of the fixes whose manifest entry says `"off": true`, sorted; absent when none is.
+- `proven`: the bundle ids of the proven apps. An app not listed gets the system fixes only. **No
+  `proven` key means every app counts as proven** (today's behaviour, until Stage 1's switch writes
+  it). `off` and `proven` are reserved: no record may have either as its bundle id.
 
 ## A record: `proof/apps/<bundle-id>.json`
 
@@ -104,6 +121,12 @@ FIX:
   entries), a row's `role` must be one of those. Every record's rows go into the bundle, proven or
   not: before the switch to proven-only, every app is dark and needs them. The bundle is built only
   from a tree `records check` passes.
+- `proven` needs an `analyzer` with its `report_sha256`, no blocking finding, and a `driven` run
+  within the bar. `records allow <proof-dir> <reference> [check's options]` lists the proven
+  records, and only from a tree `records check` passes.
 - `findings`: the analyzer's, each with its verdict; `fix` for `COVERED`, `reason` for `EXCEPTED`.
+- `driven`: `scenario` is the corpus app the run used (`textedit`, `generic-<bundle-id>`); `scores`
+  is `{"<state>": {"light_area": v, "low_contrast_text": v, "restore": v, "crash": v}, ...}`,
+  held to the apps reference (`gates/README.md`, "The apps reference").
 - `verdict` may be `proven` only with an `analyzer` report, no blocking finding, and a `driven` run
   within the bar (measured from Mojave: none exists yet, so nothing can be proven).

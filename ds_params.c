@@ -16,6 +16,10 @@ typedef struct { char *id; unsigned nrows; row_t rows[DS_FIX_ROWS]; } fix_t;
 static fix_t g_fixes[MAX_FIXES];
 static unsigned g_nfixes;
 static int g_loaded;
+static int g_unproven;              /* a `proven` array that does not list this app */
+#define MAX_OFF 16
+static char *g_off[MAX_OFF];
+static unsigned g_noff;
 
 static char *cstr(CFTypeRef s) {
     if (!s || CFGetTypeID(s) != CFStringGetTypeID()) return NULL;
@@ -80,7 +84,6 @@ void ds_params_load(void) {
     else if (!default_path(path, sizeof path)) return;
 
     CFStringRef app = app_id();
-    if (!app) return;
     CFURLRef url = CFURLCreateFromFileSystemRepresentation(NULL, (const UInt8 *)path, (CFIndex)strlen(path), false);
     CFReadStreamRef in = url ? CFReadStreamCreateWithFile(NULL, url) : NULL;
     CFPropertyListRef plist = NULL;
@@ -89,15 +92,24 @@ void ds_params_load(void) {
         CFReadStreamClose(in);
     }
     if (plist && CFGetTypeID(plist) == CFDictionaryGetTypeID()) {
-        CFTypeRef mine = CFDictionaryGetValue(plist, app);
-        char *appname = cstr(app);
+        CFTypeRef proven = CFDictionaryGetValue(plist, CFSTR("proven"));
+        if (proven && CFGetTypeID(proven) == CFArrayGetTypeID())
+            g_unproven = !app || !CFArrayContainsValue(proven, CFRangeMake(0, CFArrayGetCount(proven)), app);
+        CFTypeRef off = CFDictionaryGetValue(plist, CFSTR("off"));
+        if (off && CFGetTypeID(off) == CFArrayGetTypeID())
+            for (CFIndex i = 0; i < CFArrayGetCount(off) && g_noff < MAX_OFF; i++) {
+                char *id = cstr(CFArrayGetValueAtIndex(off, i));
+                if (id) g_off[g_noff++] = id;
+            }
+        CFTypeRef mine = app ? CFDictionaryGetValue(plist, app) : NULL;
+        char *appname = app ? cstr(app) : NULL;
         if (mine && CFGetTypeID(mine) == CFDictionaryGetTypeID()) CFDictionaryApplyFunction(mine, add_fix, appname);
         free(appname);
     }
     if (plist) CFRelease(plist);
     if (in) CFRelease(in);
     if (url) CFRelease(url);
-    CFRelease(app);
+    if (app) CFRelease(app);
 }
 
 static const fix_t *find(const char *fix_id) {
@@ -106,6 +118,11 @@ static const fix_t *find(const char *fix_id) {
 }
 unsigned ds_params_rows(const char *fix_id) { const fix_t *f = find(fix_id); return f ? f->nrows : 0; }
 int ds_params_has(const char *fix_id) { return find(fix_id) != NULL; }
+int ds_params_proven(void) { return !g_unproven; }
+int ds_params_off(const char *fix_id) {
+    for (unsigned i = 0; fix_id && i < g_noff; i++) if (!strcmp(g_off[i], fix_id)) return 1;
+    return 0;
+}
 const char *ds_params_get(const char *fix_id, unsigned row, const char *key) {
     const fix_t *f = find(fix_id);
     if (!f || row >= f->nrows || !key) return NULL;
@@ -122,5 +139,7 @@ void ds_params_reset(void) {
     }
     memset(g_fixes, 0, sizeof g_fixes);
     g_nfixes = 0; g_loaded = 0;
+    for (unsigned i = 0; i < g_noff; i++) free(g_off[i]);
+    g_noff = 0; g_unproven = 0;
 }
 #endif

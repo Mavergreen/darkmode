@@ -7,7 +7,7 @@ COCOA = -framework Cocoa
 PAYLOAD_SRC = darkmode_payload.c ds_core.c ds_rebind.c ds_paint.c ds_textcolor.c ds_toggle.c ds_listbg.c ds_titlebar.c ds_coverage.c ds_remap.c ds_textview.c ds_color.c ds_syscolor.c ds_fieldcell.c ds_iconview.c ds_appviews.c ds_scroller.c ds_segment.c ds_layerbg.c ds_occurrence.c ds_webview.c ds_params.c ds_role.c
 PAYLOAD_HDR = ds_core.h ds_rebind.h ds_paint.h ds_textcolor.h ds_palette.h ds_toggle.h ds_listbg.h ds_titlebar.h ds_coverage.h ds_remap.h ds_textview.h ds_color.h ds_syscolor.h ds_fieldcell.h ds_iconview.h ds_appviews.h ds_scroller.h ds_segment.h ds_layerbg.h ds_occurrence.h ds_webview.h ds_params.h ds_role.h
 
-all: darkmode.dylib sanity_checks it_rebind it_textcolor it_reference it_covreport it_textview it_inspector it_syscolor it_textfield it_earlyload it_iconview it_titlebar it_appviews it_layerbg it_redraw it_textlayer it_titletext it_viewtree it_occurrence it_webview gates/test_gate it_catalogue darkmode proof/records it_params
+all: darkmode.dylib sanity_checks it_rebind it_textcolor it_reference it_covreport it_textview it_inspector it_syscolor it_textfield it_earlyload it_iconview it_titlebar it_appviews it_layerbg it_redraw it_textlayer it_titletext it_viewtree it_occurrence it_webview gates/test_gate it_catalogue darkmode proof/records it_params it_system
 
 # The payload MIP loads into each app — pure C, GC-neutral, self-gated.
 darkmode.dylib: $(PAYLOAD_SRC) $(PAYLOAD_HDR)
@@ -82,8 +82,8 @@ it_earlyload: it_earlyload.m ds_toggle.h darkmode.dylib
 # proof/apps itself: a record removed changes the directory, so the bundle is remade.
 # The records are checked first: a record the gate refuses never reaches a bundle.
 DarkMode.bundle: darkmode.dylib targets.conf mipbundle.sh proof/records proof/fixes.json proof/apps $(wildcard proof/apps/*.json)
-	@ref=`ls gates/reference/macos-*.txt | tail -1`; \
-	 $${RECORDS:-proof/records} check proof "$$ref" --expect-apps gates/corpus > proof/.check.log \
+	@ref=`ls gates/reference/macos-*.txt | tail -1`; aref=`ls gates/reference/apps-macos-*.txt 2>/dev/null | tail -1`; \
+	 $${RECORDS:-proof/records} check proof "$$ref" --expect-apps gates/corpus $${aref:+--apps-reference "$$aref"} > proof/.check.log \
 	 || { cat proof/.check.log; rm -f proof/.check.log; exit 1; }; rm -f proof/.check.log
 	sh mipbundle.sh darkmode.dylib targets.conf $@ proof
 
@@ -107,7 +107,7 @@ covreport: reference/report/covreport.c ds_reference.c ds_reference.h
 darkmode: darkmode.c ds_toggle.c ds_toggle.h
 	$(CC) $(CFLAGS) -o $@ darkmode.c ds_toggle.c
 
-check: proof/records it_params sanity_checks gates/test_gate it_catalogue it_rebind it_textcolor it_textview it_inspector it_syscolor it_textfield it_earlyload it_iconview it_titlebar it_appviews it_layerbg it_redraw it_textlayer it_titletext it_viewtree it_occurrence it_webview it_reference it_covreport
+check: proof/records it_params it_system sanity_checks gates/test_gate it_catalogue it_rebind it_textcolor it_textview it_inspector it_syscolor it_textfield it_earlyload it_iconview it_titlebar it_appviews it_layerbg it_redraw it_textlayer it_titletext it_viewtree it_occurrence it_webview it_reference it_covreport
 	./sanity_checks
 	@out=`gates/test_gate 2>&1`; st=$$?; echo "$$out" | tail -1; [ $$st -eq 0 ] || { echo "$$out" | grep -v '^ok'; exit 1; }   # the gates: red fails make check
 	@base=`./it_rebind`; hooked=`./it_rebind hook`; \
@@ -130,12 +130,17 @@ check: proof/records it_params sanity_checks gates/test_gate it_catalogue it_reb
 	@sh gates/suite.sh ./it_occurrence
 	@sh gates/suite.sh ./it_webview
 	@sh gates/suite.sh ./it_params
+	@sh gates/suite.sh ./it_system
 	@out=`./it_catalogue 2>&1`; st=$$?; echo "$$out" | tail -1; [ $$st -eq 0 ] || { echo "$$out" | grep -v '^ok'; exit 1; }   # the gates: red fails make check
 	@sh gates/suite.sh sh it_mipbundle.sh
 	@./it_reference
 	@sh gates/suite.sh sh proof/test_records.sh
-	@ref=`ls gates/reference/macos-*.txt | tail -1`; proof/records check proof "$$ref" --expect-apps gates/corpus   # the records, on 10.9 too
+	@ref=`ls gates/reference/macos-*.txt | tail -1`; aref=`ls gates/reference/apps-macos-*.txt 2>/dev/null | tail -1`; \
+	 proof/records check proof "$$ref" --expect-apps gates/corpus $${aref:+--apps-reference "$$aref"}   # the records, on 10.9 too
 	@./it_covreport
+
+it_system: it_system.m it_grab.h darkmode.dylib
+	$(CC) $(CFLAGS) $(COCOA) -o $@ it_system.m
 
 it_params: it_params.m ds_params.c ds_params.h
 	$(CC) $(CFLAGS) -fno-objc-arc -DDS_PARAMS_TEST=1 -framework Foundation -o $@ it_params.m ds_params.c
@@ -163,7 +168,8 @@ proof/records-host: proof/records.m
 
 # host: the records and the manifest against the newest catalogue reference
 records-check: proof/records-host
-	@ref=`ls gates/reference/macos-*.txt | sort -V | tail -1`; proof/records-host check proof "$$ref" --expect-apps gates/corpus
+	@ref=`ls gates/reference/macos-*.txt | sort -V | tail -1`; aref=`ls gates/reference/apps-macos-*.txt 2>/dev/null | sort -V | tail -1`; \
+	 proof/records-host check proof "$$ref" --expect-apps gates/corpus $${aref:+--apps-reference "$$aref"}
 
 gates-host-test: gates/analyze proof/records-host
 	@out=`RECORDS=proof/records-host sh proof/test_records.sh`; st=$$?; echo "$$out" | tail -1; [ $$st -eq 0 ] || { echo "$$out"; exit 1; }
@@ -172,5 +178,5 @@ gates-host-test: gates/analyze proof/records-host
 	 done
 
 clean:
-	rm -f darkmode.dylib sanity_checks it_rebind it_textcolor it_textview it_inspector it_syscolor it_textfield it_reference it_covreport covreport darkmode it_earlyload it_iconview it_titlebar it_appviews it_layerbg it_redraw it_textlayer it_titletext it_viewtree it_occurrence it_webview gates/vm/viewtree.dylib gates/test_gate it_catalogue gates/analyze proof/records proof/records-host it_params
+	rm -f darkmode.dylib sanity_checks it_rebind it_textcolor it_textview it_inspector it_syscolor it_textfield it_reference it_covreport covreport darkmode it_earlyload it_iconview it_titlebar it_appviews it_layerbg it_redraw it_textlayer it_titletext it_viewtree it_occurrence it_webview gates/vm/viewtree.dylib gates/test_gate it_catalogue gates/analyze proof/records proof/records-host it_params it_system
 	rm -rf DarkMode.bundle

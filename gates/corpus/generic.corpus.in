@@ -1,0 +1,19 @@
+# The generic scenario: an app with no corpus file of its own
+# (sh gates/corpus.sh --generic <bundle-id>, as generic-<bundle-id>).
+# A state whose window never appears scores nothing; a window caught in one
+# capture but not another is reported, not failed: not every app has every
+# window, and these keys are a guess at the usual ones.
+app @APP@
+state launch
+  wait 3
+state new
+  key cmd+n
+  wait 2
+state prefs
+  key cmd+,
+  wait 2
+  key cmd+w
+state open-panel
+  key cmd+o
+  wait 2
+  key escape

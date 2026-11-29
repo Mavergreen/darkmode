@@ -11,7 +11,7 @@ has() { case "$2" in *"$3"*) printf '%-60s ok\n' "$1" ;; *) printf '%-60s FAIL\n
 
 printf '# gates-sha256 x\n# os 27\nrole.adaptive surface dark=0.1 light=1\nbutton.push face dark=0.1 light=1\n' > "$T/ref.txt"
 
-# tree <name> [catalogue-of-dm.x]: a proof dir with the base manifest
+# tree <name> [catalogue-of-dm.x] [another fix]: a proof dir with the base manifest
 tree() {
     d=$T/$1; mkdir -p "$d/apps"; cat=${2:-'"button.push"'}
     cat > "$d/fixes.json" <<EOF
@@ -19,7 +19,8 @@ tree() {
  {"id": "dm.appviews.fixed-getter.v1", "kinds": ["draw.custom"], "scope": "app",
   "params": ["class", "getter", "role"], "catalogue": ["role.adaptive"], "module": "ds_appviews.c"},
  {"id": "dm.bare.v1", "kinds": ["web.content"], "scope": "app", "params": ["class"], "catalogue": [], "module": "ds_webview.c"},
- {"id": "dm.x.v1", "kinds": [], "scope": "general", "params": [], "catalogue": [$cat], "module": "ds_paint.c"}
+ {"id": "dm.x.v1", "kinds": [], "scope": "general", "params": [], "catalogue": [$cat], "module": "ds_paint.c"}${3:+,
+ $3}
 ]}
 EOF
     echo "$d"
@@ -34,6 +35,14 @@ EOF
 run() { "$R" check "$1" "$T/ref.txt" 2>&1; }
 row='{"class": "ABColoredView", "getter": "backgroundColor", "role": "adaptive"}'
 an='{"report_sha256": "ab", "drydock_version": "1"}'
+# drecord <dir> <bundle-id> <scores-json> [scenario]: proven, with an analyzer report
+drecord() {
+    cat > "$1/apps/$2.json" <<EOF
+{"schema": 1, "bundle_id": "$2", "name": "X", "kind": "app", "proven": null, "analyzer": $an,
+ "fixes": {}, "findings": [], "driven": {"scenario": "${4:-ed}", "scores": $3, "captures_sha256": "cd"},
+ "verdict": "proven", "date": "2026-11-29"}
+EOF
+}
 
 d=$(tree good); record "$d" com.example.x "{\"dm.appviews.fixed-getter.v1\": [$row]}" '[]' unproven null
 out=$(run "$d"); st=$?
@@ -105,6 +114,33 @@ d=$(tree fixcite); printf '# gates-sha256 x\n# os 27\nfix.adaptive fill dark=0.1
 sed 's/"catalogue": \[\], "module": "ds_webview.c"/"catalogue": ["fix.adaptive"], "module": "ds_webview.c"/' "$d/fixes.json" > "$d/f.tmp" && mv "$d/f.tmp" "$d/fixes.json"
 has "a fix.<role> entry cited by another fix is refused" "$("$R" check "$d" "$T/ref-fix.txt" 2>&1)" "fixes.json: dm.bare.v1 cites fix.adaptive, which proves only dm.appviews.fixed-getter.v1"
 
+# system fixes: every app gets them, no record lists them, only they cite menubar.* and friends
+printf '# gates-sha256 x\n# os 27\nrole.adaptive surface dark=0.1 light=1\nbutton.push face dark=0.1 light=1\nmenubar.x bar dark=0.1 light=1\n' > "$T/ref-sys.txt"
+sys='{"id": "dm.sys.v1", "kinds": [], "scope": "system", "params": [], "catalogue": ["menubar.x"], "module": "ds_x.c"}'
+srun() { "$R" check "$1" "$T/ref-sys.txt" 2>&1; }
+d=$(tree sysgood '"button.push"' "$sys")
+expect "a system fix, exit 0" "$(srun "$d" >/dev/null; echo $?)" 0
+d=$(tree syskinds '"button.push"' "$(echo "$sys" | sed 's/"kinds": \[\]/"kinds": ["draw.custom"]/')")
+has "a system fix with kinds" "$(srun "$d")" "fixes.json: dm.sys.v1: a system fix covers no finding kinds"
+d=$(tree sysparams '"button.push"' "$(echo "$sys" | sed 's/"params": \[\]/"params": ["class"]/')")
+has "a system fix with params" "$(srun "$d")" "fixes.json: dm.sys.v1: a system fix takes no params"
+d=$(tree sysrecord '"button.push"' "$sys"); record "$d" com.example.x '{"dm.sys.v1": []}' '[]' unproven null
+has "a record listing a system fix" "$(srun "$d")" "apps/com.example.x.json: dm.sys.v1 is a system fix: no record lists it"
+d=$(tree syscite '"menubar.x"')
+has "menubar.* cited by another fix" "$(srun "$d")" "fixes.json: dm.x.v1 cites menubar.x, which proves only system fixes"
+d=$(tree sysrole '"button.push"' "$(echo "$sys" | sed 's/"menubar.x"/"role.adaptive"/')")
+has "a system fix citing a role entry" "$(srun "$d")" "fixes.json: dm.sys.v1 cites role.adaptive; a system fix cites only menubar.*, statusitems.*, dock.*"
+d=$(tree offname); record "$d" off '{}' '[]' unproven null
+has "a record named off" "$(srun "$d")" "apps/off.json: off is reserved"
+d=$(tree provenname); record "$d" proven '{}' '[]' unproven null
+has "a record named proven" "$(srun "$d")" "apps/proven.json: proven is reserved"
+d=$(tree sysoff '"button.push"' "$(echo "$sys" | sed 's/}$/, "off": true}/')")
+"$R" params "$d" "$T/sysoff.plist" 2>/dev/null
+expect "off into params" "$(plutil -convert json -o - "$T/sysoff.plist" 2>/dev/null)" '{"off":["dm.sys.v1"]}'
+d=$(tree syson '"button.push"' "$sys")
+"$R" params "$d" "$T/syson.plist" 2>/dev/null
+expect "nothing off: no off key" "$(plutil -convert json -o - "$T/syson.plist" 2>/dev/null)" '{}'
+
 # params: every record's rows, proven or not, under its bundle id
 d=$(tree params); record "$d" com.example.x "{\"dm.appviews.fixed-getter.v1\": [$row]}" '[]' unproven null
 record "$d" com.example.y '{"dm.bare.v1": [{"class": "W1"}, {"class": "W2"}]}' '[]' unproven null
@@ -115,13 +151,68 @@ expect "params: an unproven record's row" "$(pb com.example.x:dm.appviews.fixed-
 expect "params: its role" "$(pb com.example.x:dm.appviews.fixed-getter.v1:0:role)" "adaptive"
 expect "params: a second row" "$(pb com.example.y:dm.bare.v1:1:class)" "W2"
 
-# allow: proven records only, sorted
-d=$(tree allow); record "$d" com.example.b '{}' '[]' proven "$an"; record "$d" com.example.a '{}' '[]' proven "$an"
+# allow: proven records only, sorted, and only from a tree records check passes
+# (it takes check's arguments: the reference, the apps reference, the corpus)
+mkdir -p "$T/allowcorpus"
+for b in a b; do printf 'app com.example.%s\nstate new\n  wait 1\n' $b > "$T/allowcorpus/$b.corpus"; done
+printf 'margin 0.02\nceiling light_area=0.05 low_contrast_text=0.10\n' > "$T/allow-apps.txt"
+aallow() { "$R" allow "$1" "$T/ref.txt" --apps-reference "$T/allow-apps.txt" --expect-apps "$T/allowcorpus" 2>/dev/null; }
+asc='{"new": {"light_area": 0.01, "low_contrast_text": 0.02, "restore": 0, "crash": 0}}'
+d=$(tree allow); drecord "$d" com.example.b "$asc" b; drecord "$d" com.example.a "$asc" a
 record "$d" com.example.c '{}' '[]' unproven null
-expect "allow: the proven ones, sorted" "$("$R" allow "$d")" "allow: com.example.a
+expect "allow: the proven ones, sorted" "$(aallow "$d")" "allow: com.example.a
 allow: com.example.b"
-d=$(tree allownone); record "$d" com.example.c '{}' '[]' unproven null
-expect "allow: none proven, nothing printed" "$("$R" allow "$d")" ""
+d=$(tree allownone); record "$d" com.example.a '{}' '[]' unproven null; record "$d" com.example.b '{}' '[]' unproven null
+expect "allow: none proven, nothing printed" "$(aallow "$d")" ""
+d=$(tree allowbad); drecord "$d" com.example.a "$asc" a
+drecord "$d" com.example.b '{"new": {"light_area": 0.5, "low_contrast_text": 0.02, "restore": 0, "crash": 0}}' b
+out=$(aallow "$d" 2>/dev/null); st=$?
+expect "allow: a tree check refuses, exit 1" "$st" 1
+expect "allow: ... and nothing on stdout" "$out" ""
+
+# the driven bar: a proven record's driven scores against Mojave's (an apps reference)
+printf '# Mojave 10.14.6\nmargin 0.02\nceiling light_area=0.05 low_contrast_text=0.10\ned new light_area=0.01 low_contrast_text=0.20\n' > "$T/apps-ref.txt"
+sc() { printf '{"new": {"light_area": %s, "low_contrast_text": %s, "restore": %s, "crash": %s}%s}' "$1" "$2" "$3" "$4" "${5:-}"; }
+mkdir -p "$T/barcorpus"; printf 'app com.example.x\nstate new\n  wait 1\n' > "$T/barcorpus/ed.corpus"
+printf 'app com.example.other\nstate new\n  wait 1\n' > "$T/barcorpus/other.corpus"
+arun() { "$R" check "$1" "$T/ref.txt" --apps-reference "${2:-$T/apps-ref.txt}" --expect-apps "$T/barcorpus" 2>&1; }
+# (the corpus names com.example.other too: each bar tree has a record for it)
+orec() { record "$1" com.example.other '{}' '[]' unproven null; }
+d=$(tree barok); orec "$d"; drecord "$d" com.example.x "$(sc 0.02 0.21 0 0)"
+out=$(arun "$d"); st=$?
+expect "bar: within it, exit 0" "$st" 0
+expect "bar: within it, last line" "$(echo "$out" | tail -1)" "RECORDS OK"
+d=$(tree barover); orec "$d"; drecord "$d" com.example.x "$(sc 0.01 0.25 0 0)"
+has "bar: over it" "$(arun "$d")" "apps/com.example.x.json: driven new low_contrast_text 0.2500 over the bar 0.2200"
+d=$(tree barceil); orec "$d"; drecord "$d" com.example.x "$(sc 0.01 0.20 0 0 ', "prefs": {"light_area": 0.06, "low_contrast_text": 0, "restore": 0, "crash": 0}')"
+has "bar: a state Mojave lacks, over the ceiling" "$(arun "$d")" "apps/com.example.x.json: driven prefs light_area 0.0600 over the ceiling 0.0500"
+d=$(tree barcrash); orec "$d"; drecord "$d" com.example.x "$(sc 0.01 0.20 0.003 1)"
+out=$(arun "$d")
+has "bar: a crash fails" "$out" "apps/com.example.x.json: driven new crash 1"
+has "bar: a restore difference fails" "$out" "apps/com.example.x.json: driven new restore 0.0030"
+d=$(tree barnodriven); orec "$d"; record "$d" com.example.x '{}' '[]' proven "$an"
+has "bar: proven with no driven run" "$(arun "$d")" "apps/com.example.x.json: proven without a driven run"
+d=$(tree barnoref); drecord "$d" com.example.x "$(sc 0.01 0.20 0 0)"
+has "bar: no apps reference" "$(run "$d")" "apps/com.example.x.json: proven, but there is no apps reference to hold it to (needs Mojave)"
+# the bar can't be passed by leaving things out
+d=$(tree barwrong); orec "$d"; drecord "$d" com.example.x "$(sc 0.01 0.20 0 0)" other
+has "bar: a scenario that drives another app" "$(arun "$d")" "apps/com.example.x.json: driven scenario other drives com.example.other, not this app"
+printf 'margin 0.02\nceiling light_area=0.05 low_contrast_text=0.10\ned new light_area=0.01 low_contrast_text=0.20\ned prefs light_area=0.01 low_contrast_text=0.20\n' > "$T/apps-ref2.txt"
+d=$(tree barpart); orec "$d"; drecord "$d" com.example.x "$(sc 0.01 0.20 0 0)"
+has "bar: a state Mojave has, left out" "$(arun "$d" "$T/apps-ref2.txt")" "apps/com.example.x.json: driven has no score for prefs, which the apps reference has"
+d=$(tree barunknown); orec "$d"; drecord "$d" com.example.x "$(sc 0.01 0.20 0 0)" edd
+has "bar: a scenario with no corpus file" "$(arun "$d")" "apps/com.example.x.json: driven scenario edd is not a corpus app"
+d=$(tree bargeneric); orec "$d"; drecord "$d" com.example.x "$(sc 0.01 0.04 0 0)" generic-com.example.x
+out=$(arun "$d"); st=$?
+expect "bar: generic-<its own id>, under the ceiling, exit 0" "$st" 0
+d=$(tree bargenericother); orec "$d"; drecord "$d" com.example.x "$(sc 0.01 0.04 0 0)" generic-com.example.other
+has "bar: generic- for another app" "$(arun "$d")" "apps/com.example.x.json: driven scenario generic-com.example.other drives com.example.other, not this app"
+d=$(tree barnocorpus); drecord "$d" com.example.x "$(sc 0.01 0.20 0 0)"
+has "bar: a corpus scenario needs the corpus dir" "$("$R" check "$d" "$T/ref.txt" --apps-reference "$T/apps-ref.txt" 2>&1)" "apps/com.example.x.json: driven scenario ed: no corpus dir to tie it to this app (--expect-apps)"
+
+printf 'margin 0.02\n' > "$T/apps-bad.txt"
+out=$("$R" check "$d" "$T/ref.txt" --apps-reference "$T/apps-bad.txt" 2>&1); st=$?
+has "bar: a reference with no ceiling is refused" "$out" "no ceiling line"
 
 # --expect-apps: every app a corpus drives has a record
 d=$(tree expect); record "$d" com.example.x '{}' '[]' unproven null

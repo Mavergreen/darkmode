@@ -3,6 +3,9 @@
 # ratchet their fault scores (host).
 #   sh gates/corpus.sh [--accept | --accept-worse <app> <reason>] [--probe] (--all | <app>...)
 #   sh gates/corpus.sh --dry-run (--all | <app>...)   the step plans, no VM
+#   ... --generic <bundle-id>: also an app with no corpus file, driven by
+#   corpus/generic.corpus.in as generic-<bundle-id> (a missing capture there
+#   is reported, not a failure)
 #   sh gates/corpus.sh --report <results-dir> [<app>...] the host half again
 # <app> is gates/corpus/<app>.corpus (format: gates/vm/steps.sh). Needs our
 # turn on the VM: MIP installed and switched on, else exit 3 with the VM
@@ -23,9 +26,9 @@ SRC=$(cd "$G/.." && pwd)
 CORPUS_DIR=${CORPUS_DIR:-$G/corpus}
 BASELINE=${BASELINE:-$CORPUS_DIR/baseline.txt}
 VM=${VM:-mavericks}
-usage() { sed -n '3,5p' "$0" | sed 's/^# //' >&2; exit 2; }
+usage() { sed -n '3,8p' "$0" | sed 's/^# //' >&2; exit 2; }
 
-mode=check dry=0 report= worse_app= worse_reason= apps= probe=
+mode=check dry=0 report= worse_app= worse_reason= apps= probe= generic=
 while [ $# -gt 0 ]; do
     case $1 in
         --accept) mode=accept ;;
@@ -33,6 +36,9 @@ while [ $# -gt 0 ]; do
         --dry-run) dry=1 ;;
         --probe) probe=probe ;;
         --report) [ $# -ge 2 ] || usage; report=$2; shift ;;
+        --generic) [ $# -ge 2 ] || usage
+                   case $2 in ''|*[!A-Za-z0-9.-]*) usage ;; esac
+                   generic="$generic $2"; apps="$apps generic-$2"; shift ;;
         --all) for f in "$CORPUS_DIR"/*.corpus; do [ -f "$f" ] && apps="$apps $(basename "$f" .corpus)"; done ;;
         -*) usage ;;
         *) apps="$apps $1" ;;
@@ -83,6 +89,16 @@ host_half() {   # results-dir [apps]: the apps asked for, so one with no results
 
 if [ -n "$report" ]; then host_half "$report" "$apps"; exit $?; fi
 [ -n "$apps" ] || usage
+
+# --generic: the corpus as it is, plus generic-<bundle-id>.corpus for each,
+# in a copy (the baseline stays where it was)
+if [ -n "$generic" ]; then
+    GEN=$(mktemp -d "${TMPDIR:-/tmp}/corpus-generic.XXXXXX") || exit 1
+    trap 'rm -rf "$GEN"' EXIT
+    (cd "$CORPUS_DIR" && tar cf - .) | (cd "$GEN" && tar xf -) || exit 1
+    for b in $generic; do sed "s/@APP@/$b/" "$CORPUS_DIR/generic.corpus.in" > "$GEN/generic-$b.corpus"; done
+    CORPUS_DIR=$GEN
+fi
 
 # every corpus file must parse before anything else happens
 fixtures=

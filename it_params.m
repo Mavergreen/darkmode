@@ -82,5 +82,35 @@ int main(void) { @autoreleasepool {
     write_plist(@{ @"com.example.a": @{ [NSString stringWithUTF8String:FG]: @[ @{ @"class": @3 } ] } });
     load_as("com.example.a");
     expect("non-string value: the row is there, the key is NULL", ds_params_rows(FG) == 1 && !ds_params_get(FG, 0, "class"));
+
+    /* proven: the apps that get the app fixes; no key means every app (proof/CONTRACT.md) */
+    write_plist(@{ @"com.example.a": @{} });
+    load_as("com.example.a");
+    expect("no proven key: proven", ds_params_proven() == 1);
+    write_plist(@{ @"proven": @[ @"com.example.b", @"com.example.a" ] });
+    load_as("com.example.a");
+    expect("listed in proven", ds_params_proven() == 1);
+    load_as("com.example.c");
+    expect("not listed: unproven", ds_params_proven() == 0);
+    load_as(NULL);
+    expect("proven key, no app id: unproven", ds_params_proven() == 0);
+    write_plist(@{ @"proven": @"com.example.a" });
+    load_as("com.example.c");
+    expect("malformed proven (a string): proven", ds_params_proven() == 1);
+    unlink(P);
+    load_as("com.example.c");
+    expect("no plist: proven", ds_params_proven() == 1);
+
+    /* off: fixes switched off in every process */
+    write_plist(@{ @"off": @[ @"dm.menubar.v1" ], @"com.example.a": @{} });
+    load_as("com.example.a");
+    expect("off lists the fix", ds_params_off("dm.menubar.v1") == 1);
+    expect("off: another fix is on", ds_params_off("dm.dock.v1") == 0);
+    write_plist(@{ @"com.example.a": @{} });
+    load_as("com.example.a");
+    expect("off absent: on", ds_params_off("dm.menubar.v1") == 0);
+    write_plist(@{ @"off": @[ @"dm.menubar.v1" ] });
+    load_as(NULL);
+    expect("off with no app id", ds_params_off("dm.menubar.v1") == 1);
     unlink(P);
 } printf("%s\n", g_fail ? "PARAMS FAIL" : "PARAMS OK"); return g_fail; }

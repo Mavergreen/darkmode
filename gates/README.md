@@ -41,6 +41,7 @@ Native Dark Mode on the host is the oracle: rules are proved there
 | host | `sh gates/corpus.sh --accept-worse <app> "<reason>" <app>` | raises one app's baseline, recording why |
 | host | `sh gates/corpus.sh --dry-run <app>` | the AppleScript and shell each step will send; no VM |
 | host | `sh gates/corpus.sh --report <results-dir>` | the host half again on an earlier run |
+| host | `sh gates/corpus.sh --generic <bundle-id>` | an app with no corpus file, as `generic-<bundle-id>`: `corpus/generic.corpus.in`'s launch, new (⌘N), prefs (⌘,) and open-panel (⌘O) states; a window it guessed at and missed is reported, not failed |
 | host | `gates/analyze --mark <key>.dark.png out.png` | the capture with its faults marked: low-contrast text tiles outlined red, light pixels tinted yellow |
 | host | `gates/analyze --probe <png> <x> <y>` | one pixel's luminance as the scores read it (raw samples, no colour matching) |
 | host | `sh gates/corpus.sh --probe <app>` | a run that also takes each state's view tree while dark: `<out>/<app>/<state>/viewtree.txt` (`gates/vm/viewtree.m`: class, screen rect in winlist's points, layer, `-backgroundColor`, text colours, unowned sublayers, layer contents, who draws; each app class's colour/layer/draw methods and ivars): which object paints a fault |
@@ -153,6 +154,31 @@ a standing Contacts and Calendar grant in the user's TCC database (approved
 by the maintainer, 2026-11-28), matched to that identifier, so any build
 satisfies it; the fixture refreshes the grant each time it runs. The data
 leaves with the teardown; the grant stays.
+
+### The apps reference: the driven bar
+
+A record may say `proven` only if its driven run is within the bar (`proof/CONTRACT.md`). The bar
+is Mojave's own Dark Mode, measured on the same corpus states: `gates/reference/apps-macos-<ver>.txt`,
+written on a Mojave box by `corpus.sh --native` (the Mojave plan; none exists yet, so nothing can be
+proven). `records check --apps-reference <file>` holds every proven record to it.
+
+```
+# comment lines start with #
+margin 0.02
+ceiling light_area=0.05 low_contrast_text=0.10
+<corpus-app> <state> light_area=<v> low_contrast_text=<v>
+```
+
+- A proven record's `driven.scenario` names the corpus app (`textedit`, or `generic-<bundle-id>`)
+  and must drive this record's own app: a corpus file's `app` line (so the check needs
+  `--expect-apps <corpus-dir>`), or the id after `generic-`.
+- Each of its `driven.scores` states must be no greater than Mojave's score for that app and state
+  plus the margin, in each of `light_area` and `low_contrast_text`, or no greater than the ceiling
+  where Mojave has no score for that state. Every state Mojave scored for the scenario must be
+  there: a record can't pass by leaving the hard ones out.
+- `crash` and `restore` must be 0 in every state.
+- With no apps reference, a proven record fails: "proven, but there is no apps reference to hold it
+  to (needs Mojave)". A reference without a margin or ceiling line is refused.
 
 ### What the corpus does not cover yet
 

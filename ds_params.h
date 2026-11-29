@@ -15,6 +15,11 @@ unsigned ds_params_rows(const char *fix_id);   /* 0..DS_FIX_ROWS */
 /* the row's value for key: a C string valid for the process's life, or NULL */
 const char *ds_params_get(const char *fix_id, unsigned row, const char *key);
 int ds_params_has(const char *fix_id);   /* 1 if this app's record lists the fix, rows or not */
+/* 1 when this app gets the app fixes: no fixes.plist, no top-level `proven`
+   array (every app counts as proven until Stage 1's switch writes one), or this
+   app's id in it. 0: the system fixes only. */
+int ds_params_proven(void);
+int ds_params_off(const char *fix_id);   /* 1 if the top-level `off` array lists the fix */
 
 #ifdef DS_PARAMS_TEST
 void ds_params_reset(void);   /* forget what was loaded, so a test can load again */

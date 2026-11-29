@@ -39,6 +39,30 @@ out=$(CORPUS_DIR="$T/corpus" sh "$G/corpus.sh" --dry-run broken 2>&1); st=$?
 contains "unknown step names its line" "$out" 'broken.corpus:4: unknown step'
 rm "$T/corpus/broken.corpus"
 
+# --- --generic: an app with no corpus file, driven by generic.corpus.in
+out=$(sh "$G/corpus.sh" --dry-run --generic com.apple.TextEdit 2>&1); st=$?
+[ $st -eq 0 ] && ok "generic dry run exits 0" || bad "generic dry run exit $st" "$out"
+contains "generic: named for its bundle id" "$out" '== generic-com.apple.TextEdit'
+contains "generic: the app" "$out" 'APP com.apple.TextEdit'
+for s in launch new prefs open-panel; do contains "generic: state $s" "$out" "STATE $s"; done
+contains "generic: cmd+n" "$out" 'keystroke "n" using {command down}'
+contains "generic: cmd+," "$out" 'keystroke "," using {command down}'
+contains "generic: cmd+o" "$out" 'keystroke "o" using {command down}'
+contains "generic: escape" "$out" 'key code 53'
+out=$(sh "$G/corpus.sh" --dry-run --generic 2>&1); st=$?
+[ $st -eq 2 ] && ok "generic wants a bundle id" || bad "generic with no bundle id: exit $st" "$out"
+# a window with a capture missing is not a failure for generic-* (not every
+# app has every window), and still is for a corpus app
+for a in generic-com.example.x textedit; do
+    mkdir -p "$T/gm-$a/$a/prefs"; printf 'Prefs\t1 1 10 10\n' > "$T/gm-$a/$a/prefs/windows.txt"
+done
+: > "$T/gm-baseline.txt"
+out=$(BASELINE="$T/gm-baseline.txt" sh "$G/corpus.sh" --report "$T/gm-generic-com.example.x" generic-com.example.x 2>&1); st=$?
+[ $st -eq 0 ] && ok "generic: a missing capture is not a failure" || bad "generic missing capture: exit $st" "$out"
+contains "generic: ... but is reported" "$out" "missing capture"
+out=$(BASELINE="$T/gm-baseline.txt" sh "$G/corpus.sh" --report "$T/gm-textedit" textedit 2>&1); st=$?
+[ $st -ne 0 ] && ok "a corpus app's missing capture still fails" || bad "corpus app missing capture: exit 0" "$out"
+
 # --- window keys: unique and stable (Review Focus 4)
 /usr/bin/clang -fno-objc-arc -framework Foundation -framework ApplicationServices -o "$T/winlist" "$G/vm/winlist.m" 2>"$T/cc.log" || bad "winlist builds" "$(cat "$T/cc.log")"
 keys=$(printf 'Untitled\nUntitled\n\n\nInbox (3)\nUntitled\na/b\n' | "$T/winlist" --keys | tr '\n' ' ')

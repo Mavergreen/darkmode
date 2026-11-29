@@ -194,7 +194,11 @@ static int analyze(NSString *root, NSString *allowPath) {
                 NSString *base = [sd stringByAppendingPathComponent:key];
                 image l0 = load([base stringByAppendingString:@".light0.png"]), l1 = load([base stringByAppendingString:@".light1.png"]),
                       dk = load([base stringByAppendingString:@".dark.png"]);
-                if (!l0.px || !l1.px || !dk.px) { fprintf(stderr, "analyze: %s: missing capture\n", [base UTF8String]); bad = 1; continue; }
+                if (!l0.px || !l1.px || !dk.px) {   /* generic-*: a guessed window may come and go */
+                    fprintf(stderr, "analyze: %s: missing capture\n", [base UTF8String]);
+                    if (![app hasPrefix:@"generic-"]) bad = 1;
+                    continue;
+                }
                 double k = ww > 0 ? dk.w / ww : 1;   /* capture pixels per window point */
                 allowed al = { 0 };
                 for (NSString *a in allow) {

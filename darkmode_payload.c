@@ -124,7 +124,7 @@ static void dm_redraw_all_windows(void) {
     }
 }
 
-void dm_activate(void) {
+static void app_activate(void) {
     ds_set_active(1);
     ds_textcolor_install();
     ds_occurrence_install();     /* Calendar's event tiles (CalendarDraw) */
@@ -140,7 +140,7 @@ void dm_activate(void) {
     ds_webview_apply();          /* listed apps' web pages (Dictionary) */
     ds_coverage_walk_views();
 }
-void dm_deactivate(void) {
+static void app_deactivate(void) {
     ds_set_active(0);
     ds_refresh_windows();
     dm_redraw_all_windows();
@@ -153,13 +153,10 @@ void dm_deactivate(void) {
     ds_webview_apply();
 }
 
-__attribute__((constructor))
-static void darkspike_init(void) {
-    if (!ds_target_process()) return;   /* inert in every non-target process */
-    ds_params_load();   /* this app's fix parameters, before any hook reads them */
+/* the app fixes' hooks, installed once (inert until activated) */
+static void app_install(void) {
     ds_coverage_init();
 
-    /* install hooks once (inert until activated) */
     g_real = (ds_cuidraw_fn)dlsym(RTLD_DEFAULT, "CUIDraw");
     ds_rebind_symbol("CUIDraw", (void *)CUIDraw_ours);
     ds_textcolor_install();
@@ -175,13 +172,41 @@ static void darkspike_init(void) {
     ds_scroller_install();
     ds_segment_install();
     ds_coverage_install();
+}
+
+/* The system fixes (proof/CONTRACT.md, scope "system"): every process the
+   payload loads into gets them, proven or not. */
+static void ds_system_install(void) {
+}
+static void ds_system_apply(int dark) {
+    (void)dark;
+}
+
+/* An app the bundle's parameters list as proven (or every app, until
+   Stage 1's switch writes the list) gets the app fixes too; any other app
+   the system fixes only, with none of the app fixes' hooks installed. */
+void dm_activate(void) {
+    ds_system_apply(1);
+    if (ds_params_proven()) app_activate();
+}
+void dm_deactivate(void) {
+    ds_system_apply(0);
+    if (ds_params_proven()) app_deactivate();
+}
+
+__attribute__((constructor))
+static void darkspike_init(void) {
+    if (!ds_target_process()) return;   /* inert in every non-target process */
+    ds_params_load();   /* this app's fix parameters, before any hook reads them */
+    ds_system_install();
+    if (ds_params_proven()) app_install();
 
     /* Loaded early (MIP: on the main thread inside -[NSApplication init],
        before any window exists), the app's first frame must already be
        dark, so turn the hooks on now rather than after a run-loop turn.
        The rest of dm_activate (refreshing windows that already exist)
        still runs from the main queue below. */
-    if (dm_mode_is_dark()) ds_set_active(1);
+    if (dm_mode_is_dark() && ds_params_proven()) ds_set_active(1);
 
     /* apply current mode, and re-apply whenever it changes */
     int token;
