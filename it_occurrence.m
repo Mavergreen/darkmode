@@ -5,6 +5,8 @@
 #include <stdlib.h>
 #include "ds_occurrence.h"
 #include "ds_paint.h"
+#include "ds_params.h"
+#include "it_fixes.h"
 
 /* Integration test for ds_occurrence. Stands in for CalendarDraw's
    +[CalDrawImageRendering cachedImageForOccurrenceColor:options:], which
@@ -118,10 +120,20 @@ int main(void) {
         Class r = objc_allocateClassPair([NSObject class], "CalDrawImageRendering", 0);
         objc_registerClassPair(r);
         class_addMethod(object_getClass(r), @selector(cachedImageForOccurrenceColor:options:), (IMP)tile, "@32@0:8@16@24"   /* as on 10.9: options is an object */);
-        ds_occurrence_install();
-        ds_occurrence_install();   /* idempotent */
         id (*get)(id, SEL, id, id) = (id (*)(id, SEL, id, id))objc_msgSend;
         SEL s = @selector(cachedImageForOccurrenceColor:options:);
+        /* Calendar's fixes, only for an app whose record lists them */
+        it_fixes("it_occurrence", @{});
+        ds_params_load();
+        ds_occurrence_install();
+        ds_set_active(1);
+        expect("not listed: the app's own tile, active", get(r, s, nil, 0) == g_tile);
+        ds_set_active(0);
+        ds_params_reset();
+        it_fixes("it_occurrence", @{ @"dm.occurrence.calendar.v1": @[] });
+        ds_params_load();
+        ds_occurrence_install();
+        ds_occurrence_install();   /* idempotent */
 
         expect("inactive: the app's own tile", get(r, s, nil, 0) == g_tile);
         ds_set_active(1);
@@ -224,6 +236,15 @@ int main(void) {
         NSView *fv = [[lb2 alloc] initWithFrame:NSMakeRect(0, 0, 4, 20)], *ov = [[lb2 alloc] initWithFrame:NSMakeRect(0, 0, 4, 20)];
         object_setIvar(fv, imv, fade); object_setIvar(ov, imv, other);
         [[gw contentView] addSubview:fv]; [[gw contentView] addSubview:ov];
+        /* Messages' fader is its own fix: Calendar's listing doesn't bring it */
+        ds_occurrence_install();
+        ds_set_active(1);
+        [sov updateLayer];
+        expect("Calendar's fix only: Messages' image is its own", g_shown == backdrop);
+        ds_set_active(0);
+        ds_params_reset();
+        it_fixes("it_occurrence", @{ @"dm.occurrence.calendar.v1": @[], @"dm.occurrence.static-image.v1": @[] });
+        ds_params_load();
         ds_occurrence_install();
         [fv updateLayer];
         expect("inactive: the fader shows the app's white", g_shown == fade);

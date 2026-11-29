@@ -1,0 +1,55 @@
+{
+ "schema": 1,
+ "bundle_id": "com.apple.iCal",
+ "name": "Calendar",
+ "kind": "app",
+ "proven": null,
+ "analyzer": null,
+ "fixes": {
+  "dm.layerbg.prefix.v1": [
+   {
+    "prefix": "CalUI",
+    "sentinel": "CalUILayerBackedView",
+    "role": "adaptive"
+   },
+   {
+    "prefix": "CalAnimatedSplitView",
+    "sentinel": "CalUILayerBackedView",
+    "role": "adaptive"
+   }
+  ],
+  "dm.appviews.imaged-text.v1": [
+   {
+    "class": "CalUIMonthDayView",
+    "bg": "backgroundColor",
+    "text": "dateStringColor",
+    "refresh": "updateDateFieldAnimated:",
+    "role": "adaptive"
+   }
+  ],
+  "dm.appviews.smoothing.v1": [
+   {
+    "class": "CalUIFontSmoothedTextField",
+    "role": "adaptive"
+   }
+  ],
+  "dm.appviews.text-layer.v1": [
+   {
+    "class": "CalUIFontSmoothedTextLayer",
+    "getter": "attrTitle"
+   }
+  ],
+  "dm.appviews.datepicker.v1": [
+   {
+    "cell": "CalUIDatePickerSegmentedCell",
+    "control": "CalUIDatePickerSegmentedControl",
+    "ivar": "_today"
+   }
+  ],
+  "dm.occurrence.calendar.v1": []
+ },
+ "findings": [],
+ "driven": null,
+ "verdict": "unproven",
+ "date": "2026-11-29"
+}

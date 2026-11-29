@@ -18,7 +18,7 @@ static int table(const char *n, ds_rgba *o) {
     if (strcmp(n, "selectedTextBackgroundColor") == 0 || strcmp(n, "selectedControlColor") == 0) {
         *o = ds_col_selection(); return 1; }
     if (strcmp(n, "disabledControlTextColor") == 0) { ds_rgba c = { 1, 1, 1, 0.247f }; *o = c; return 1; }
-    if (strcmp(n, "gridColor") == 0)              { ds_rgba c = { 0.102f, 0.102f, 0.102f, 1 }; *o = c; return 1; }
+    if (strcmp(n, "gridColor") == 0)              { *o = ds_col_grid(); return 1; }
     if (strcmp(n, "secondarySelectedControlColor") == 0) { *o = ds_col_control(); return 1; }
     /* the second stripe of striped tables; native Dark Mode's is 4.7% white
        over its 0.118 row, 0.159 opaque */

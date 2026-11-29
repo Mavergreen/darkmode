@@ -25,3 +25,6 @@ it_textlayer
 it_viewtree
 gates/vm/viewtree.dylib
 it_occurrence
+proof/records
+proof/records-host
+it_params

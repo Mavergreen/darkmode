@@ -1,4 +1,5 @@
 #include "ds_occurrence.h"
+#include "ds_params.h"
 #include "ds_remap.h"
 #include "ds_paint.h"      /* ds_is_active */
 #include <ApplicationServices/ApplicationServices.h>
@@ -120,9 +121,14 @@ typedef char rows_match[(sizeof g_imps / sizeof g_imps[0]) == NROWS ? 1 : -1];
 
 static void install_faders(void);
 static void install_so(void);
+/* Each installed only in an app whose record lists it: Messages' light
+   static images (dm.occurrence.static-image.v1), and Calendar's own drawing,
+   CalendarDraw's tiles, its grid, its fades (dm.occurrence.calendar.v1). */
 void ds_occurrence_install(void) {
+    ds_params_load();
+    if (ds_params_has("dm.occurrence.static-image.v1")) install_so();
+    if (!ds_params_has("dm.occurrence.calendar.v1")) return;
     install_faders();
-    install_so();
     Class gc = g_grid_orig ? 0 : objc_getClass("CalUIDayLayerGridlineView");
     Method gm = gc ? class_getInstanceMethod(gc, sel_registerName("_backgroundColor")) : 0;
     if (gm && strcmp(method_getTypeEncoding(gm), "^{CGColor=}16@0:8") == 0) {

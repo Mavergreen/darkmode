@@ -1,0 +1,15 @@
+{
+ "schema": 1,
+ "bundle_id": "com.apple.FaceTime",
+ "name": "FaceTime",
+ "kind": "app",
+ "proven": null,
+ "analyzer": null,
+ "fixes": {
+  "dm.occurrence.static-image.v1": []
+ },
+ "findings": [],
+ "driven": null,
+ "verdict": "unproven",
+ "date": "2026-11-29"
+}

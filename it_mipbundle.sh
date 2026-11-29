@@ -33,5 +33,21 @@ expect "global: block list excluded" "$(key "$T/G.bundle" MIPExcludedBundleNames
 expect "global: blacklist mode" "$(key "$T/G.bundle" MIPUseBlacklistMode)" "true"
 expect "global: nothing else ignored" "$(key "$T/G.bundle" MIPBundleNames)" "Array{ }"
 
+# with a proof dir: the records' parameters in Resources/fixes.plist
+mkdir -p "$T/proof/apps"
+cat > "$T/proof/fixes.json" <<EOF
+{"schema": 1, "fixes": [{"id": "dm.appviews.fixed-getter.v1", "kinds": [], "scope": "app",
+ "params": ["class", "getter", "role"], "catalogue": [], "module": "ds_appviews.c"}]}
+EOF
+cat > "$T/proof/apps/com.example.app.json" <<EOF
+{"schema": 1, "bundle_id": "com.example.app", "name": "X", "kind": "app", "proven": null, "analyzer": null,
+ "fixes": {"dm.appviews.fixed-getter.v1": [{"class": "FixtureView", "getter": "backgroundColor", "role": "adaptive"}]},
+ "findings": [], "driven": null, "verdict": "unproven", "date": "2026-11-29"}
+EOF
+sh "$DIR/mipbundle.sh" "$T/darkmode.dylib" "$T/allow.conf" "$T/P.bundle" "$T/proof" >/dev/null
+expect "proof: the fixture's class in fixes.plist" \
+    "$(/usr/libexec/PlistBuddy -c "Print :com.example.app:dm.appviews.fixed-getter.v1:0:class" "$T/P.bundle/Contents/Resources/fixes.plist" 2>&1)" "FixtureView"
+expect "no proof dir: no fixes.plist" "$(ls "$T/A.bundle/Contents/Resources/fixes.plist" 2>/dev/null)" ""
+
 rm -rf "$T"
 if [ $fail = 0 ]; then echo "MIPBUNDLE OK"; else echo "MIPBUNDLE FAIL"; exit 1; fi

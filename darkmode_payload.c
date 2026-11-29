@@ -16,6 +16,7 @@
 #include "ds_scroller.h"
 #include "ds_segment.h"
 #include "ds_webview.h"
+#include "ds_params.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -155,6 +156,7 @@ void dm_deactivate(void) {
 __attribute__((constructor))
 static void darkspike_init(void) {
     if (!ds_target_process()) return;   /* inert in every non-target process */
+    ds_params_load();   /* this app's fix parameters, before any hook reads them */
     ds_coverage_init();
 
     /* install hooks once (inert until activated) */

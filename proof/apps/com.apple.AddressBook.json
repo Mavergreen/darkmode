@@ -1,0 +1,21 @@
+{
+ "schema": 1,
+ "bundle_id": "com.apple.AddressBook",
+ "name": "Contacts",
+ "kind": "app",
+ "proven": null,
+ "analyzer": null,
+ "fixes": {
+  "dm.appviews.fixed-getter.v1": [
+   {
+    "class": "ABColoredView",
+    "getter": "backgroundColor",
+    "role": "adaptive"
+   }
+  ]
+ },
+ "findings": [],
+ "driven": null,
+ "verdict": "unproven",
+ "date": "2026-11-29"
+}

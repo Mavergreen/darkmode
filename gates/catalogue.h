@@ -25,6 +25,9 @@ typedef struct {
 } gate_entry;
 
 int gate_catalogue(const gate_entry **out);   /* returns the count */
+/* the class a fix.<role> entry builds: GateFixed_<role, - as _> */
+NSString *gate_fixed_class_name(const char *role);
+extern const char *const gate_fixed_roles[];   /* NULL-terminated: the roles with a fix.<role> entry */
 
 /* A pinned widget: a view that draws CoreUI artwork recorded from a real
    app (gates/widgets/<fixture>.png, light, as 10.9 draws it) through the

@@ -1,6 +1,8 @@
 #include "ds_layerbg.h"
 #include "ds_remap.h"
 #include "ds_paint.h"      /* ds_is_active */
+#include "ds_params.h"     /* this app's rows */
+#include "ds_role.h"       /* ds_role_color */
 #include <ApplicationServices/ApplicationServices.h>
 #include <objc/runtime.h>
 #include <objc/message.h>
@@ -10,27 +12,39 @@
 #define SETBG_ENC "v24@0:8^{CGColor=}16"
 
 /* View-class prefixes whose layer backgrounds are the app's fixed colours,
-   each with a class whose presence says the app is the one. Add rows as the
-   corpus finds them; each needs an on-device check in that app. */
-static const struct { const char *prefix, *sentinel; } g_rows[] = {
-    { "CalUI", "CalUILayerBackedView" },   /* Calendar: month cells, week rows, grid lines */
-    { "CalAnimatedSplitView", "CalUILayerBackedView" },   /* Calendar: the white behind its panes */
-    { "NoSelectionPlaceholderView", "NoSelectionPlaceholderView" },   /* Mail: the pane with no message */
-    { "RichMessageListSortView", "RichMessageListSortView" },   /* Mail: the list's sort bar, its divider */
-};
-#define NROWS (sizeof g_rows / sizeof g_rows[0])
-static int g_live[NROWS];   /* the row's sentinel was present at install */
+   each with a class whose presence says the app's code is loaded: fix
+   dm.layerbg.prefix.v1, rows {prefix, sentinel, role} from this app's record
+   (proof/apps/<bundle-id>.json, via ds_params). */
+#define PREFIX_FIX "dm.layerbg.prefix.v1"
+static struct { const char *prefix, *sentinel, *role; } g_rows[DS_FIX_ROWS];
+static unsigned NROWS;
+static int g_live[DS_FIX_ROWS];   /* the row's sentinel was present at install */
+static void load_rows(void) {
+    static int loaded;
+    if (loaded) return;
+    loaded = 1;
+    ds_params_load();
+    for (unsigned i = 0; i < ds_params_rows(PREFIX_FIX); i++) {
+        const char *p = ds_params_get(PREFIX_FIX, i, "prefix"), *sen = ds_params_get(PREFIX_FIX, i, "sentinel");
+        if (!p || !*p || !sen || !*sen) continue;   /* records check requires both */
+        g_rows[NROWS].prefix = p;
+        g_rows[NROWS].sentinel = ds_params_get(PREFIX_FIX, i, "sentinel");
+        g_rows[NROWS].role = ds_params_get(PREFIX_FIX, i, "role");
+        NROWS++;
+    }
+}
 
 static IMP g_setbg;
 static char k_orig;   /* the app's own colour, kept on the layer */
 
+/* 1 + the row whose prefix names v's class or a superclass, else 0 */
 static int listed_view(id v) {
     if (!v) return 0;
     Class nsview = objc_getClass("NSView");
     if (!nsview || !MSG(char, id, SEL, Class)(v, sel_registerName("isKindOfClass:"), nsview)) return 0;
     for (Class k = object_getClass(v); k && k != nsview; k = class_getSuperclass(k))
         for (unsigned i = 0; i < NROWS; i++)
-            if (g_live[i] && strncmp(class_getName(k), g_rows[i].prefix, strlen(g_rows[i].prefix)) == 0) return 1;
+            if (g_live[i] && strncmp(class_getName(k), g_rows[i].prefix, strlen(g_rows[i].prefix)) == 0) return (int)i + 1;
     return 0;
 }
 
@@ -50,7 +64,7 @@ int ds_layerbg_inside(id view) {
 }
 
 /* A light colour's dark counterpart (a new reference), or NULL to keep it. */
-static CGColorRef darkened(CGColorRef c) {
+static CGColorRef darkened(CGColorRef c, const char *role) {
     if (!c) return NULL;
     CGColorSpaceRef sp = CGColorGetColorSpace(c);
     const CGFloat *k = CGColorGetComponents(c);
@@ -63,7 +77,8 @@ static CGColorRef darkened(CGColorRef c) {
     if ((in.r + in.g + in.b) / 3 < 0.5) return NULL;
     /* the remap's values are display values, as the palette's: device RGB
        (Generic RGB showed 0.27 where the same fill in device RGB shows 0.21) */
-    ds_rgba o = ds_adaptive_remap(in);
+    ds_rgba o;
+    if (!role || !ds_role_color(role, in, &o)) o = ds_adaptive_remap(in);
     CGFloat comps[4] = { o.r, o.g, o.b, o.a };
     CGColorSpaceRef dev = CGColorSpaceCreateDeviceRGB();
     CGColorRef out = dev ? CGColorCreate(dev, comps) : NULL;
@@ -72,21 +87,24 @@ static CGColorRef darkened(CGColorRef c) {
 }
 
 static void imp_setbg(id layer, SEL _cmd, CGColorRef c) {
-    if (!listed_layer(layer)) {
+    int row = listed_layer(layer);
+    if (!row) {
         ((void (*)(id, SEL, CGColorRef))g_setbg)(layer, _cmd, c);
         return;
     }
     objc_setAssociatedObject(layer, &k_orig, (id)c, OBJC_ASSOCIATION_RETAIN);
-    CGColorRef d = ds_is_active() ? darkened(c) : NULL;
+    CGColorRef d = ds_is_active() ? darkened(c, g_rows[row - 1].role) : NULL;
     ((void (*)(id, SEL, CGColorRef))g_setbg)(layer, _cmd, d ? d : c);
     if (d) CGColorRelease(d);
 }
 
 void ds_layerbg_install(void) {
-    if (g_setbg) return;
+    load_rows();
+    /* a row goes live once its sentinel's class exists: a framework may load
+       after the hook is in, and apply (which calls this) looks again */
     int any = 0;
-    for (unsigned i = 0; i < NROWS; i++) any |= g_live[i] = objc_getClass(g_rows[i].sentinel) != 0;
-    if (!any) return;   /* not one of these apps (yet: apply retries) */
+    for (unsigned i = 0; i < NROWS; i++) any |= g_live[i] = g_live[i] || objc_getClass(g_rows[i].sentinel) != 0;
+    if (g_setbg || !any) return;   /* hooked already, or not one of these apps (yet: apply retries) */
     Class layer = objc_getClass("CALayer");
     Method m = layer ? class_getInstanceMethod(layer, sel_registerName("setBackgroundColor:")) : 0;
     if (!m || strcmp(method_getTypeEncoding(m), SETBG_ENC) != 0) return;

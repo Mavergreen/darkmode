@@ -3,6 +3,7 @@
 #include "ds_palette.h"
 #include "ds_remap.h"
 #include "ds_coverage.h"
+#include "ds_role.h"
 #include <pthread.h>
 #include <unistd.h>
 #include <math.h>
@@ -186,6 +187,17 @@ int main(void) {
     if (red_after_frame(1) < 0.9) { printf("a frame's \"borders only\" pass paints over the title and content\n"); return 1; }
 
     if (!coverage_art_threads()) { printf("coverage artwork table not safe across threads\n"); return 1; }
+
+    {   /* roles (proof/CONTRACT.md) */
+        ds_rgba white = { 1, 1, 1, 0.5f }, out, want = ds_col_window(), remapped = ds_adaptive_remap(white);
+        if (!ds_role_color("window-background", white, &out) || out.r != want.r || out.g != want.g || out.b != want.b || out.a != 0.5f) {
+            printf("role window-background is not the window colour with the input's alpha\n"); return 1; }
+        if (!ds_role_color("adaptive", white, &out) || out.r != remapped.r || out.b != remapped.b || out.a != remapped.a) {
+            printf("role adaptive is not ds_adaptive_remap\n"); return 1; }
+        if (ds_role_color("purple", white, &out)) { printf("an unknown role answered\n"); return 1; }
+        if (!ds_role_color("text", white, &out) || out.r != ds_col_text().r) { printf("role text is not the text colour\n"); return 1; }
+        if (!ds_role_color("separator", white, &out) || out.r != ds_col_grid().r) { printf("role separator is not the grid colour\n"); return 1; }
+    }
 
     printf("SANITY OK\n");
     return 0;

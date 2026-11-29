@@ -4,6 +4,7 @@
 #include <objc/message.h>
 #include "ds_appviews.h"
 #include "ds_paint.h"
+#include "ds_params.h"
 
 /* Integration test for ds_appviews. Stands in for Contacts' ABColoredView
    (an NSView with its own -backgroundColor) with a class of that name built
@@ -136,7 +137,7 @@ int main(void) {
         NSWindow *ppwin = [[NSWindow alloc] initWithContentRect:ppreview.frame styleMask:NSBorderlessWindowMask
                                                         backing:NSBackingStoreBuffered defer:NO];
         [ppwin setContentView:ppreview];
-        Class bx = objc_allocateClassPair([NSView class], "BoxView", 0);   /* Activity Monitor's CPU/memory box */
+        Class bx = objc_allocateClassPair([NSView class], "ITBoxView", 0);   /* Activity Monitor's CPU/memory box */
         class_addMethod(bx, @selector(drawRect:), (IMP)draw_literal_white, "v48@0:8{CGRect={CGPoint=dd}{CGSize=dd}}16");
         objc_registerClassPair(bx);
         NSView *box = [[bx alloc] initWithFrame:NSMakeRect(0, 0, 20, 20)];
@@ -226,6 +227,35 @@ int main(void) {
         NSView *header = [[hr alloc] initWithFrame:NSMakeRect(0, 0, 100, 20)];
         [header setWantsLayer:YES];
 
+        /* the rows come from a record's parameters, as the bundle gives them: a
+           class absent here first (an app update renamed it), then today's
+           three, then one only the records name */
+        Class itf = objc_allocateClassPair([NSView class], "ITFixedView", 0);
+        class_addMethod(itf, @selector(backgroundColor), (IMP)bg_white, "@16@0:8");
+        objc_registerClassPair(itf);
+        NSView *itfv = [[itf alloc] initWithFrame:NSMakeRect(0, 0, 10, 10)];
+        NSDictionary *(^frow)(NSString *, NSString *) = ^NSDictionary *(NSString *cls, NSString *role) {
+            return @{ @"class": cls, @"getter": @"backgroundColor", @"role": role }; };
+        NSString *plist = [NSTemporaryDirectory() stringByAppendingPathComponent:@"it_appviews-fixes.plist"];
+        [@{ @"it_appviews": @{ @"dm.appviews.fixed-getter.v1": @[
+            frow(@"NoSuchView", @"adaptive"), frow(@"ABColoredView", @"adaptive"), frow(@"TListHeaderRowView", @"adaptive"),
+            frow(@"FBBackgroundView", @"adaptive"), frow(@"ITFixedView", @"window-background") ],
+            /* each table's rows: one whose class is absent first, then the stand-ins,
+               named only here (IT*) so only the records can hook them */
+            @"dm.appviews.imaged-text.v1": @[
+                @{ @"class": @"NoSuchView", @"bg": @"backgroundColor", @"text": @"dateStringColor", @"refresh": @"updateDateFieldAnimated:", @"role": @"adaptive" },
+                @{ @"class": @"ITMonthDayView", @"bg": @"backgroundColor", @"text": @"dateStringColor", @"refresh": @"updateDateFieldAnimated:", @"role": @"adaptive" } ],
+            @"dm.appviews.literal-draw.v1": @[ @{ @"class": @"NoSuchView", @"role": @"adaptive" },
+                @{ @"class": @"KeyPreview", @"role": @"adaptive" }, @{ @"class": @"PasswordPreview", @"role": @"adaptive" },
+                @{ @"class": @"ITBoxView", @"role": @"adaptive" } ],
+            @"dm.appviews.text-layer.v1": @[ @{ @"class": @"NoSuchLayer", @"getter": @"attrTitle" },
+                @{ @"class": @"ITTextLayer", @"getter": @"attrTitle" } ],
+            @"dm.appviews.datepicker.v1": @[ @{ @"cell": @"NoSuchCell", @"control": @"NoSuchControl", @"ivar": @"_today" },
+                @{ @"cell": @"ITDateCell", @"control": @"ITDateControl", @"ivar": @"_today" } ] } }
+            writeToFile:plist atomically:YES];
+        setenv("DM_FIXES_PLIST", [plist fileSystemRepresentation], 1);
+        setenv("DM_FIXES_APP", "it_appviews", 1);
+        ds_params_load();
         ds_appviews_install();
         ds_appviews_install();   /* idempotent */
         expect("inactive: drawn native", drawn_lum(drawn) > 0.95);
@@ -235,6 +265,10 @@ int main(void) {
         [NSRulerView performSelector:@selector(_labelCell)];   /* made light, as a ruler on screen makes it */
         ds_set_active(1);
         expect("active: a listed view's white background is dark", lum([v backgroundColor]) < 0.2);
+        {   /* ds_col_window (0.16, device RGB, as the palette is), not the adaptive grey */
+            NSColor *c = [[(id)itfv backgroundColor] colorUsingColorSpaceName:NSDeviceRGBColorSpace];
+            expect("active: a class only the records name is hooked, in its role",
+                   c && fabs([c redComponent] - 0.16) < 0.01); }
         id other = [[r alloc] initWithFrame:NSMakeRect(0, 0, 10, 10)];
         expect("active: drawn dark", drawn_lum(drawn) >= 0 && drawn_lum(drawn) < 0.2);
         expect("active: a listed view's literal white draws dark", drawn_lum(preview) >= 0 && drawn_lum(preview) < 0.2);
@@ -305,7 +339,7 @@ int main(void) {
             NSForegroundColorAttributeName: [NSColor colorWithSRGBRed:0.15 green:0.15 blue:0.15 alpha:1] }];
         [mt appendAttributedString:[[NSAttributedString alloc] initWithString:@"2025"]];
         g_title = mt;
-        Class tl = objc_allocateClassPair([CALayer class], "CalUIFontSmoothedTextLayer", 0);
+        Class tl = objc_allocateClassPair([CALayer class], "ITTextLayer", 0);
         class_addMethod(tl, @selector(attrTitle), (IMP)attr_title, "@16@0:8");
         class_addMethod(tl, @selector(drawInContext:), (IMP)draw_title, "v24@0:8^{CGContext=}16");
         objc_registerClassPair(tl);
@@ -332,11 +366,11 @@ int main(void) {
         expect("a switch redisplays it", [title needsDisplay]);
         [title display];
         expect("inactive again: dark", lum(g_drawn_title) < 0.3);
-        Class tc = objc_allocateClassPair([NSSegmentedCell class], "CalUIDatePickerSegmentedCell", 0);
+        Class tc = objc_allocateClassPair([NSSegmentedCell class], "ITDateCell", 0);
         class_addIvar(tc, "_today", sizeof(id), 3, "@\"NSAttributedString\"");
         class_addMethod(tc, @selector(drawWithFrame:inView:), (IMP)draw_today, "v56@0:8{CGRect={CGPoint=dd}{CGSize=dd}}16@48");
         objc_registerClassPair(tc);
-        Class tv = objc_allocateClassPair([NSSegmentedControl class], "CalUIDatePickerSegmentedControl", 0);
+        Class tv = objc_allocateClassPair([NSSegmentedControl class], "ITDateControl", 0);
         class_addMethod(tv, @selector(setNeedsDisplay:), (IMP)nav_mark, "v20@0:8c16");
         objc_registerClassPair(tv);
         NSSegmentedControl *nav = [[tv alloc] initWithFrame:NSMakeRect(0, 0, 100, 24)];
@@ -360,7 +394,7 @@ int main(void) {
         [navcell drawWithFrame:[nav bounds] inView:nav];
         expect("inactive again: \"Today\" dark", g_today_seen == today);
         g_date_dark = [NSColor colorWithSRGBRed:0.15 green:0.15 blue:0.15 alpha:1];
-        Class dv = objc_allocateClassPair([NSView class], "CalUIMonthDayView", 0);
+        Class dv = objc_allocateClassPair([NSView class], "ITMonthDayView", 0);
         class_addMethod(dv, @selector(backgroundColor), (IMP)bg_white, "@16@0:8");
         class_addMethod(dv, @selector(dateStringColor), (IMP)date_dark, "@16@0:8");
         class_addMethod(dv, @selector(updateDateFieldAnimated:), (IMP)make_date, "v20@0:8c16");

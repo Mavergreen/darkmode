@@ -1,0 +1,13 @@
+{
+ "schema": 1,
+ "bundle_id": "com.apple.appkit.xpc.openAndSavePanelService",
+ "name": "Open and Save panel service",
+ "kind": "helper",
+ "proven": null,
+ "analyzer": null,
+ "fixes": {},
+ "findings": [],
+ "driven": null,
+ "verdict": "unproven",
+ "date": "2026-11-29"
+}

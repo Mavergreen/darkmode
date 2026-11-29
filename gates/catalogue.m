@@ -1,4 +1,7 @@
 #include "catalogue.h"
+#include <objc/message.h>
+/* a fix entry's rules: ours only, relations from the role native proves */
+#define F(role) "an app's fixed colour under dm.appviews.fixed-getter; relations from role." role
 
 /* The catalogue: one entry per class of object found wrong in dark.
    Probes are placed relative to the control's own bounds, so a probe means
@@ -130,6 +133,52 @@ static NSView *colorwell(void) {
     return w;
 }
 
+/* A role (proof/CONTRACT.md): a view filling a semantic colour, asked for at
+   draw time so the host's appearance (native) or the payload (VM) answers. */
+@interface GateRoleView : NSView { SEL _color; } - (id)initWithColor:(SEL)c; @end
+@implementation GateRoleView
+- (id)initWithColor:(SEL)c { if ((self = [super initWithFrame:NSMakeRect(0, 0, 40, 24)])) _color = c; return self; }
+- (void)drawRect:(NSRect)r { [(NSColor *)[NSColor performSelector:_color] set]; NSRectFill(r); }
+@end
+static NSView *role_field(void) {
+    NSTextField *f = [[NSTextField alloc] initWithFrame:NSMakeRect(0, 0, 100, 22)];
+    [f setBezeled:YES]; [f setEditable:YES]; [f setStringValue:@""];
+    return f;
+}
+/* a document's fixed colours, black on white: native maps them with its
+   adaptive colour mapping (10.14+); on the VM, the payload's text view remap */
+static NSView *role_adaptive(void) {
+    NSTextView *t = [[NSTextView alloc] initWithFrame:NSMakeRect(0, 0, 120, 40)];
+    [t setDrawsBackground:YES];
+    [t setBackgroundColor:[NSColor colorWithCalibratedWhite:1 alpha:1]];
+    [t setString:@"MMMM"];
+    [t setTextColor:[NSColor colorWithCalibratedWhite:0 alpha:1]];
+    [t setFont:[NSFont systemFontOfSize:13]];
+    SEL adaptive = NSSelectorFromString(@"setUsesAdaptiveColorMappingForDarkAppearance:");
+    if ([t respondsToSelector:adaptive]) ((void (*)(id, SEL, BOOL))objc_msgSend)(t, adaptive, YES);
+    return t;
+}
+
+/* An app's view with a fixed light colour from its own getter: the shape
+   dm.appviews.fixed-getter.v1 fixes. One subclass per role, named
+   GateFixed_<role, - as _>; it_catalogue gives the payload a row for each. */
+@interface GateFixedLightView : NSView @end
+@implementation GateFixedLightView
+- (NSColor *)backgroundColor { return [NSColor colorWithCalibratedWhite:1 alpha:1]; }
+- (void)drawRect:(NSRect)r { [[self backgroundColor] set]; NSRectFill(r); }
+@end
+const char *const gate_fixed_roles[] = { "window-background", "control-background", "text-background", "field",
+                                        "separator", "adaptive", NULL };
+NSString *gate_fixed_class_name(const char *role) {
+    return [@"GateFixed_" stringByAppendingString:[@(role) stringByReplacingOccurrencesOfString:@"-" withString:@"_"]];
+}
+static NSView *fixed_light(const char *role) {
+    NSString *name = gate_fixed_class_name(role);
+    Class c = NSClassFromString(name);
+    if (!c) { c = objc_allocateClassPair([GateFixedLightView class], [name UTF8String], 0); objc_registerClassPair(c); }
+    return [[c alloc] initWithFrame:NSMakeRect(0, 0, 40, 24)];
+}
+
 int gate_catalogue(const gate_entry **out) {
     static gate_entry cat[] = {
         { "button.push", nil,
@@ -243,6 +292,25 @@ int gate_catalogue(const gate_entry **out) {
           { AT("bar", 0.85, 0, 0, 11), RECT("title", GATE_BRIGHTEST, 0.5, 0, -40, 4, 0, 0, 80, 14),
             AT("body", 0.5, 1, 0, -10) },
           { { "bar < 0.3", NULL }, { "title > bar + 0.08", NULL }, { "title < bar + 0.3", NULL } } },
+        /* roles (proof/CONTRACT.md), the semantic colours app fixes map to */
+        /* native: 0.118 each for the three backgrounds, 0.086 a field, 1.0 text,
+           0.102 a grid line; adaptive mapping turns white 0.20 and black text white */
+        { "role.window-background", nil, { AT("fill", 0.5, 0.5, 0, 0) }, { { "fill < 0.2", NULL }, { "fill > 0.05", NULL } } },
+        { "role.control-background", nil, { AT("fill", 0.5, 0.5, 0, 0) }, { { "fill < 0.2", NULL } } },
+        { "role.text-background", nil, { AT("fill", 0.5, 0.5, 0, 0) }, { { "fill < 0.2", NULL } } },
+        { "role.field", nil, { AT("fill", 0.6, 0.5, 0, 0) }, { { "fill < 0.2", NULL } } },
+        { "role.text", nil, { AT("fill", 0.5, 0.5, 0, 0) }, { { "fill > 0.8", NULL } } },
+        { "role.separator", nil, { AT("fill", 0.5, 0.5, 0, 0) }, { { "fill < 0.3", NULL } } },
+        { "role.adaptive", nil,
+          { AT("bg", 0.9, 0.5, 0, 0), RECT("text", GATE_BRIGHTEST, 0, 0, 4, 2, 0, 0, 44, 14) },
+          { { "bg < 0.3", NULL }, { "text > bg + 0.5", NULL } } },
+        /* app fixes drawing a role (VM only: native leaves an app's fixed white white) */
+        { "fix.window-background", nil, { AT("fill", 0.5, 0.5, 0, 0) }, { { "fill < 0.2", F("window-background") }, { "fill > 0.05", F("window-background") } }, "role.window-background" },
+        { "fix.control-background", nil, { AT("fill", 0.5, 0.5, 0, 0) }, { { "fill < 0.2", F("control-background") } }, "role.control-background" },
+        { "fix.text-background", nil, { AT("fill", 0.5, 0.5, 0, 0) }, { { "fill < 0.2", F("text-background") } }, "role.text-background" },
+        { "fix.field", nil, { AT("fill", 0.5, 0.5, 0, 0) }, { { "fill < 0.2", F("field") } }, "role.field" },
+        { "fix.separator", nil, { AT("fill", 0.5, 0.5, 0, 0) }, { { "fill < 0.3", F("separator") } }, "role.separator" },
+        { "fix.adaptive", nil, { AT("fill", 0.5, 0.5, 0, 0) }, { { "fill < 0.3", F("adaptive") } }, "role.adaptive" },
         { "button.absent", nil, { AT("x", 0, 0, 0, 0) }, { { "x > 0", NULL } } },   /* proves a missing class is a SKIP */
     };
     static int ready;
@@ -270,7 +338,20 @@ int gate_catalogue(const gate_entry **out) {
         cat[20].build = [^NSView *{ return searchfield(); } copy];
         cat[21].build = [^NSView *{ return titled(0); } copy];
         cat[22].build = [^NSView *{ return titled(NSTexturedBackgroundWindowMask); } copy];
-        cat[23].build = [^NSView *{ return [[NSClassFromString(@"DMGateNoSuchView") alloc] init]; } copy];
+        cat[23].build = [^NSView *{ return [[GateRoleView alloc] initWithColor:@selector(windowBackgroundColor)]; } copy];
+        cat[24].build = [^NSView *{ return [[GateRoleView alloc] initWithColor:@selector(controlBackgroundColor)]; } copy];
+        cat[25].build = [^NSView *{ return [[GateRoleView alloc] initWithColor:@selector(textBackgroundColor)]; } copy];
+        cat[26].build = [^NSView *{ return role_field(); } copy];
+        cat[27].build = [^NSView *{ return [[GateRoleView alloc] initWithColor:@selector(textColor)]; } copy];
+        cat[28].build = [^NSView *{ return [[GateRoleView alloc] initWithColor:@selector(gridColor)]; } copy];
+        cat[29].build = [^NSView *{ return role_adaptive(); } copy];
+        cat[30].build = [^NSView *{ return fixed_light("window-background"); } copy];
+        cat[31].build = [^NSView *{ return fixed_light("control-background"); } copy];
+        cat[32].build = [^NSView *{ return fixed_light("text-background"); } copy];
+        cat[33].build = [^NSView *{ return fixed_light("field"); } copy];
+        cat[34].build = [^NSView *{ return fixed_light("separator"); } copy];
+        cat[35].build = [^NSView *{ return fixed_light("adaptive"); } copy];
+        cat[36].build = [^NSView *{ return [[NSClassFromString(@"DMGateNoSuchView") alloc] init]; } copy];
         ready = 1;
     }
     *out = cat;

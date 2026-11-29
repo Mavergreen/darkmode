@@ -1,0 +1,20 @@
+{
+ "schema": 1,
+ "bundle_id": "com.apple.ActivityMonitor",
+ "name": "Activity Monitor",
+ "kind": "app",
+ "proven": null,
+ "analyzer": null,
+ "fixes": {
+  "dm.appviews.literal-draw.v1": [
+   {
+    "class": "BoxView",
+    "role": "adaptive"
+   }
+  ]
+ },
+ "findings": [],
+ "driven": null,
+ "verdict": "unproven",
+ "date": "2026-11-29"
+}

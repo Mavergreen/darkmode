@@ -1,0 +1,21 @@
+{
+ "schema": 1,
+ "bundle_id": "com.apple.finder",
+ "name": "Finder",
+ "kind": "app",
+ "proven": null,
+ "analyzer": null,
+ "fixes": {
+  "dm.appviews.fixed-getter.v1": [
+   {
+    "class": "TListHeaderRowView",
+    "getter": "backgroundColor",
+    "role": "adaptive"
+   }
+  ]
+ },
+ "findings": [],
+ "driven": null,
+ "verdict": "unproven",
+ "date": "2026-11-29"
+}

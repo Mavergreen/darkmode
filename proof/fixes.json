@@ -1,0 +1,260 @@
+{
+ "schema": 1,
+ "fixes": [
+  {
+   "id": "dm.cuidraw.v1",
+   "kinds": [],
+   "scope": "general",
+   "params": [],
+   "catalogue": [
+    "button.push",
+    "button.help",
+    "popup.small",
+    "combo.small",
+    "combo.19pt",
+    "checkbox",
+    "checkbox.on",
+    "radio",
+    "radio.on",
+    "colorwell",
+    "searchfield",
+    "segment.small.selectone"
+   ],
+   "module": "ds_paint.c"
+  },
+  {
+   "id": "dm.segment.v1",
+   "kinds": [],
+   "scope": "general",
+   "params": [],
+   "catalogue": [
+    "segment.textured.selectany",
+    "button.textured.title",
+    "popup.textured.title"
+   ],
+   "module": "ds_segment.c"
+  },
+  {
+   "id": "dm.fieldcell.v1",
+   "kinds": [],
+   "scope": "general",
+   "params": [],
+   "catalogue": [
+    "combo.textured.live"
+   ],
+   "module": "ds_fieldcell.c"
+  },
+  {
+   "id": "dm.titlebar.v1",
+   "kinds": [],
+   "scope": "general",
+   "params": [],
+   "catalogue": [
+    "window.titled",
+    "window.textured"
+   ],
+   "module": "ds_titlebar.c"
+  },
+  {
+   "id": "dm.scroller.v1",
+   "kinds": [],
+   "scope": "general",
+   "params": [],
+   "catalogue": [
+    "scroller.legacy.vertical",
+    "scroller.legacy.horizontal"
+   ],
+   "module": "ds_scroller.c"
+  },
+  {
+   "id": "dm.syscolor.v1",
+   "kinds": [],
+   "scope": "general",
+   "params": [],
+   "catalogue": [],
+   "module": "ds_syscolor.c"
+  },
+  {
+   "id": "dm.textcolor.v1",
+   "kinds": [],
+   "scope": "general",
+   "params": [],
+   "catalogue": [],
+   "module": "ds_textcolor.c"
+  },
+  {
+   "id": "dm.textview.v1",
+   "kinds": [],
+   "scope": "general",
+   "params": [],
+   "catalogue": [],
+   "module": "ds_textview.c"
+  },
+  {
+   "id": "dm.listbg.v1",
+   "kinds": [],
+   "scope": "general",
+   "params": [],
+   "catalogue": [],
+   "module": "ds_listbg.c"
+  },
+  {
+   "id": "dm.iconview.v1",
+   "kinds": [],
+   "scope": "general",
+   "params": [],
+   "catalogue": [],
+   "module": "ds_iconview.c"
+  },
+  {
+   "id": "dm.ruler.v1",
+   "kinds": [],
+   "scope": "general",
+   "params": [],
+   "catalogue": [],
+   "module": "ds_appviews.c"
+  },
+  {
+   "id": "dm.appviews.fixed-getter.v1",
+   "kinds": [
+    "draw.custom",
+    "color.literal",
+    "color.fixed-named"
+   ],
+   "scope": "app",
+   "params": [
+    "class",
+    "getter",
+    "role"
+   ],
+   "catalogue": [
+    "fix.window-background",
+    "fix.control-background",
+    "fix.text-background",
+    "fix.field",
+    "fix.separator",
+    "fix.adaptive"
+   ],
+   "module": "ds_appviews.c"
+  },
+  {
+   "id": "dm.appviews.imaged-text.v1",
+   "kinds": [
+    "draw.custom"
+   ],
+   "scope": "app",
+   "params": [
+    "class",
+    "bg",
+    "text",
+    "refresh",
+    "role"
+   ],
+   "catalogue": [],
+   "module": "ds_appviews.c"
+  },
+  {
+   "id": "dm.appviews.literal-draw.v1",
+   "kinds": [
+    "draw.custom",
+    "color.literal",
+    "color.fixed-named"
+   ],
+   "scope": "app",
+   "params": [
+    "class",
+    "role"
+   ],
+   "catalogue": [],
+   "module": "ds_appviews.c"
+  },
+  {
+   "id": "dm.appviews.smoothing.v1",
+   "kinds": [
+    "draw.custom"
+   ],
+   "scope": "app",
+   "params": [
+    "class",
+    "role"
+   ],
+   "catalogue": [],
+   "module": "ds_appviews.c"
+  },
+  {
+   "id": "dm.appviews.text-layer.v1",
+   "kinds": [
+    "draw.custom"
+   ],
+   "scope": "app",
+   "params": [
+    "class",
+    "getter"
+   ],
+   "catalogue": [],
+   "module": "ds_appviews.c"
+  },
+  {
+   "id": "dm.appviews.datepicker.v1",
+   "kinds": [
+    "draw.custom"
+   ],
+   "scope": "app",
+   "params": [
+    "cell",
+    "control",
+    "ivar"
+   ],
+   "catalogue": [],
+   "module": "ds_appviews.c"
+  },
+  {
+   "id": "dm.layerbg.prefix.v1",
+   "kinds": [
+    "layer.background"
+   ],
+   "scope": "app",
+   "params": [
+    "prefix",
+    "sentinel",
+    "role"
+   ],
+   "catalogue": [],
+   "module": "ds_layerbg.c"
+  },
+  {
+   "id": "dm.webview.listed.v1",
+   "kinds": [
+    "web.content"
+   ],
+   "scope": "app",
+   "params": [
+    "class"
+   ],
+   "catalogue": [],
+   "module": "ds_webview.c"
+  },
+  {
+   "id": "dm.occurrence.calendar.v1",
+   "kinds": [
+    "draw.custom",
+    "image.light"
+   ],
+   "scope": "app",
+   "params": [],
+   "catalogue": [],
+   "module": "ds_occurrence.c"
+  },
+  {
+   "id": "dm.occurrence.static-image.v1",
+   "kinds": [
+    "draw.custom",
+    "image.light"
+   ],
+   "scope": "app",
+   "params": [],
+   "catalogue": [],
+   "module": "ds_occurrence.c"
+  }
+ ]
+}

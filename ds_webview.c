@@ -1,5 +1,6 @@
 #include "ds_webview.h"
 #include "ds_paint.h"      /* ds_is_active */
+#include "ds_params.h"     /* this app's rows */
 #include <CoreFoundation/CoreFoundation.h>
 #include <objc/runtime.h>
 #include <objc/message.h>
@@ -9,10 +10,13 @@
 
 #define MSG(ret, ...) ((ret (*)(__VA_ARGS__))objc_msgSend)
 
-/* Web views whose pages go dark, by class (a subclass counts). */
-static const char *const g_listed[] = {
-    "DictionaryWebView",   /* Dictionary's entries */
-};
+/* Web views whose pages go dark, by class (a subclass counts): fix
+   dm.webview.listed.v1, rows {class} from this app's record (via ds_params). */
+#define LISTED_FIX "dm.webview.listed.v1"
+static Class listed_class(unsigned i) {
+    const char *n = ds_params_get(LISTED_FIX, i, "class");
+    return n ? objc_getClass(n) : (Class)0;
+}
 
 /* The page with its lightness inverted and its hue turned back: white to
    about 0.118 on screen (the window's grey), black text light, a blue link
@@ -46,8 +50,8 @@ static id css_url(void) {
 }
 
 static int listed(id v) {
-    for (unsigned i = 0; i < sizeof g_listed / sizeof g_listed[0]; i++) {
-        Class c = objc_getClass(g_listed[i]);
+    for (unsigned i = 0; i < ds_params_rows(LISTED_FIX); i++) {
+        Class c = listed_class(i);
         if (c && MSG(char, id, SEL, Class)(v, sel_registerName("isKindOfClass:"), c)) return 1;
     }
     return 0;
@@ -85,8 +89,9 @@ static void walk(id v) {
 }
 
 void ds_webview_apply(void) {
+    ds_params_load();
     int any = 0;
-    for (unsigned i = 0; i < sizeof g_listed / sizeof g_listed[0]; i++) any |= objc_getClass(g_listed[i]) != 0;
+    for (unsigned i = 0; i < ds_params_rows(LISTED_FIX); i++) any |= listed_class(i) != 0;
     Class appc = objc_getClass("NSApplication");
     if (!any || !appc) return;
     id app = MSG(id, Class, SEL)(appc, sel_registerName("sharedApplication"));

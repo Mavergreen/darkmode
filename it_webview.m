@@ -3,6 +3,8 @@
 #include <objc/runtime.h>
 #include "ds_webview.h"
 #include "ds_paint.h"
+#include "ds_params.h"
+#include "it_fixes.h"
 
 /* Integration test for ds_webview: a listed app's web view (Dictionary's
    DictionaryWebView) shows its page dark while active, through a user
@@ -44,7 +46,13 @@ int main(void) { @autoreleasepool {
     [NSApplication sharedApplication];
     Class dict = objc_allocateClassPair([WebView class], "DictionaryWebView", 0);
     objc_registerClassPair(dict);
+    Class itw = objc_allocateClassPair([WebView class], "ITWebView", 0);   /* a class only the records name */
+    objc_registerClassPair(itw);
+    it_fixes("it_webview", @{ @"dm.webview.listed.v1": @[ @{ @"class": @"NoSuchWebView" }, @{ @"class": @"DictionaryWebView" },
+                                                          @{ @"class": @"ITWebView" } ] });
+    ds_params_load();
     WebView *d = page(dict, NSMakeRect(100, 100, 200, 60)), *other = page([WebView class], NSMakeRect(100, 200, 200, 60));
+    WebView *recd = page(itw, NSMakeRect(100, 300, 200, 60));
     settle();
     CGFloat bg, hi, obg, ohi;
     look(d, &bg, &hi);
@@ -60,6 +68,8 @@ int main(void) { @autoreleasepool {
     expect("dark: ... its text light", hi > 0.7);
     look(other, &obg, &ohi);
     expect("dark: an unlisted web view is untouched", obg > 0.95);
+    look(recd, &obg, &ohi);
+    expect("dark: a web view only the records name is dark", obg < 0.2);
 
     ds_set_active(0);
     ds_webview_apply();

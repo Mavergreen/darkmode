@@ -1,5 +1,7 @@
 #!/bin/sh
-# usage: mipbundle.sh <darkmode.dylib> <targets.conf> <out.bundle>
+# usage: mipbundle.sh <darkmode.dylib> <targets.conf> <out.bundle> [<proof-dir>]
+# With a proof dir, Contents/Resources/fixes.plist holds every record's fix parameters
+# (proof/records params; $RECORDS names the tool, default proof/records beside this script).
 # Packages the payload as a MIP bundle (https://github.com/Wowfunhappy/MIP).
 # The bundle's filter keys come from targets.conf:
 #   block: lines -> MIPExcludedBundleNames (MIP never loads us there, whatever else matches)
@@ -7,7 +9,7 @@
 #                   MIPUseBlacklistMode and an empty MIPBundleNames load us everywhere else.
 # MIPSupportsGC: the payload is pure C with no __objc_imageinfo (the Makefile checks).
 set -e
-DYLIB=$1; CONF=$2; OUT=$3
+DYLIB=$1; CONF=$2; OUT=$3; PROOF=${4:-}
 [ -f "$DYLIB" ] && [ -f "$CONF" ] && [ -n "$OUT" ] || { echo "usage: $0 <dylib> <targets.conf> <out.bundle>" >&2; exit 2; }
 
 ids() {   # ids <kind>: the bundle ids on "<kind>:" lines, comments stripped
@@ -20,6 +22,10 @@ if [ -n "$(ids allow)" ]; then BLACKLIST=false; NAMES=$(array allow); else BLACK
 rm -rf "$OUT"
 mkdir -p "$OUT/Contents/MacOS"
 cp "$DYLIB" "$OUT/Contents/MacOS/darkmode"
+if [ -n "$PROOF" ]; then
+    mkdir -p "$OUT/Contents/Resources"
+    "${RECORDS:-$(dirname "$0")/proof/records}" params "$PROOF" "$OUT/Contents/Resources/fixes.plist"
+fi
 cat > "$OUT/Contents/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

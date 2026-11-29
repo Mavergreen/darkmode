@@ -1,0 +1,36 @@
+{
+ "schema": 1,
+ "bundle_id": "com.apple.keychainaccess",
+ "name": "Keychain Access",
+ "kind": "app",
+ "proven": null,
+ "analyzer": null,
+ "fixes": {
+  "dm.appviews.literal-draw.v1": [
+   {
+    "class": "KeyPreview",
+    "role": "adaptive"
+   },
+   {
+    "class": "PasswordPreview",
+    "role": "adaptive"
+   },
+   {
+    "class": "NotePreview",
+    "role": "adaptive"
+   },
+   {
+    "class": "CertificatePrefPreview",
+    "role": "adaptive"
+   },
+   {
+    "class": "EmptyView",
+    "role": "adaptive"
+   }
+  ]
+ },
+ "findings": [],
+ "driven": null,
+ "verdict": "unproven",
+ "date": "2026-11-29"
+}

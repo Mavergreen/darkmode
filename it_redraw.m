@@ -1,6 +1,7 @@
 #import <Cocoa/Cocoa.h>
 #include <dlfcn.h>
 #include <objc/runtime.h>
+#include "it_fixes.h"
 
 /* Integration test: a mode switch redraws every view, layer-backed ones too.
    In a layer-backed tree (Calendar's windows) each view caches its own
@@ -67,6 +68,10 @@ int main(int argc, char **argv) { @autoreleasepool {
     class_addMethod(dv, @selector(dateStringColor), (IMP)day_text, "@16@0:8");
     class_addMethod(dv, @selector(updateDateFieldAnimated:), (IMP)day_make, "v20@0:8c16");
     objc_registerClassPair(dv);
+    it_fixes("it_redraw", @{   /* Calendar's record's rows */
+        @"dm.layerbg.prefix.v1": @[ @{ @"prefix": @"CalUI", @"sentinel": @"CalUILayerBackedView", @"role": @"adaptive" } ],
+        @"dm.appviews.imaged-text.v1": @[ @{ @"class": @"CalUIMonthDayView", @"bg": @"backgroundColor", @"text": @"dateStringColor",
+                                             @"refresh": @"updateDateFieldAnimated:", @"role": @"adaptive" } ] });
     const char *lib = argc > 1 ? argv[1] : "./darkmode.dylib";
     void *h = dlopen(lib, RTLD_NOW);
     if (!h) { printf("dlopen %s: %s\nREDRAW FAIL\n", lib, dlerror()); return 1; }

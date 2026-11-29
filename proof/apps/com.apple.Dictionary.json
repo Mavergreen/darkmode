@@ -1,0 +1,19 @@
+{
+ "schema": 1,
+ "bundle_id": "com.apple.Dictionary",
+ "name": "Dictionary",
+ "kind": "app",
+ "proven": null,
+ "analyzer": null,
+ "fixes": {
+  "dm.webview.listed.v1": [
+   {
+    "class": "DictionaryWebView"
+   }
+  ]
+ },
+ "findings": [],
+ "driven": null,
+ "verdict": "unproven",
+ "date": "2026-11-29"
+}

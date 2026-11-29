@@ -1,5 +1,6 @@
 #import <Cocoa/Cocoa.h>
 #include "it_grab.h"
+#include "it_fixes.h"
 #import <QuartzCore/QuartzCore.h>
 #include <dlfcn.h>
 #include <objc/runtime.h>
@@ -75,10 +76,16 @@ int main(int argc, char **argv) { @autoreleasepool {
     /* Calendar's view class, present before the payload loads (ds_layerbg) */
     Class cal = objc_allocateClassPair([NSView class], "CalUILayerBackedView", 0);
     objc_registerClassPair(cal);
-    Class smoothed = objc_allocateClassPair([NSTextField class], "CalUIFontSmoothedTextField", 0);
+    Class smoothed = objc_allocateClassPair([NSTextField class], "CalUIITSmoothedField", 0);
     class_addMethod(smoothed, @selector(fontSmoothingBackgroundColor), (IMP)smooth_white, "@16@0:8");
     class_addMethod(smoothed, @selector(backgroundColorForFontSmoothing), (IMP)smooth_white, "@16@0:8");
     objc_registerClassPair(smoothed);
+    /* Calendar's record's rows; the smoothed field's stand-in is named only
+       here, so only the records can hook it */
+    it_fixes("it_textlayer", @{
+        @"dm.layerbg.prefix.v1": @[ @{ @"prefix": @"CalUI", @"sentinel": @"CalUILayerBackedView", @"role": @"adaptive" } ],
+        @"dm.appviews.smoothing.v1": @[ @{ @"class": @"NoSuchField", @"role": @"adaptive" },
+                                        @{ @"class": @"CalUIITSmoothedField", @"role": @"adaptive" } ] });
     const char *lib = argc > 1 ? argv[1] : "./darkmode.dylib";
     void *h = dlopen(lib, RTLD_NOW);
     if (!h) { printf("dlopen %s: %s\nTEXTLAYER FAIL\n", lib, dlerror()); return 1; }
@@ -166,6 +173,11 @@ int main(int argc, char **argv) { @autoreleasepool {
     printf("  dark:  smoothed label on %.2f, text brightest %.2f, light grey pixels %d\n", bg, hi, body);
     expect("dark: Calendar's smoothed label is light after the app redraws it", bg < 0.3 && hi > 0.7);
     expect("dark: ... smoothed for its dark background (grey, not fringed)", body >= 20);
+    {   /* the colour it smooths against, asked directly: the layer's dark, not white */
+        NSColor *c = [[noon performSelector:@selector(fontSmoothingBackgroundColor)] colorUsingColorSpaceName:NSCalibratedRGBColorSpace];
+        NSColor *d = [[noon performSelector:@selector(backgroundColorForFontSmoothing)] colorUsingColorSpaceName:NSCalibratedRGBColorSpace];
+        expect("dark: the colour it names for smoothing is dark (both getters)",
+               c && d && c.redComponent < 0.3 && d.redComponent < 0.3); }
     {   CGFloat dbg, dlo, dhi, hbg;
         shot(w, day, &dbg, &dlo, &dhi);
         NSBitmapImageRep *r = it_grab(w);

@@ -6,6 +6,8 @@
 #include "ds_layerbg.h"    /* ds_layerbg_inside */
 #include "ds_palette.h"    /* ds_col_control */
 #include "ds_color.h"      /* ds_color */
+#include "ds_params.h"     /* this app's rows */
+#include "ds_role.h"       /* ds_role_color */
 #include <CoreFoundation/CoreFoundation.h>
 #include <objc/runtime.h>
 #include <objc/message.h>
@@ -16,14 +18,32 @@
 #define MSG(ret, ...) ((ret (*)(__VA_ARGS__))objc_msgSend)
 #define DRAWRECT_ENC "v48@0:8{CGRect={CGPoint=dd}{CGSize=dd}}16"
 
-/* Views that paint a fixed light colour from their own getter. Add rows as
-   the survey finds them; each needs an on-device check in that app. */
-static struct { const char *cls, *getter; IMP orig, orig_update, orig_draw; } g_rows[] = {
-    { "ABColoredView", "backgroundColor", 0, 0, 0 },   /* Contacts' column backgrounds */
-    { "TListHeaderRowView", "backgroundColor", 0, 0, 0 },   /* Finder's list header bar */
-    { "FBBackgroundView", "backgroundColor", 0, 0, 0 },   /* Font Book's panes, "No fonts selected" */
-};
-#define NROWS (sizeof g_rows / sizeof g_rows[0])
+/* Views that paint a fixed light colour from their own getter: fix
+   dm.appviews.fixed-getter.v1. The rows are this app's record's parameters
+   ({class, getter, role}: proof/apps/<bundle-id>.json, via ds_params), up to
+   DS_FIX_ROWS, each with its own trampolines below. */
+/* eight of each trampoline: a row of this app's record uses the one of its index */
+#define REP8(M) M(0) M(1) M(2) M(3) M(4) M(5) M(6) M(7)
+#define IMPS8(p) { (IMP)p##0, (IMP)p##1, (IMP)p##2, (IMP)p##3, (IMP)p##4, (IMP)p##5, (IMP)p##6, (IMP)p##7 }
+#define P(fix, i, key) ds_params_get(fix, i, key)
+#define FIXED_GETTER "dm.appviews.fixed-getter.v1"
+static struct { const char *cls, *getter, *role; IMP orig, orig_update, orig_draw; } g_rows[DS_FIX_ROWS];
+static unsigned NROWS;
+static void load_other_rows(void);
+static void load_rows(void) {
+    static int loaded;
+    if (loaded) return;
+    loaded = 1;
+    ds_params_load();
+    for (unsigned i = 0; i < ds_params_rows(FIXED_GETTER); i++) {
+        const char *cls = ds_params_get(FIXED_GETTER, i, "class"), *getter = ds_params_get(FIXED_GETTER, i, "getter");
+        if (!cls || !getter) continue;
+        g_rows[NROWS].cls = cls; g_rows[NROWS].getter = getter;
+        g_rows[NROWS].role = ds_params_get(FIXED_GETTER, i, "role");
+        NROWS++;
+    }
+    load_other_rows();
+}
 
 /* While active, a light colour comes back dark (lightness inverted, hue
    kept); a dark one, a pattern, or nil comes back as it was. Read in the
@@ -31,7 +51,10 @@ static struct { const char *cls, *getter; IMP orig, orig_update, orig_draw; } g_
    ds_layerbg does for layers and as the palette is: given back calibrated
    it shows lighter, and a label shows a box on the layer it should match.
    (Text lightened stays calibrated: brighter on screen, as text should be.) */
-static id darken(id color) {
+static id darken_as(id color, const char *role);
+static id darken(id color) { return darken_as(color, "adaptive"); }
+/* role: proof/CONTRACT.md's; an unknown or missing one is adaptive */
+static id darken_as(id color, const char *role) {
     if (!color || !ds_is_active()) return color;
     id rgb = MSG(id, id, SEL, id)(color, sel_registerName("colorUsingColorSpaceName:"),
                                   (id)CFSTR("NSCalibratedRGBColorSpace"));
@@ -42,16 +65,17 @@ static id darken(id color) {
         MSG(CGFloat, id, SEL)(rgb, sel_registerName("blueComponent")),
         MSG(CGFloat, id, SEL)(rgb, sel_registerName("alphaComponent")) };
     if ((in.r + in.g + in.b) / 3 < 0.5) return color;
-    ds_rgba o = ds_adaptive_remap(in);
+    ds_rgba o;
+    if (!ds_role_color(role, in, &o)) o = ds_adaptive_remap(in);
     return MSG(id, Class, SEL, CGFloat, CGFloat, CGFloat, CGFloat)(objc_getClass("NSColor"),
         sel_registerName("colorWithDeviceRed:green:blue:alpha:"), o.r, o.g, o.b, o.a);
 }
 
 /* One trampoline per row, so each knows its original IMP. */
 #define ROW_IMP(i) static id imp_##i(id self, SEL _cmd) { \
-    return darken(((id (*)(id, SEL))g_rows[i].orig)(self, _cmd)); }
-ROW_IMP(0) ROW_IMP(1) ROW_IMP(2)
-static const IMP g_imps[] = { (IMP)imp_0, (IMP)imp_1, (IMP)imp_2 };
+    return darken_as(((id (*)(id, SEL))g_rows[i].orig)(self, _cmd), g_rows[i].role); }
+ROW_IMP(0) ROW_IMP(1) ROW_IMP(2) ROW_IMP(3) ROW_IMP(4) ROW_IMP(5) ROW_IMP(6) ROW_IMP(7)
+static const IMP g_imps[] = { (IMP)imp_0, (IMP)imp_1, (IMP)imp_2, (IMP)imp_3, (IMP)imp_4, (IMP)imp_5, (IMP)imp_6, (IMP)imp_7 };
 
 /* A layer-backed view may paint its layer in -updateLayer straight from its
    ivar. Afterwards, while active, paint the layer from the (darkened) getter. */
@@ -64,8 +88,8 @@ static void paint_layer(id self, unsigned i) {
     if (c) MSG(void, id, SEL, void *)(layer, sel_registerName("setBackgroundColor:"),
                                       MSG(void *, id, SEL)(c, sel_registerName("CGColor")));
 }
-ROW_UPDATE(0) ROW_UPDATE(1) ROW_UPDATE(2)
-static const IMP g_updates[] = { (IMP)upd_0, (IMP)upd_1, (IMP)upd_2 };
+ROW_UPDATE(0) ROW_UPDATE(1) ROW_UPDATE(2) ROW_UPDATE(3) ROW_UPDATE(4) ROW_UPDATE(5) ROW_UPDATE(6) ROW_UPDATE(7)
+static const IMP g_updates[] = { (IMP)upd_0, (IMP)upd_1, (IMP)upd_2, (IMP)upd_3, (IMP)upd_4, (IMP)upd_5, (IMP)upd_6, (IMP)upd_7 };
 
 /* Outside a layer the view fills itself in -drawRect:, also from its ivar.
    While active, fill the dirty rect with the (darkened) getter instead. */
@@ -83,11 +107,11 @@ static void fill(id self, unsigned i, DSRect r) {
     NSRectFill_fn f = (NSRectFill_fn)dlsym(RTLD_DEFAULT, "NSRectFill");
     if (f) f(r);
 }
-ROW_DRAW(0) ROW_DRAW(1) ROW_DRAW(2)
-static const IMP g_draws[] = { (IMP)drw_0, (IMP)drw_1, (IMP)drw_2 };
-typedef char row_tables_match[(sizeof g_imps / sizeof g_imps[0]) == NROWS &&
-                              (sizeof g_updates / sizeof g_updates[0]) == NROWS &&
-                              (sizeof g_draws / sizeof g_draws[0]) == NROWS ? 1 : -1];
+ROW_DRAW(0) ROW_DRAW(1) ROW_DRAW(2) ROW_DRAW(3) ROW_DRAW(4) ROW_DRAW(5) ROW_DRAW(6) ROW_DRAW(7)
+static const IMP g_draws[] = { (IMP)drw_0, (IMP)drw_1, (IMP)drw_2, (IMP)drw_3, (IMP)drw_4, (IMP)drw_5, (IMP)drw_6, (IMP)drw_7 };
+typedef char row_tables_match[(sizeof g_imps / sizeof g_imps[0]) == DS_FIX_ROWS &&
+                              (sizeof g_updates / sizeof g_updates[0]) == DS_FIX_ROWS &&
+                              (sizeof g_draws / sizeof g_draws[0]) == DS_FIX_ROWS ? 1 : -1];
 
 /* Views that render their text into a cached image, on their own opaque
    background (for font smoothing), from a text colour getter and a
@@ -96,10 +120,9 @@ typedef char row_tables_match[(sizeof g_imps / sizeof g_imps[0]) == NROWS &&
    has darkened; the getter's darkened if it has none), and a
    dark text colour lightened; a switch remakes the image with the view's
    own -<refresh>NO, which keys its cache on those colours. */
-static struct { const char *cls, *bg, *text, *refresh; IMP orig_bg, orig_text; } g_imaged[] = {
-    { "CalUIMonthDayView", "backgroundColor", "dateStringColor", "updateDateFieldAnimated:", 0, 0 },
-};
-#define NIMAGED (sizeof g_imaged / sizeof g_imaged[0])
+#define IMAGED_FIX "dm.appviews.imaged-text.v1"   /* rows {class, bg, text, refresh, role} */
+static struct { const char *cls, *bg, *text, *refresh, *role; IMP orig_bg, orig_text; } g_imaged[DS_FIX_ROWS];
+static unsigned NIMAGED;
 static id lighten(id color) {   /* a dark colour, lightness inverted, hue kept */
     if (!color || !ds_is_active()) return color;
     id rgb = MSG(id, id, SEL, id)(color, sel_registerName("colorUsingColorSpaceName:"),
@@ -117,20 +140,18 @@ static id lighten(id color) {   /* a dark colour, lightness inverted, hue kept *
 }
 /* the image sits on the view's layer: while active, its background is that
    layer's (dark) colour exactly, else the getter's darkened */
-static id layer_or_darken(id self, id color) {
+static id layer_or_darken(id self, id color, const char *role) {
     if (!color || !ds_is_active()) return color;
     id layer = MSG(id, id, SEL)(self, sel_registerName("layer"));
     void *cg = layer ? MSG(void *, id, SEL)(layer, sel_registerName("backgroundColor")) : 0;
     id lc = cg ? MSG(id, Class, SEL, void *)(objc_getClass("NSColor"), sel_registerName("colorWithCGColor:"), cg) : (id)0;
-    return lc ? lc : darken(color);
+    return lc ? lc : darken_as(color, role);
 }
 #define IMG_IMP(i) \
-    static id img_bg_##i(id self, SEL _cmd) { return layer_or_darken(self, ((id (*)(id, SEL))g_imaged[i].orig_bg)(self, _cmd)); } \
+    static id img_bg_##i(id self, SEL _cmd) { return layer_or_darken(self, ((id (*)(id, SEL))g_imaged[i].orig_bg)(self, _cmd), g_imaged[i].role); } \
     static id img_text_##i(id self, SEL _cmd) { return lighten(((id (*)(id, SEL))g_imaged[i].orig_text)(self, _cmd)); }
-IMG_IMP(0)
-static const IMP g_img_bgs[] = { (IMP)img_bg_0 }, g_img_texts[] = { (IMP)img_text_0 };
-typedef char imaged_tables_match[(sizeof g_img_bgs / sizeof g_img_bgs[0]) == NIMAGED &&
-                                 (sizeof g_img_texts / sizeof g_img_texts[0]) == NIMAGED ? 1 : -1];
+REP8(IMG_IMP)
+static const IMP g_img_bgs[] = IMPS8(img_bg_), g_img_texts[] = IMPS8(img_text_);
 static IMP swap_getter(Class c, const char *name, IMP mine) {
     Method m = class_getInstanceMethod(c, sel_registerName(name));
     if (!m || strcmp(method_getTypeEncoding(m), "@16@0:8") != 0) return 0;
@@ -157,24 +178,22 @@ static void install_imaged(void) {
 /* Views whose -drawRect: fills with a literal +[NSColor whiteColor]
    (Keychain Access's item summary, Activity Monitor's box). While one of them draws and dark is on,
    +whiteColor answers the darkened white; everywhere else it is untouched. */
-static struct { const char *cls; IMP orig; } g_literal[] = {
-    /* Keychain Access's item summary, one class per item type */
-    { "KeyPreview", 0 }, { "PasswordPreview", 0 }, { "NotePreview", 0 },
-    { "CertificatePrefPreview", 0 }, { "EmptyView", 0 },
-    { "BoxView", 0 },   /* Activity Monitor's CPU/memory/energy box */
-};
-#define NLITERAL (sizeof g_literal / sizeof g_literal[0])
+#define LITERAL_FIX "dm.appviews.literal-draw.v1"   /* rows {class, role} */
+static struct { const char *cls, *role; IMP orig; } g_literal[DS_FIX_ROWS];
+static unsigned NLITERAL;
 static int g_in_literal;   /* main thread only, as drawing is */
+static const char *g_literal_role;   /* the drawing row's */
 #define LIT_DRAW(i) static void lit_##i(id self, SEL _cmd, DSRect r) { \
-    g_in_literal++; ((void (*)(id, SEL, DSRect))g_literal[i].orig)(self, _cmd, r); g_in_literal--; }
-LIT_DRAW(0) LIT_DRAW(1) LIT_DRAW(2) LIT_DRAW(3) LIT_DRAW(4) LIT_DRAW(5)
-static const IMP g_lit_draws[] = { (IMP)lit_0, (IMP)lit_1, (IMP)lit_2, (IMP)lit_3, (IMP)lit_4, (IMP)lit_5 };
-typedef char lit_table_matches[(sizeof g_lit_draws / sizeof g_lit_draws[0]) == NLITERAL ? 1 : -1];
+    const char *was = g_literal_role; g_literal_role = g_literal[i].role; \
+    g_in_literal++; ((void (*)(id, SEL, DSRect))g_literal[i].orig)(self, _cmd, r); g_in_literal--; \
+    g_literal_role = was; }
+REP8(LIT_DRAW)
+static const IMP g_lit_draws[] = IMPS8(lit_);
 
 static IMP g_white;
 static id imp_white(id self, SEL _cmd) {
     id c = ((id (*)(id, SEL))g_white)(self, _cmd);
-    return g_in_literal ? darken(c) : c;
+    return g_in_literal ? darken_as(c, g_literal_role) : c;
 }
 
 /* Text drawn on a white we darkened: apps that paint their own white also
@@ -302,14 +321,15 @@ static id imp_cell_bg(id self, SEL _cmd) {
 /* Calendar's CalUIFontSmoothedTextField smooths its text against a colour it
    names (its layer's white). While dark, that colour comes back darkened,
    as its layer's is (ds_layerbg): light text smoothed for a dark ground. */
-static struct { const char *sel; IMP orig; } g_smooth[] = {
-    { "fontSmoothingBackgroundColor", 0 }, { "backgroundColorForFontSmoothing", 0 },
-};
-#define NSMOOTH (sizeof g_smooth / sizeof g_smooth[0])
-static id smooth_0(id self, SEL _cmd) { return darken(((id (*)(id, SEL))g_smooth[0].orig)(self, _cmd)); }
-static id smooth_1(id self, SEL _cmd) { return darken(((id (*)(id, SEL))g_smooth[1].orig)(self, _cmd)); }
-static const IMP g_smooth_imps[] = { (IMP)smooth_0, (IMP)smooth_1 };
-typedef char smooth_tables_match[(sizeof g_smooth_imps / sizeof g_smooth_imps[0]) == NSMOOTH ? 1 : -1];
+#define SMOOTH_FIX "dm.appviews.smoothing.v1"   /* rows {class, role} */
+static const char *const g_smooth_sels[2] = { "fontSmoothingBackgroundColor", "backgroundColorForFontSmoothing" };
+static struct { const char *cls, *role; IMP orig[2]; } g_smooth[DS_FIX_ROWS];
+static unsigned NSMOOTH;
+#define SMOOTH(i) \
+    static id smooth0_##i(id self, SEL _cmd) { return darken_as(((id (*)(id, SEL))g_smooth[i].orig[0])(self, _cmd), g_smooth[i].role); } \
+    static id smooth1_##i(id self, SEL _cmd) { return darken_as(((id (*)(id, SEL))g_smooth[i].orig[1])(self, _cmd), g_smooth[i].role); }
+REP8(SMOOTH)
+static const IMP g_smooth_imps[2][DS_FIX_ROWS] = { IMPS8(smooth0_), IMPS8(smooth1_) };
 static void install_smoothing(void) {
     Class tfc = objc_getClass("NSTextFieldCell");
     Method dm = tfc && !g_cell_layerdraw ? class_getInstanceMethod(tfc, sel_registerName("drawLayer:inGraphicsContext:")) : 0;
@@ -327,14 +347,16 @@ static void install_smoothing(void) {
         if (!class_addMethod(tfc, method_getName(bm), (IMP)imp_cell_bg, "@16@0:8"))
             method_setImplementation(bm, (IMP)imp_cell_bg);
     }
-    Class fs = objc_getClass("CalUIFontSmoothedTextField");
-    for (unsigned i = 0; fs && i < NSMOOTH; i++) {
-        if (g_smooth[i].orig) continue;
-        Method m = class_getInstanceMethod(fs, sel_registerName(g_smooth[i].sel));
-        if (!m || strcmp(method_getTypeEncoding(m), "@16@0:8") != 0) continue;
-        g_smooth[i].orig = method_getImplementation(m);
-        if (!class_addMethod(fs, method_getName(m), g_smooth_imps[i], "@16@0:8"))
-            method_setImplementation(m, g_smooth_imps[i]);
+    for (unsigned i = 0; i < NSMOOTH; i++) {
+        Class fs = objc_getClass(g_smooth[i].cls);
+        for (unsigned j = 0; fs && j < 2; j++) {
+            if (g_smooth[i].orig[j]) continue;
+            Method m = class_getInstanceMethod(fs, sel_registerName(g_smooth_sels[j]));
+            if (!m || strcmp(method_getTypeEncoding(m), "@16@0:8") != 0) continue;
+            g_smooth[i].orig[j] = method_getImplementation(m);
+            if (!class_addMethod(fs, method_getName(m), g_smooth_imps[j][i], "@16@0:8"))
+                method_setImplementation(m, g_smooth_imps[j][i]);
+        }
     }
 }
 
@@ -342,10 +364,9 @@ static void install_smoothing(void) {
    (Calendar's month title, "March 2025", over its dark content view):
    while one draws and dark is on, its getter answers the string with dark
    runs lightened; a switch redisplays them. */
-static struct { const char *cls, *getter; IMP orig_get, orig_draw; } g_textlayers[] = {
-    { "CalUIFontSmoothedTextLayer", "attrTitle", 0, 0 },
-};
-#define NTEXTLAYERS (sizeof g_textlayers / sizeof g_textlayers[0])
+#define TEXTLAYER_FIX "dm.appviews.text-layer.v1"   /* rows {class, getter} */
+static struct { const char *cls, *getter; IMP orig_get, orig_draw; } g_textlayers[DS_FIX_ROWS];
+static unsigned NTEXTLAYERS;
 static id black(void) {   /* what -drawInRect: uses for a run with no colour */
     return MSG(id, Class, SEL)(objc_getClass("NSColor"), sel_registerName("blackColor"));
 }
@@ -356,10 +377,8 @@ static int g_in_textlayer_draw;   /* main thread only, as drawing is */
         return as && g_in_textlayer_draw && ds_is_active() ? lighten_attr(as, black()) : as; } \
     static void tl_draw_##i(id self, SEL _cmd, void *ctx) { \
         g_in_textlayer_draw++; ((void (*)(id, SEL, void *))g_textlayers[i].orig_draw)(self, _cmd, ctx); g_in_textlayer_draw--; }
-TL_IMPS(0)
-static const IMP g_tl_gets[] = { (IMP)tl_get_0 }, g_tl_draws[] = { (IMP)tl_draw_0 };
-typedef char textlayer_tables_match[(sizeof g_tl_gets / sizeof g_tl_gets[0]) == NTEXTLAYERS &&
-                                    (sizeof g_tl_draws / sizeof g_tl_draws[0]) == NTEXTLAYERS ? 1 : -1];
+REP8(TL_IMPS)
+static const IMP g_tl_gets[] = IMPS8(tl_get_), g_tl_draws[] = IMPS8(tl_draw_);
 static void install_textlayers(void) {
     for (unsigned i = 0; i < NTEXTLAYERS; i++) {
         if (g_textlayers[i].orig_get) continue;
@@ -381,10 +400,9 @@ static void install_textlayers(void) {
    ivar holds the string with dark runs lightened, the app's own restored
    after. A switch redisplays the control (view) that holds one. */
 #define CELL_DRAW_ENC "v56@0:8{CGRect={CGPoint=dd}{CGSize=dd}}16@48"
-static struct { const char *cell, *view, *ivar; IMP orig; Ivar iv; } g_ivartext[] = {
-    { "CalUIDatePickerSegmentedCell", "CalUIDatePickerSegmentedControl", "_today", 0, 0 },
-};
-#define NIVARTEXT (sizeof g_ivartext / sizeof g_ivartext[0])
+#define IVARTEXT_FIX "dm.appviews.datepicker.v1"   /* rows {cell, control, ivar} */
+static struct { const char *cell, *view, *ivar; IMP orig; Ivar iv; } g_ivartext[DS_FIX_ROWS];
+static unsigned NIVARTEXT;
 typedef struct { CGFloat x, y, w, h; } DSRect_;
 #define IVT_IMP(i) \
     static void ivt_draw_##i(id self, SEL _cmd, DSRect_ r, id view) { \
@@ -393,9 +411,8 @@ typedef struct { CGFloat x, y, w, h; } DSRect_;
         if (light && light != own) object_setIvar(self, g_ivartext[i].iv, light); \
         ((void (*)(id, SEL, DSRect_, id))g_ivartext[i].orig)(self, _cmd, r, view); \
         if (light && light != own) object_setIvar(self, g_ivartext[i].iv, own); }
-IVT_IMP(0)
-static const IMP g_ivt_imps[] = { (IMP)ivt_draw_0 };
-typedef char ivartext_tables_match[(sizeof g_ivt_imps / sizeof g_ivt_imps[0]) == NIVARTEXT ? 1 : -1];
+REP8(IVT_IMP)
+static const IMP g_ivt_imps[] = IMPS8(ivt_draw_);
 static void install_ivartext(void) {
     for (unsigned i = 0; i < NIVARTEXT; i++) {
         if (g_ivartext[i].orig) continue;
@@ -519,7 +536,38 @@ static void install_marker(void) {
     g_marker_draw = method_setImplementation(m, (IMP)imp_marker_draw);
 }
 
+/* every table but the fixed getters': rows lacking a key the hook needs are skipped */
+static void load_other_rows(void) {
+    for (unsigned i = 0; i < ds_params_rows(IMAGED_FIX); i++) {
+        const char *c = P(IMAGED_FIX, i, "class"), *b = P(IMAGED_FIX, i, "bg"), *t = P(IMAGED_FIX, i, "text"), *r = P(IMAGED_FIX, i, "refresh");
+        if (!c || !b || !t || !r) continue;
+        g_imaged[NIMAGED].cls = c; g_imaged[NIMAGED].bg = b; g_imaged[NIMAGED].text = t; g_imaged[NIMAGED].refresh = r;
+        g_imaged[NIMAGED++].role = P(IMAGED_FIX, i, "role");
+    }
+    for (unsigned i = 0; i < ds_params_rows(LITERAL_FIX); i++) {
+        const char *c = P(LITERAL_FIX, i, "class");
+        if (!c) continue;
+        g_literal[NLITERAL].cls = c; g_literal[NLITERAL++].role = P(LITERAL_FIX, i, "role");
+    }
+    for (unsigned i = 0; i < ds_params_rows(SMOOTH_FIX); i++) {
+        const char *c = P(SMOOTH_FIX, i, "class");
+        if (!c) continue;
+        g_smooth[NSMOOTH].cls = c; g_smooth[NSMOOTH++].role = P(SMOOTH_FIX, i, "role");
+    }
+    for (unsigned i = 0; i < ds_params_rows(TEXTLAYER_FIX); i++) {
+        const char *c = P(TEXTLAYER_FIX, i, "class"), *g = P(TEXTLAYER_FIX, i, "getter");
+        if (!c || !g) continue;
+        g_textlayers[NTEXTLAYERS].cls = c; g_textlayers[NTEXTLAYERS++].getter = g;
+    }
+    for (unsigned i = 0; i < ds_params_rows(IVARTEXT_FIX); i++) {
+        const char *c = P(IVARTEXT_FIX, i, "cell"), *v = P(IVARTEXT_FIX, i, "control"), *iv = P(IVARTEXT_FIX, i, "ivar");
+        if (!c || !v || !iv) continue;
+        g_ivartext[NIVARTEXT].cell = c; g_ivartext[NIVARTEXT].view = v; g_ivartext[NIVARTEXT++].ivar = iv;
+    }
+}
+
 void ds_appviews_install(void) {
+    load_rows();
     install_ruler();
     install_marker();
     install_imaged();

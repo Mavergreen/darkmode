@@ -3,6 +3,8 @@
 #include <objc/runtime.h>
 #include "ds_layerbg.h"
 #include "ds_paint.h"
+#include "ds_params.h"
+#include "it_fixes.h"
 
 /* Integration test for ds_layerbg. Stands in for Calendar's CalUI views
    (layer-backed views whose code sets fixed light layer backgrounds) with
@@ -45,6 +47,21 @@ int main(void) {
         objc_registerClassPair(nosel);
         Class sortbar = objc_allocateClassPair([NSView class], "RichMessageListSortView", 0);
         objc_registerClassPair(sortbar);
+        /* a class only the records name, in its role */
+        Class itl = objc_allocateClassPair([NSView class], "ITLayerView", 0);
+        objc_registerClassPair(itl);
+        NSDictionary *(^prow)(NSString *, NSString *, NSString *) = ^NSDictionary *(NSString *p, NSString *s, NSString *r) {
+            return @{ @"prefix": p, @"sentinel": s, @"role": r }; };
+        it_fixes("it_layerbg", @{ @"dm.layerbg.prefix.v1": @[
+            prow(@"NoSuch", @"NoSuchSentinelView", @"adaptive"),   /* an app update removed it: skipped */
+            prow(@"CalUI", @"CalUILayerBackedView", @"adaptive"),
+            prow(@"CalAnimatedSplitView", @"CalUILayerBackedView", @"adaptive"),
+            prow(@"NoSelectionPlaceholderView", @"NoSelectionPlaceholderView", @"adaptive"),
+            prow(@"RichMessageListSortView", @"RichMessageListSortView", @"adaptive"),
+            prow(@"ITLayer", @"ITLayerView", @"window-background"),
+            @{ @"prefix": @"ITNoSentinel", @"role": @"adaptive" },   /* no sentinel: skipped */
+            prow(@"ITLate", @"ITLateSentinel", @"adaptive") ] });   /* its sentinel loads later */
+        ds_params_load();
         NSWindow *w = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 100, 100) styleMask:NSBorderlessWindowMask
                                                     backing:NSBackingStoreBuffered defer:NO];
         [[w contentView] setWantsLayer:YES];
@@ -60,7 +77,8 @@ int main(void) {
         plain.layer.backgroundColor = white();
         grey.layer.backgroundColor = CGColorCreateGenericGray(0.831, 1);
         dark.layer.backgroundColor = CGColorCreateGenericGray(0.1, 1);
-        NSView *pane = layered(nosel, w), *sort = layered(sortbar, w);
+        NSView *pane = layered(nosel, w), *sort = layered(sortbar, w), *recd = layered(itl, w);
+        recd.layer.backgroundColor = white();
         pane.layer.backgroundColor = white();
         sort.layer.backgroundColor = CGColorCreateGenericGray(0.941, 1);
         CALayer *divider = [CALayer layer];
@@ -78,6 +96,10 @@ int main(void) {
         expect("dark: a grid-line grey stays lighter than the cell", lum(grey) > lum(cell));
         expect("dark: an already-dark colour is left alone", fabs(lum(dark) - 0.1) < 0.001);
         expect("dark: a plain NSView's layer is untouched", lum(plain) == 1);
+        {   /* ds_col_window: 0.16 in device RGB */
+            CGColorRef c = recd.layer.backgroundColor;
+            expect("dark: a prefix only the records name, in its role",
+                   c && CGColorGetNumberOfComponents(c) >= 3 && fabs(CGColorGetComponents(c)[0] - 0.16) < 0.01); }
         expect("dark: Mail's no-selection pane is darkened", lum(pane) >= 0 && lum(pane) < 0.25);
         expect("dark: Mail's sort bar is darkened", lum(sort) >= 0 && lum(sort) < 0.25);
         CGFloat dl = -1; { const CGFloat *k = CGColorGetComponents(divider.backgroundColor); dl = CGColorGetNumberOfComponents(divider.backgroundColor) >= 3 ? (k[0]+k[1]+k[2])/3 : k[0]; }
@@ -87,6 +109,15 @@ int main(void) {
         { CGColorSpaceRef dev = CGColorSpaceCreateDeviceRGB();
           expect("dark: a grey comes back in device RGB", CFEqual(CGColorGetColorSpace(grey.layer.backgroundColor), dev));
           CGColorSpaceRelease(dev); }
+        {   Class ns = objc_allocateClassPair([NSView class], "ITNoSentinelView", 0); objc_registerClassPair(ns);
+            NSView *nsv = layered(ns, w); nsv.layer.backgroundColor = white();
+            expect("dark: a row with no sentinel is skipped", lum(nsv) == 1);
+            /* a framework that loads after the hook: its sentinel appears, the next apply sees it */
+            Class lv = objc_allocateClassPair([NSView class], "ITLateView", 0); objc_registerClassPair(lv);
+            Class ls = objc_allocateClassPair([NSObject class], "ITLateSentinel", 0); objc_registerClassPair(ls);
+            ds_layerbg_apply();
+            NSView *late = layered(lv, w); late.layer.backgroundColor = white();
+            expect("dark: a row whose sentinel loaded late goes live", lum(late) >= 0 && lum(late) < 0.25); }
         cell.layer.backgroundColor = white();   /* the app repaints while dark */
         expect("dark: the app's white, set again, comes back dark", lum(cell) >= 0 && lum(cell) < 0.25);
 
