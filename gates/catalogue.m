@@ -1,5 +1,6 @@
 #include "catalogue.h"
 #include <objc/message.h>
+#include <dlfcn.h>
 /* a fix entry's rules: ours only, relations from the role native proves */
 #define F(role) "an app's fixed colour under dm.appviews.fixed-getter; relations from role." role
 
@@ -179,6 +180,60 @@ static NSView *fixed_light(const char *role) {
     return [[c alloc] initWithFrame:NSMakeRect(0, 0, 40, 24)];
 }
 
+/* The menu bar as HIToolbox draws it: kCUIWidgetMenuBar through CUIDraw,
+   kCUIWidgetMenuTitle, then the title's text with a black fill and CTLineDraw.
+   CUIDraw goes through the payload's menu-bar handler (ds_menubar_cuidraw,
+   looked up in gate_payload) over a stand-in for CoreUI that paints 10.9's
+   light bar; on the host, the stand-in alone. */
+typedef int (*gate_cuidraw_fn)(void *, CGRect, CGContextRef, CFDictionaryRef, CFDictionaryRef *);
+static int light_bar(void *r, CGRect f, CGContextRef c, CFDictionaryRef o, CFDictionaryRef *res) {
+    (void)r; (void)res;
+    CFStringRef w = o ? CFDictionaryGetValue(o, CFSTR("widget")) : NULL;
+    if (w && CFEqual(w, CFSTR("kCUIWidgetMenuBar"))) { CGContextSetRGBFillColor(c, 0.93, 0.93, 0.93, 1); CGContextFillRect(c, f); }
+    return 0;
+}
+@interface GateMenuBarView : NSView @end
+@implementation GateMenuBarView
+static void gate_draw_widget(CGContextRef c, CGRect f, NSString *widget) {
+    typedef int (*handler_fn)(gate_cuidraw_fn, const void *, void *, CGRect, CGContextRef, CFDictionaryRef, CFDictionaryRef *);
+    handler_fn h = gate_payload ? (handler_fn)dlsym(gate_payload, "ds_menubar_cuidraw") : NULL;
+    NSDictionary *o = @{ @"widget": widget };
+    if (h) h(light_bar, (const void *)gate_draw_widget, NULL, f, c, (CFDictionaryRef)o, NULL);
+    else light_bar(NULL, f, c, (CFDictionaryRef)o, NULL);
+}
+- (void)drawRect:(NSRect)r {
+    (void)r;
+    CGContextRef c = [[NSGraphicsContext currentContext] graphicsPort];
+    gate_draw_widget(c, NSRectToCGRect([self bounds]), @"kCUIWidgetMenuBar");
+    gate_draw_widget(c, CGRectMake(10, 0, 40, 22), @"kCUIWidgetMenuTitle");
+    CGColorRef black = CGColorCreateGenericGray(0, 1);
+    CGContextSetFillColorWithColor(c, black);
+    CGColorRelease(black);
+    NSAttributedString *t = [[[NSAttributedString alloc] initWithString:@"File" attributes:
+        @{ (id)kCTFontAttributeName: [NSFont menuBarFontOfSize:14], (id)kCTForegroundColorFromContextAttributeName: @YES }] autorelease];
+    CTLineRef line = CTLineCreateWithAttributedString((CFAttributedStringRef)t);
+    CGContextSetTextPosition(c, 18, 6);
+    CTLineDraw(line, c);
+    CFRelease(line);
+}
+@end
+
+/* A status item as AppKit draws it: an NSStatusBarButtonCell with a template
+   image (dm.statusitems.v1 gives the cell the dark background style in dark). */
+@interface GateStatusCellView : NSView @end
+@implementation GateStatusCellView
+- (void)drawRect:(NSRect)r {
+    (void)r;
+    Class k = NSClassFromString(@"NSStatusBarButtonCell") ?: [NSButtonCell class];
+    NSButtonCell *cell = [[[k alloc] initImageCell:nil] autorelease];
+    NSImage *gear = [NSImage imageNamed:NSImageNameActionTemplate];
+    [gear setTemplate:YES];
+    [cell setImage:gear];
+    [cell setBordered:NO];
+    [cell drawWithFrame:[self bounds] inView:self];
+}
+@end
+
 int gate_catalogue(const gate_entry **out) {
     static gate_entry cat[] = {
         { "button.push", nil,
@@ -312,6 +367,15 @@ int gate_catalogue(const gate_entry **out) {
         { "fix.separator", nil, { AT("fill", 0.5, 0.5, 0, 0) }, { { "fill < 0.3", F("separator") } }, "role.separator" },
         { "fix.adaptive", nil, { AT("fill", 0.5, 0.5, 0, 0) }, { { "fill < 0.3", F("adaptive") } }, "role.adaptive" },
         { "button.absent", nil, { AT("x", 0, 0, 0, 0) }, { { "x > 0", NULL } } },   /* proves a missing class is a SKIP */
+        /* the menu bar (VM only, ours only: native's bar is Window Server's; dm.menubar.v1) */
+        { "menubar.titles", nil,
+          { AT("bar", 1, 0.5, -20, 0), RECT("title", GATE_BRIGHTEST, 0, 0, 16, 4, 0, 0, 30, 14) },
+          { { "bar < 0.2", "the dark bar: provisional values, not yet measured on the host's bar (plan Task 3 Step 1)" },
+            { "title > bar + 0.5", "the dark bar's light titles" } } },
+        /* a status item (VM only, ours only: native's is drawn on its own dark bar; dm.statusitems.v1) */
+        { "statusitems.cell", nil,
+          { RECT("glyph", GATE_BRIGHTEST, 0, 0, 3, 3, 1, 1, -6, -6) },
+          { { "glyph > 0.8", "a status item's template glyph is white in dark (dm.statusitems.v1)" } } },
     };
     static int ready;
     if (!ready) {
@@ -352,6 +416,8 @@ int gate_catalogue(const gate_entry **out) {
         cat[34].build = [^NSView *{ return fixed_light("separator"); } copy];
         cat[35].build = [^NSView *{ return fixed_light("adaptive"); } copy];
         cat[36].build = [^NSView *{ return [[NSClassFromString(@"DMGateNoSuchView") alloc] init]; } copy];
+        cat[37].build = [^NSView *{ return [[GateMenuBarView alloc] initWithFrame:NSMakeRect(0, 0, 120, 22)]; } copy];
+        cat[38].build = [^NSView *{ return [[GateStatusCellView alloc] initWithFrame:NSMakeRect(0, 0, 24, 22)]; } copy];
         ready = 1;
     }
     *out = cat;

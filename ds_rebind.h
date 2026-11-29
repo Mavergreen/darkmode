@@ -7,8 +7,8 @@
    we are dlopen'd into System Preferences AFTER launch (via SIMBL), so dyld's
    __DATA,__interpose mechanism — which only applies at insert time — is too late.
 
-   Only the single-symbol case we need is implemented (not full fishhook). Call
-   once from a constructor. Not thread-safe; intended for load-time setup. */
+   Up to 16 symbols, each called for once; every image loaded later gets all of
+   them. Call from load-time setup on one thread (the constructor). */
 int ds_rebind_symbol(const char *name, void *replacement);
 
 #endif

@@ -29,3 +29,11 @@ proof/records
 proof/records-host
 it_params
 it_system
+test_menubar
+test_menubar-host
+it_menubar
+it_rebind_multi
+it_rebind_late.dylib
+test_statusitems
+test_statusitems-host
+it_statusitems

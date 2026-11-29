@@ -17,6 +17,8 @@
 #include "ds_segment.h"
 #include "ds_webview.h"
 #include "ds_params.h"
+#include "ds_menubar.h"
+#include "ds_statusitems.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -38,6 +40,10 @@
 static int ds_target_process(void) {
     id *nsapp = (id *)dlsym(RTLD_DEFAULT, "NSApp");   /* AppKit's global; NULL if no AppKit */
     if (nsapp && *nsapp != 0) return 1;
+    /* The Dock has no AppKit: admitted for the system fixes only (ds_params_system_process) */
+    CFBundleRef main = CFBundleGetMainBundle();
+    CFStringRef id = main ? CFBundleGetIdentifier(main) : NULL;
+    if (id && CFEqual(id, CFSTR("com.apple.dock"))) return 1;
     /* Out-of-process prefpane XPC host (NSRemoteView): themed since Sub-project 1,
        but may not expose a conventional NSApp — accept it by exe path so the
        System Preferences path keeps working. */
@@ -58,9 +64,14 @@ static int ds_target_process(void) {
 static ds_cuidraw_fn g_real = NULL;   /* real CUIDraw (raw addr; bypasses rebind) */
 
 /* Our replacement, installed in place of CUIDraw across all images. */
+static int paint_cuidraw(void *renderer, CGRect frame, CGContextRef ctx,
+                         CFDictionaryRef options, CFDictionaryRef *result) {
+    return ds_paint_cuidraw(g_real, renderer, frame, ctx, options, result);
+}
+/* the menu bar's widgets go through dm.menubar.v1 too (ds_menubar_cuidraw) */
 int CUIDraw_ours(void *renderer, CGRect frame, CGContextRef ctx,
                  CFDictionaryRef options, CFDictionaryRef *result) {
-    return ds_paint_cuidraw(g_real, renderer, frame, ctx, options, result);
+    return ds_menubar_cuidraw(paint_cuidraw, __builtin_return_address(0), renderer, frame, ctx, options, result);
 }
 
 /* Force every window in this process to repaint in the current mode. */
@@ -177,9 +188,12 @@ static void app_install(void) {
 /* The system fixes (proof/CONTRACT.md, scope "system"): every process the
    payload loads into gets them, proven or not. */
 static void ds_system_install(void) {
+    ds_menubar_install(!ds_params_proven());   /* an unproven app has no CUIDraw replacement of its own */
+    ds_statusitems_install();
 }
 static void ds_system_apply(int dark) {
-    (void)dark;
+    ds_menubar_apply(dark);
+    ds_statusitems_apply(dark);
 }
 
 /* An app the bundle's parameters list as proven (or every app, until

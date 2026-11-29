@@ -19,6 +19,11 @@ int ds_params_has(const char *fix_id);   /* 1 if this app's record lists the fix
    array (every app counts as proven until Stage 1's switch writes one), or this
    app's id in it. 0: the system fixes only. */
 int ds_params_proven(void);
+/* 1 in SystemUIServer, Notification Center and the Dock: they get the system
+   fixes only, whatever fixes.plist says (ds_params_proven is 0 there).
+   Notification Center's panel is dark on 10.9 already; the app fixes painted
+   its clear panel window dark over the desktop. */
+int ds_params_system_process(void);
 int ds_params_off(const char *fix_id);   /* 1 if the top-level `off` array lists the fix */
 
 #ifdef DS_PARAMS_TEST

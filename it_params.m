@@ -101,6 +101,23 @@ int main(void) { @autoreleasepool {
     load_as("com.example.c");
     expect("no plist: proven", ds_params_proven() == 1);
 
+    /* system processes: the system fixes only, whatever fixes.plist says */
+    write_plist(@{ @"com.apple.systemuiserver": @{} });
+    load_as("com.apple.systemuiserver");
+    expect("SystemUIServer is a system process", ds_params_system_process() == 1 && ds_params_proven() == 0);
+    write_plist(@{ @"proven": @[ @"com.apple.dock" ] });
+    load_as("com.apple.dock");
+    expect("the Dock is a system process, even listed as proven", ds_params_system_process() == 1 && ds_params_proven() == 0);
+    unlink(P);
+    load_as("com.apple.dock");
+    expect("no plist: the Dock is still a system process", ds_params_system_process() == 1 && ds_params_proven() == 0);
+    write_plist(@{});
+    load_as("com.apple.notificationcenterui");
+    expect("Notification Center is a system process", ds_params_system_process() == 1 && ds_params_proven() == 0);
+    write_plist(@{ @"com.example.app": @{} });
+    load_as("com.example.app");
+    expect("an app is not a system process", ds_params_system_process() == 0 && ds_params_proven() == 1);
+
     /* off: fixes switched off in every process */
     write_plist(@{ @"off": @[ @"dm.menubar.v1" ], @"com.example.a": @{} });
     load_as("com.example.a");

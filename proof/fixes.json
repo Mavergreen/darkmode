@@ -255,6 +255,26 @@
    "params": [],
    "catalogue": [],
    "module": "ds_occurrence.c"
+  },
+  {
+   "id": "dm.menubar.v1",
+   "kinds": [],
+   "scope": "system",
+   "params": [],
+   "catalogue": [
+    "menubar.titles"
+   ],
+   "module": "ds_menubar.c"
+  },
+  {
+   "id": "dm.statusitems.v1",
+   "kinds": [],
+   "scope": "system",
+   "params": [],
+   "catalogue": [
+    "statusitems.cell"
+   ],
+   "module": "ds_statusitems.c"
   }
  ]
 }

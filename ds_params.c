@@ -17,6 +17,7 @@ static fix_t g_fixes[MAX_FIXES];
 static unsigned g_nfixes;
 static int g_loaded;
 static int g_unproven;              /* a `proven` array that does not list this app */
+static int g_system;                /* SystemUIServer or the Dock: the system fixes only */
 #define MAX_OFF 16
 static char *g_off[MAX_OFF];
 static unsigned g_noff;
@@ -78,6 +79,10 @@ static CFStringRef app_id(void) {
 void ds_params_load(void) {
     if (g_loaded) return;
     g_loaded = 1;
+    CFStringRef me = app_id();
+    g_system = me && (CFEqual(me, CFSTR("com.apple.systemuiserver")) || CFEqual(me, CFSTR("com.apple.dock"))
+                      || CFEqual(me, CFSTR("com.apple.notificationcenterui")));
+    if (me) CFRelease(me);
     char path[PATH_MAX];
     const char *env = getenv("DM_FIXES_PLIST");
     if (env) { strncpy(path, env, sizeof path - 1); path[sizeof path - 1] = 0; }
@@ -118,7 +123,8 @@ static const fix_t *find(const char *fix_id) {
 }
 unsigned ds_params_rows(const char *fix_id) { const fix_t *f = find(fix_id); return f ? f->nrows : 0; }
 int ds_params_has(const char *fix_id) { return find(fix_id) != NULL; }
-int ds_params_proven(void) { return !g_unproven; }
+int ds_params_proven(void) { return !g_unproven && !g_system; }
+int ds_params_system_process(void) { return g_system; }
 int ds_params_off(const char *fix_id) {
     for (unsigned i = 0; fix_id && i < g_noff; i++) if (!strcmp(g_off[i], fix_id)) return 1;
     return 0;
@@ -140,6 +146,6 @@ void ds_params_reset(void) {
     memset(g_fixes, 0, sizeof g_fixes);
     g_nfixes = 0; g_loaded = 0;
     for (unsigned i = 0; i < g_noff; i++) free(g_off[i]);
-    g_noff = 0; g_unproven = 0;
+    g_noff = 0; g_unproven = 0; g_system = 0;
 }
 #endif
