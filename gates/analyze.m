@@ -66,6 +66,18 @@ static int is_allowed(const allowed *a, int x, int y) {
     return 0;
 }
 
+/* one window's regions of allow.txt ("<app> <state> <key> <x> <y> <w> <h>
+   <reason>", window points from the top left), in pixels at k a point */
+static allowed allowed_for(NSArray *allow, NSString *app, NSString *state, NSString *key, double k) {
+    allowed al = { 0 };
+    for (NSString *a in allow) {
+        NSArray *t = [a componentsSeparatedByString:@" "];
+        if ([t count] < 8 || ![t[0] isEqual:app] || ![t[1] isEqual:state] || ![t[2] isEqual:key] || al.n >= MAXALLOW) continue;
+        al.r[al.n++] = NSMakeRect([t[3] doubleValue] * k, [t[4] doubleValue] * k, [t[5] doubleValue] * k, [t[6] doubleValue] * k);
+    }
+    return al;
+}
+
 /* The light surfaces of a capture, one byte a pixel: light (L > 0.75) and
    within R of a core pixel, one whose (2R+1)^2 neighbourhood is all light
    (outside the image counts as light). Strokes narrower than 2R+1 drop out;
@@ -219,12 +231,7 @@ static int analyze(NSString *root, NSString *allowPath) {
                     continue;
                 }
                 double k = ww > 0 ? dk.w / ww : 1;   /* capture pixels per window point */
-                allowed al = { 0 };
-                for (NSString *a in allow) {
-                    NSArray *t = [a componentsSeparatedByString:@" "];
-                    if ([t count] < 8 || ![t[0] isEqual:app] || ![t[1] isEqual:state] || ![t[2] isEqual:key] || al.n >= MAXALLOW) continue;
-                    al.r[al.n++] = NSMakeRect([t[3] doubleValue] * k, [t[4] doubleValue] * k, [t[5] doubleValue] * k, [t[6] doubleValue] * k);
-                }
+                allowed al = allowed_for(allow, app, state, key, k);
                 double rs = restore(&l0, &l1, &al), sw = -1;
                 if (pass2 == 3) {
                     sw = rs;
@@ -242,27 +249,28 @@ static int analyze(NSString *root, NSString *allowPath) {
     return bad;
 }
 
-/* --synth: dark (0.16), half (right half white), dark2x / half2x (the same
+/* --synth: dark (0.16), dark2 (2/255 lighter), dot2x (dark2x with one white pixel), half (right half white), dark2x / half2x (the same
    at 200x200, a 2x capture of a 100pt window), block (dark with a 10x10
    white block), text30 / text90 (lines of 11pt text, grey 0.30 / 0.90, on 0.16) */
 static int synth(const char *kind, const char *out) {
-    int text = !strncmp(kind, "text", 4), x2 = strstr(kind, "2x") != NULL;
+    int text = !strncmp(kind, "text", 4), x2 = strstr(kind, "2x") != NULL;   /* dot2x too */
     int w = text || x2 ? 200 : 100, h = x2 ? 200 : 100;
     NSBitmapImageRep *r = [[[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL pixelsWide:w pixelsHigh:h
         bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES isPlanar:NO colorSpaceName:NSDeviceRGBColorSpace bytesPerRow:0 bitsPerPixel:0] autorelease];
     [NSGraphicsContext saveGraphicsState];
     [NSGraphicsContext setCurrentContext:[NSGraphicsContext graphicsContextWithBitmapImageRep:r]];
-    [[NSColor colorWithDeviceWhite:0.16 alpha:1] set]; NSRectFill(NSMakeRect(0, 0, w, h));
+    [[NSColor colorWithDeviceWhite:(!strcmp(kind, "dark2") ? 0.16 + 2 / 255.0 : 0.16) alpha:1] set]; NSRectFill(NSMakeRect(0, 0, w, h));
     [[NSColor colorWithDeviceWhite:1 alpha:1] set];
     if (!strcmp(kind, "half")) NSRectFill(NSMakeRect(50, 0, 50, 100));
     else if (!strcmp(kind, "half2x")) NSRectFill(NSMakeRect(100, 0, 100, 200));
     else if (!strcmp(kind, "block")) NSRectFill(NSMakeRect(40, 40, 10, 10));
+    else if (!strcmp(kind, "dot2x")) NSRectFill(NSMakeRect(100, 100, 1, 1));
     else if (text) {
         NSDictionary *at = @{ NSFontAttributeName: [NSFont systemFontOfSize:11],
                               NSForegroundColorAttributeName: [NSColor colorWithDeviceWhite:(!strcmp(kind, "text30") ? 0.30 : 0.90) alpha:1] };
         for (int y = 4; y < h - 12; y += 16)
             [@"The quick brown fox jumps over" drawAtPoint:NSMakePoint(4, y) withAttributes:at];
-    } else if (strcmp(kind, "dark") && strcmp(kind, "dark2x")) { [NSGraphicsContext restoreGraphicsState]; fprintf(stderr, "unknown synth case %s\n", kind); return 2; }
+    } else if (strcmp(kind, "dark") && strcmp(kind, "dark2") && strcmp(kind, "dark2x") && strcmp(kind, "dot2x")) { [NSGraphicsContext restoreGraphicsState]; fprintf(stderr, "unknown synth case %s\n", kind); return 2; }
     [NSGraphicsContext restoreGraphicsState];
     return [[r representationUsingType:NSPNGFileType properties:@{}] writeToFile:[NSString stringWithUTF8String:out] atomically:YES] ? 0 : 1;
 }
@@ -306,10 +314,13 @@ int main(int argc, char **argv) {
             free(d.px);
             return 0;
         }
-        if (argc == 4 && !strcmp(argv[1], "--diff")) {   /* restore's rule between two captures; 1 if either is missing */
+        if ((argc == 4 || argc == 9) && !strcmp(argv[1], "--diff")) {   /* restore's rule between two captures; 1 if either is missing */
             image x = load([NSString stringWithUTF8String:argv[2]]), y = load([NSString stringWithUTF8String:argv[3]]);
-            allowed none = { 0 };
-            printf("%.4f\n", x.px && y.px ? restore(&x, &y, &none) : 1.0);
+            allowed al = { 0 };   /* with allow.txt <app> <state> <key> <window width, points>: its regions not scored */
+            if (argc == 9 && x.px && atof(argv[8]) > 0)
+                al = allowed_for(lines([NSString stringWithUTF8String:argv[4]]), [NSString stringWithUTF8String:argv[5]],
+                                 [NSString stringWithUTF8String:argv[6]], [NSString stringWithUTF8String:argv[7]], x.w / atof(argv[8]));
+            printf("%.4f\n", x.px && y.px ? restore(&x, &y, &al) : 1.0);
             free(x.px); free(y.px);
             return 0;
         }
@@ -320,7 +331,7 @@ int main(int argc, char **argv) {
             printf("%.4f\n", lum(&d, x, y)); free(d.px); return 0;
         }
         if (argc == 4 && !strcmp(argv[1], "--synth")) return synth(argv[2], argv[3]);
-        if (argc < 2 || argc > 3) { fprintf(stderr, "usage: %s <results-dir> [allow.txt] | --synth <case> <out.png> | --mark <dark.png> <out.png> | --probe <png> <x> <y> | --diff <a.png> <b.png> | --score <png>\n", argv[0]); return 2; }
+        if (argc < 2 || argc > 3) { fprintf(stderr, "usage: %s <results-dir> [allow.txt] | --synth <case> <out.png> | --mark <dark.png> <out.png> | --probe <png> <x> <y> | --diff <a.png> <b.png> [<allow.txt> <app> <state> <key> <width-pt>] | --score <png>\n", argv[0]); return 2; }
         return analyze([NSString stringWithUTF8String:argv[1]], argc == 3 ? [NSString stringWithUTF8String:argv[2]] : nil);
     }
 }

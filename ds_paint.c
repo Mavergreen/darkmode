@@ -26,6 +26,7 @@ ds_treatment_t ds_treatment_for_widget(const char *widget) {
     for (const char **p = control; *p; ++p) if (strcmp(widget, *p) == 0) return DS_TREAT_CONTROL;
     for (const char **p = field;   *p; ++p) if (strcmp(widget, *p) == 0) return DS_TREAT_FIELD;
     for (const char **p = relight; *p; ++p) if (strcmp(widget, *p) == 0) return DS_TREAT_RELIGHT;
+    if (strcmp(widget, "kCUIWidgetScrollBarTrackCorner") == 0) return DS_TREAT_CORNER;
     return DS_TREAT_PASS;
 }
 
@@ -69,6 +70,7 @@ void ds_paint_widget(CFDictionaryRef options, CGContextRef ctx, CGRect frame) {
         case DS_TREAT_SURFACE: ds_fill(ctx, frame, ds_col_window()); break;
         case DS_TREAT_CONTROL: ds_fill_border(ctx, frame, ds_col_control(), ds_col_border()); break;
         case DS_TREAT_FIELD:   ds_fill_border(ctx, frame, ds_col_field(),   ds_col_border()); break;
+        case DS_TREAT_CORNER:  ds_fill(ctx, frame, ds_col_scroll_corner()); break;
         default: break;
     }
     CGContextRestoreGState(ctx);

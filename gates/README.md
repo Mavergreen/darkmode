@@ -204,7 +204,10 @@ opened in its first state, and on the VM (`gates/vm/switching-vm.sh`):
 
 1. **The budget.** With MIP switched off, so no payload, 10.9's own live appearance change
    (Blue to Graphite and back, `gates/vm/aqua`) is made three times (`TRIES`), and every window is
-   watched until it settles. The budget is the slowest settle plus `MARGIN` (0.5 s). A window that
+   watched until it settles. The budget is the slowest settle plus `MARGIN` (1.5 s: about one
+   watch round with every corpus app open, plus slack. A switch repaints every view, where
+   Graphite repaints few, so with every app open it lands a round or so behind Graphite; the gate
+   catches a window late by more than that, as Calendar's was by 3 to 7 s). A window that
    never settled even then is live content: its settle time is not judged.
 2. **The references.** Every app launched light, then launched dark: each window's `light0` and
    `dark0`.
@@ -219,10 +222,12 @@ opened in its first state, and on the VM (`gates/vm/switching-vm.sh`):
    minimised (`minimised`), on another Space (`space`, `gates/vm/space`: private CGS calls), full
    screen (`full-screen`), and text being typed across the switch (`typing`). What was left open is
    captured after the switch and scored as a dark capture is (`open_light_area`,
-   `open_low_contrast_text`, held in dark to the apps reference's ceiling: 0.05, 0.10; an open
-   menu is not judged: menus stay light this stage). Once it is dismissed, or the window shown
-   again, each window is held to its launched capture (`switch`), its app no longer frontmost (as
-   it was launched). The moments send no Apple events to the apps: TextEdit's Save panel
+   `open_low_contrast_text`, held in dark to the apps reference's ceiling: 0.05, 0.10, or, where
+   launched is already over it, to launched plus the noise: the app's windows launched dark and
+   what the light moment opened in dark before its switch, `was.<key>.png`, since a switch is
+   held to how a thing opens, never to better; an open menu is not judged: menus stay light this
+   stage). Once it is dismissed, or the window shown again, each window is held to its launched
+   capture (`switch`), with Finder frontmost (as every capture is: `launch_all` leaves it so). The moments send no Apple events to the apps: TextEdit's Save panel
    service starts with it, takes its creator code, and gets every Apple event sent to TextEdit. The typing is held to its text
    (`kept`); the document it changed is not compared.
 

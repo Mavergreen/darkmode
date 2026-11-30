@@ -27,6 +27,7 @@
 #include <dlfcn.h>
 #include <notify.h>
 #include <dispatch/dispatch.h>
+#include <CoreFoundation/CoreFoundation.h>
 #include <mach-o/dyld.h>   /* _dyld_get_image_name(0) = main executable path */
 #include <objc/runtime.h>  /* objc_getClass / sel_registerName (GC-neutral runtime) */
 #include <objc/message.h>  /* objc_msgSend */
@@ -151,6 +152,26 @@ void dm_deactivate(void) {
     if (ds_params_proven()) app_deactivate();
 }
 
+/* The switch's notification arrives on a Mach port whose run-loop source
+   is in the main run loop's common modes, not on the main queue: an app
+   can hold the main queue for as long as a modal loop runs inside one of
+   its blocks (NSDocumentController presents "could not be opened" so),
+   and the switch would wait for the alert's dismissal; the modal loop
+   still runs the common modes' sources. */
+static void mode_changed(CFMachPortRef port, void *msg, CFIndex size, void *info) {
+    (void)port; (void)msg; (void)size; (void)info;
+    if (dm_mode_is_dark()) dm_activate(); else dm_deactivate();
+}
+static void mode_listen(void) {
+    mach_port_t mp = MACH_PORT_NULL;
+    int token;
+    if (notify_register_mach_port(DM_NOTIFY_KEY, &mp, 0, &token) != NOTIFY_STATUS_OK) return;
+    CFMachPortRef port = CFMachPortCreateWithPort(NULL, mp, mode_changed, NULL, NULL);
+    if (!port) return;
+    CFRunLoopSourceRef src = CFMachPortCreateRunLoopSource(NULL, port, 0);
+    if (src) { CFRunLoopAddSource(CFRunLoopGetMain(), src, kCFRunLoopCommonModes); CFRelease(src); }
+}
+
 __attribute__((constructor))
 static void darkspike_init(void) {
     if (!ds_target_process()) return;   /* inert in every non-target process */
@@ -166,11 +187,7 @@ static void darkspike_init(void) {
     if (dm_mode_is_dark() && ds_params_proven()) ds_set_active(1);
 
     /* apply current mode, and re-apply whenever it changes */
-    int token;
-    notify_register_dispatch(DM_NOTIFY_KEY, &token, dispatch_get_main_queue(), ^(int t){
-        (void)t;
-        if (dm_mode_is_dark()) dm_activate(); else dm_deactivate();
-    });
+    mode_listen();
     dispatch_async(dispatch_get_main_queue(), ^{
         if (dm_mode_is_dark()) dm_activate(); else dm_deactivate();
     });

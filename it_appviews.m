@@ -5,6 +5,7 @@
 #include "ds_appviews.h"
 #include "ds_paint.h"
 #include "ds_params.h"
+#include "ds_color.h"
 
 /* Integration test for ds_appviews. Stands in for Contacts' ABColoredView
    (an NSView with its own -backgroundColor) with a class of that name built
@@ -21,6 +22,10 @@ static CGFloat lum(NSColor *c) {
 }
 static NSColor *g_white, *g_red;
 static id bg_white(id s, SEL c) { (void)s; (void)c; return g_white; }
+/* Finder's TListHeaderRowView: its colour stored when made, copied from
+   its outline view's -backgroundColor (ours, if made while dark) */
+static char k_stored;
+static id bg_stored(id s, SEL c) { (void)c; return objc_getAssociatedObject(s, &k_stored); }
 static id bg_red(id s, SEL c)   { (void)s; (void)c; return g_red; }
 /* like Contacts: updateLayer paints the layer from its ivar, not the getter */
 static void update_layer_from_ivar(id s, SEL c) { (void)c; [[s layer] setBackgroundColor:[g_white CGColor]]; }
@@ -234,12 +239,17 @@ int main(void) {
         class_addMethod(itf, @selector(backgroundColor), (IMP)bg_white, "@16@0:8");
         objc_registerClassPair(itf);
         NSView *itfv = [[itf alloc] initWithFrame:NSMakeRect(0, 0, 10, 10)];
+        Class its = objc_allocateClassPair([NSView class], "ITStoredView", 0);
+        class_addMethod(its, @selector(backgroundColor), (IMP)bg_stored, "@16@0:8");
+        objc_registerClassPair(its);
+        id stored = [[its alloc] initWithFrame:NSMakeRect(0, 0, 10, 10)];
         NSDictionary *(^frow)(NSString *, NSString *) = ^NSDictionary *(NSString *cls, NSString *role) {
             return @{ @"class": cls, @"getter": @"backgroundColor", @"role": role }; };
         NSString *plist = [NSTemporaryDirectory() stringByAppendingPathComponent:@"it_appviews-fixes.plist"];
         [@{ @"it_appviews": @{ @"dm.appviews.fixed-getter.v1": @[
             frow(@"NoSuchView", @"adaptive"), frow(@"ABColoredView", @"adaptive"), frow(@"TListHeaderRowView", @"adaptive"),
-            frow(@"FBBackgroundView", @"adaptive"), frow(@"ITFixedView", @"window-background") ],
+            frow(@"FBBackgroundView", @"adaptive"), frow(@"ITFixedView", @"window-background"),
+            frow(@"ITStoredView", @"adaptive") ],
             /* each table's rows: one whose class is absent first, then the stand-ins,
                named only here (IT*) so only the records can hook them */
             @"dm.appviews.imaged-text.v1": @[
@@ -333,7 +343,11 @@ int main(void) {
         ds_appviews_apply();     /* no windows: must not crash */
         expect("active: the ruler's label cell (made once) draws light",
                lum([[NSRulerView performSelector:@selector(_labelCell)] textColor]) > 0.8);
+        /* made while dark: the list background it copies is ours (ds_listbg's) */
+        objc_setAssociatedObject(stored, &k_stored, ds_color(ds_col_field()), OBJC_ASSOCIATION_RETAIN);
+        expect("active: a stored colour of ours stays dark", lum([stored backgroundColor]) < 0.2);
         ds_set_active(0);
+        expect("inactive: a colour of ours stored while dark reads native (light)", lum([stored backgroundColor]) > 0.9);
         /* Calendar's own title: "March" in a colour, "2025" in none (on 10.9 neither has one) */
         NSMutableAttributedString *mt = [[NSMutableAttributedString alloc] initWithString:@"March" attributes:@{
             NSForegroundColorAttributeName: [NSColor colorWithSRGBRed:0.15 green:0.15 blue:0.15 alpha:1] }];

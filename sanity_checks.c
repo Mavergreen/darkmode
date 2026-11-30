@@ -137,6 +137,7 @@ int main(void) {
     assert(ds_treatment_for_widget("well") == DS_TREAT_FIELD);
     /* checkboxes and radio buttons: a face a step above the window, a light mark */
     assert(ds_treatment_for_widget("checkbox") == DS_TREAT_RELIGHT);
+    assert(ds_treatment_for_widget("kCUIWidgetScrollBarTrackCorner") == DS_TREAT_CORNER);
     assert(ds_treatment_for_widget("radiobutton") == DS_TREAT_RELIGHT);
     assert(ds_treatment_for_widget("slider") == DS_TREAT_PASS);
     assert(ds_treatment_for_widget(NULL) == DS_TREAT_PASS);

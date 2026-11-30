@@ -44,6 +44,38 @@ static void ds_swap(const char *name, IMP imp, int slot) {
    enumeration. */
 static char k_own_bg;
 static IMP g_win_bg;   /* the original -[NSWindow backgroundColor]: below */
+static int is_archived_window_grey(id c);
+/* One window to the current mode: dark set on it explicitly (its own colour
+   kept the first time, to give back), or in light its own colour back. A
+   window's default background is 10.9's grey (232/255, as nibs archive it),
+   and set explicitly a window with a bottom bar draws it flat: for that grey,
+   or a window made dark holding ours, nil, which gives the default back
+   (it_switch "bottom bar", to light). */
+static int is_clear(id c) {
+    return c && ((CGFloat (*)(id, SEL))objc_msgSend)(c, sel_registerName("alphaComponent")) < 0.01;
+}
+static void window_background_apply(id win) {
+    SEL setBg = sel_registerName("setBackgroundColor:"), get = sel_registerName("backgroundColor");
+    id own = objc_getAssociatedObject(win, &k_own_bg);
+    if (ds_is_active()) {
+        if (!own) {   /* not ours for an archived grey: the original getter */
+            own = g_win_bg ? ((id (*)(id, SEL))g_win_bg)(win, get) : ((id (*)(id, SEL))objc_msgSend)(win, get);
+            /* a clear window (a popover's) stays clear, as launched dark:
+               it_switch "clear window" */
+            if (is_clear(own)) return;
+            if (own) objc_setAssociatedObject(win, &k_own_bg, own, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+        ((void (*)(id, SEL, id))objc_msgSend)(win, setBg, ds_make_color(ds_col_window()));
+    } else if (own) {
+        ((void (*)(id, SEL, id))objc_msgSend)(win, setBg, is_archived_window_grey(own) ? (id)0 : own);
+        objc_setAssociatedObject(win, &k_own_bg, 0, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    } else {
+        /* made while dark, its background asked for then: ours, which
+           would stay dark (it_switch "panel and child window") */
+        id bg = g_win_bg ? ((id (*)(id, SEL))g_win_bg)(win, get) : ((id (*)(id, SEL))objc_msgSend)(win, get);
+        if (ds_color_is_ours(bg)) ((void (*)(id, SEL, id))objc_msgSend)(win, setBg, (id)0);
+    }
+}
 void ds_window_backgrounds_apply(void) {
     Class appc = objc_getClass("NSApplication");
     if (!appc) return;
@@ -52,34 +84,10 @@ void ds_window_backgrounds_apply(void) {
     id windows = ((id (*)(id, SEL))objc_msgSend)(app, sel_registerName("windows"));
     if (!windows) return;
     unsigned long count = ((unsigned long (*)(id, SEL))objc_msgSend)(windows, sel_registerName("count"));
-    id dark = ds_is_active() ? ds_make_color(ds_col_window()) : 0;
     SEL objAt = sel_registerName("objectAtIndex:");
-    SEL setBg = sel_registerName("setBackgroundColor:");
     for (unsigned long i = 0; i < count; i++) {
         id win = ((id (*)(id, SEL, unsigned long))objc_msgSend)(windows, objAt, i);
-        if (!win) continue;
-        /* the window's own colour (a textured window's pattern, an app's
-           choice) is kept the first time ours replaces it, and given back */
-        id own = objc_getAssociatedObject(win, &k_own_bg);
-        if (dark) {
-            if (!own) {
-                SEL get = sel_registerName("backgroundColor");   /* not ours for an archived grey: the original */
-                own = g_win_bg ? ((id (*)(id, SEL))g_win_bg)(win, get) : ((id (*)(id, SEL))objc_msgSend)(win, get);
-                if (own) objc_setAssociatedObject(win, &k_own_bg, own, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-            }
-            ((void (*)(id, SEL, id))objc_msgSend)(win, setBg, dark);
-        } else if (own) {
-            ((void (*)(id, SEL, id))objc_msgSend)(win, setBg, own);
-            objc_setAssociatedObject(win, &k_own_bg, 0, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        } else {
-            /* made while dark, its background asked for then: ours, which
-               would stay dark (it_switch "panel and child window") */
-            SEL get = sel_registerName("backgroundColor");
-            id bg = g_win_bg ? ((id (*)(id, SEL))g_win_bg)(win, get) : ((id (*)(id, SEL))objc_msgSend)(win, get);
-            if (ds_color_is_ours(bg))
-                ((void (*)(id, SEL, id))objc_msgSend)(win, setBg,
-                    ((id (*)(Class, SEL))objc_msgSend)(objc_getClass("NSColor"), sel_registerName("windowBackgroundColor")));
-        }
+        if (win) window_background_apply(win);
     }
 }
 
@@ -103,6 +111,17 @@ static id imp_win_bg(id self, SEL _cmd) {
     return c && ds_is_active() && is_archived_window_grey(c) ? ds_make_color(ds_col_window()) : c;
 }
 
+/* A window with a content border (a bottom bar: Font Book's, Contacts') whose
+   background is not set on it draws its content area in 10.9's grey whatever
+   -backgroundColor answers; one set explicitly draws that colour. While
+   active, a window given a content border gets ours set on it, as a switch
+   does (it_switch "bottom bar", made dark). */
+static IMP g_set_border;
+static void imp_set_border(id self, SEL _cmd, CGFloat t, unsigned long edge) {
+    ((void (*)(id, SEL, CGFloat, unsigned long))g_set_border)(self, _cmd, t, edge);
+    if (ds_is_active() && t > 0) window_background_apply(self);
+}
+
 void ds_textcolor_install(void) {
     if (!objc_getClass("NSColor")) return;
     /* Text colours and controlBackgroundColor are no longer swapped: AppKit's
@@ -113,4 +132,6 @@ void ds_textcolor_install(void) {
     Class w = objc_getClass("NSWindow");
     Method m = w ? class_getInstanceMethod(w, sel_registerName("backgroundColor")) : 0;
     if (m && !g_win_bg) { g_win_bg = method_getImplementation(m); method_setImplementation(m, (IMP)imp_win_bg); }
+    Method mb = w ? class_getInstanceMethod(w, sel_registerName("setContentBorderThickness:forEdge:")) : 0;
+    if (mb && !g_set_border) { g_set_border = method_getImplementation(mb); method_setImplementation(mb, (IMP)imp_set_border); }
 }

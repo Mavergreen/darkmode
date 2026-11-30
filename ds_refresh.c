@@ -23,6 +23,20 @@ static int kind_of(id o, Class k) {
 static void invalidate_tree(id v, Class textlayer) {
     if (!v) return;
     ((void (*)(id, SEL, char))objc_msgSend)(v, sel_registerName("setNeedsDisplay:"), (char)1);
+    /* a scroll view with legacy scrollers keeps the corner between them on
+       a layer of its own, its art drawn once, and an update keeps a layer it
+       has: removed and made again (it_switch "scroll corner", to-dark) */
+    SEL rm = sel_registerName("_removeCornerViewForLayer"), up = sel_registerName("_updateCornerViewForLayer");
+    Class vc = object_getClass(v);
+    if (class_respondsToSelector(vc, rm) && class_respondsToSelector(vc, up)) { MSG0(v, "_removeCornerViewForLayer"); MSG0(v, "_updateCornerViewForLayer"); }
+    /* a view-based table gives each row view its background when it makes
+       it, and keeps it: given again, from the table's background as it is
+       now (ds_listbg; Contacts' lists, it_switch "plain view-based rows") */
+    if (class_respondsToSelector(vc, sel_registerName("rowData"))) {
+        id rd = MSG0(v, "rowData");
+        if (rd && class_respondsToSelector(object_getClass(rd), sel_registerName("updateRowViewBackgroundColors")))
+            MSG0(rd, "updateRowViewBackgroundColors");
+    }
     id layer = textlayer ? MSG0(v, "layer") : (id)0;
     id subl = layer ? MSG0(layer, "sublayers") : (id)0;
     for (unsigned long i = 0, n = COUNT(subl); i < n; i++) {
@@ -52,7 +66,19 @@ static void refresh_window(id w, Class textlayer, Class toolbarview) {
        now draws when it is shown */
 }
 
+/* Controls in a layer-backed view draw their bezels as layer contents
+   AppKit makes once and keeps for the whole process, keyed by how the
+   control looks but not by our mode (Messages' sign-in, Calendar's
+   toolbar): dropped, so the redraw below makes them again
+   (it_switch "layer-backed controls"). */
+static void reset_layer_contents(void) {
+    Class k = objc_getClass("NSLayerContentsProvider");
+    SEL s = sel_registerName("resetCache");
+    if (k && class_getClassMethod(k, s)) ((void (*)(Class, SEL))objc_msgSend)(k, s);
+}
+
 void ds_refresh_all(void) {
+    reset_layer_contents();
     Class appc = objc_getClass("NSApplication");
     id app = appc ? ((id (*)(Class, SEL))objc_msgSend)(appc, sel_registerName("sharedApplication")) : (id)0;
     id wins = app ? MSG0(app, "windows") : (id)0;

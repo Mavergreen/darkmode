@@ -19,7 +19,8 @@
 #      (-1: still changing after CAP seconds), and the screen as
 #      <start>/<n>/screen.png (the bar and the Dock, for a person reading it).
 #   4. the awkward moments (MOMENTS), to dark and to light: the app relaunched
-#      in the other mode, something left open, hidden or moved, the switch,
+#      in the other mode, something left open, hidden or moved (what is open
+#      captured as it opened, moments/<mode>/<name>/was.<key>.png), the switch,
 #      then what was open captured (moments/<mode>/<name>/open.<key>.png) and,
 #      once dismissed or shown again, the app's windows
 #      (moments/<mode>/<name>/<app>.<key>.png); moments.txt
@@ -30,17 +31,20 @@
 #   crash.txt: the apps that left a crash report; system.txt: the pids of
 #   SystemUIServer, NotificationCenter and Dock before and after.
 # Env: WINLIST (default /tmp/dmgate/winlist), AQUA (default /tmp/dmgate/aqua),
-# SPACE (default /tmp/dmgate/space), MOMENTS (default every one; "" none),
-# DM (the darkmode tool), LAUNCH (s after launch, 4), SWITCHES (12), CAP (s
-# to watch a switch, 30), MARGIN (s added to the budget, 0.5), TRIES (3).
+# SPACE (default /tmp/dmgate/space), SAME (default /tmp/dmgate/same),
+# MOMENTS (default every one; "" none), DM (the darkmode tool), LAUNCH (s after launch, 4), SWITCHES (12), CAP (s
+# to watch a switch, 30), MARGIN (s added to the budget, 1.5), TRIES (3),
+# KEEP (1: every round's capture kept as <dir>/rounds/<app>.<key>.<round>.png,
+# to see what a late settle changed; 0).
 set -u
 C=$1 O=$2; shift 2
 APPS=$*
 HERE=$(cd "$(dirname "$0")" && pwd)
 DM=${DM:-"/Library/Application Support/DarkMode/darkmode"}
+SAMEP=${SAME:-/tmp/dmgate/same}
 WL=${WINLIST:-/tmp/dmgate/winlist} AQ=${AQUA:-/tmp/dmgate/aqua} SP=${SPACE:-/tmp/dmgate/space} AXA=${AXAPP:-/tmp/dmgate/dmgate-AX.app}
 MOMENTS=${MOMENTS-menu sheet dialog popover hidden minimised space full-screen typing}
-LAUNCH=${LAUNCH:-4} SWITCHES=${SWITCHES:-12} CAP=${CAP:-30} MARGIN=${MARGIN:-0.5} TRIES=${TRIES:-3}
+LAUNCH=${LAUNCH:-4} SWITCHES=${SWITCHES:-12} CAP=${CAP:-30} MARGIN=${MARGIN:-1.5} TRIES=${TRIES:-3}
 MIP=/usr/share/mip
 TAB=$(printf '\t')
 mkdir -p "$O/ref"
@@ -94,6 +98,10 @@ launch_all() {   # mode: every app quit, the mode set, every app launched; $O/wi
     "$DM" "$1" >/dev/null
     sleep 1
     for a in $APPS; do launch_app "$a"; done
+    # Finder frontmost, so every capture has the same window key whatever
+    # app launched last (the moments are captured so too: their app's
+    # windows inactive)
+    osascript -e 'tell application "Finder" to activate' >/dev/null 2>&1
     sleep 2
     : > "$O/wins.cur"
     for a in $APPS; do
@@ -110,7 +118,8 @@ ids() {
 }
 
 # watch <dir> <t0>: capture every window again and again until a round
-# changes none but the live ones (or CAP s pass); <dir>/<app>.<key>.png the last capture,
+# changes none but the live ones (changed: as gates/analyze --diff scores
+# it, by SAME; a redraw a level off, or a few corner pixels late, is not) (or CAP s pass); <dir>/<app>.<key>.png the last capture,
 # <dir>/settle.part "<app> <key> <s> <changes>": from t0 to the first
 # capture that showed what it settled on (-1: still changing), and how many
 # rounds after the first changed it
@@ -124,7 +133,8 @@ watch() {
             f="$d/$a.$k.png"
             screencapture -x -o -l"$id" "$d/.next.png" 2>/dev/null || continue
             t=$(now)
-            if [ ! -f "$f" ] || ! cmp -s "$d/.next.png" "$f"; then
+            [ "${KEEP:-0}" = 1 ] && { mkdir -p "$d/rounds"; cp "$d/.next.png" "$d/rounds/$a.$k.$round.png"; }
+            if [ ! -f "$f" ] || ! "$SAMEP" "$d/.next.png" "$f"; then
                 mv "$d/.next.png" "$f"; echo "$t" > "$d/.at.$a.$k"
                 if [ $round -gt 1 ]; then
                     echo "$a.$k" >> "$d/.moved"; echo "$a.$k" >> "$d/.changes"
@@ -205,10 +215,10 @@ relaunch() {   # app mode: the app alone quit and launched again in mode; its wi
     mv "$O/wins.tmp" "$O/wins.cur"
 }
 app_ids() { ids | awk -F "$TAB" -v a="$1" '$1 == a'; }   # the run's windows of one app: app, key, id
-open_capture() {   # app dir: every window of the app the run does not know (a sheet, a dialog, a popover); its list in open.txt
-    pid=$(pgrep -x "$(exe "$1")" | head -1)
-    [ -n "$pid" ] && "$WL" "$pid" | tee "$2/open.txt" | while IFS="$TAB" read -r k id g; do
-        grep -q "^$1$TAB$k$TAB" "$O/windows.txt" || screencapture -x -o -l"$id" "$2/open.$k.png" 2>/dev/null
+open_capture() {   # app dir [as]: every window of the app the run does not know (a sheet, a dialog, a popover), as <as>.<key>.png (open); its list in <as>.txt
+    pid=$(pgrep -x "$(exe "$1")" | head -1) as=${3:-open}
+    [ -n "$pid" ] && "$WL" "$pid" | tee "$2/$as.txt" | while IFS="$TAB" read -r k id g; do
+        grep -q "^$1$TAB$k$TAB" "$O/windows.txt" || screencapture -x -o -l"$id" "$2/$as.$k.png" 2>/dev/null
     done
 }
 ax() {   # command args: dmgate-AX (gates/vm/ax.m) run as its own app; what it printed; its status
@@ -247,6 +257,7 @@ moment() {   # name app target
                 end repeat" >/dev/null 2>&1 & bg=$!; sleep 1 ;;
     esac
     screencapture -x "$d/before.png"   # the whole screen, the moment open, before the switch and after
+    case $name in sheet|dialog|popover) open_capture "$app" "$d" was ;; esac   # as it opens in the other mode
     "$DM" "$target" >/dev/null; sleep 3
     screencapture -x "$d/screen.png"
     case $name in sheet|dialog|popover) open_capture "$app" "$d" ;;
@@ -270,7 +281,7 @@ moment() {   # name app target
         printf '%s\n' "$txt" > "$d/typed.txt"
         [ "$txt" = "$TYPED" ] && kept=" kept=1" || kept=" kept=0"
     fi
-    # the app's windows inactive, as the launched captures were taken
+    # the app's windows inactive, as launch_all leaves them
     se 'set frontmost of process "Finder" to true'; sleep 1
     case $name in
         typing|popover) : > "$d/noswitch" ;;   # the document or the selection changed: not like launched

@@ -6,7 +6,7 @@
 #   sh gates/corpus.sh --switching [<app>...]   the switching run instead: every
 #   corpus app (but crashdialog) open at once and switched again and again
 #   (gates/vm/switching-vm.sh, gates/switching-verdict.sh); SWITCHES, CAP,
-#   MARGIN, TRIES and MOMENTS pass through to the VM half
+#   MARGIN, TRIES, KEEP and MOMENTS pass through to the VM half
 #   ... --generic <bundle-id>: also an app with no corpus file, driven by
 #   corpus/generic.corpus.in as generic-<bundle-id> (a missing capture there
 #   is reported, not a failure)
@@ -98,25 +98,38 @@ host_half() {   # results-dir [apps]: the apps asked for, so one with no results
 switching_half() {   # results-dir
     S=$1/switching
     make -s -C "$SRC" gates/analyze >/dev/null || return 1
+    # a capture against its reference, leaving out the regions allow.txt
+    # gives the window for state "switching" (live content: Activity
+    # Monitor's process list), placed by its width in windows.txt
+    swdiff() {   # capture ref app key
+        w=$(awk -F'\t' -v a="$3" -v k="$4" '$1 == a && $2 == k { split($3, g, " "); print g[3]; exit }' "$S/windows.txt" 2>/dev/null)
+        if [ -f "$CORPUS_DIR/allow.txt" ] && [ -n "$w" ]; then
+            "$G/analyze" --diff "$1" "$2" "$CORPUS_DIR/allow.txt" "$3" switching "$4" "$w"
+        else "$G/analyze" --diff "$1" "$2"; fi
+    }
     : > "$S/results.txt"
     while read -r start n app key settle; do
         case $start.$((n % 2)) in from-light.1|from-dark.0) m=dark ;; *) m=light ;; esac
-        sw=$("$G/analyze" --diff "$S/$start/$n/$app.$key.png" "$S/ref/$app.$key.${m}0.png")
+        sw=$(swdiff "$S/$start/$n/$app.$key.png" "$S/ref/$app.$key.${m}0.png" "$app" "$key")
         grep -qx "$app" "$S/crash.txt" 2>/dev/null && c=1 || c=0
         echo "$start $n $app $key switch=$sw settle=$settle crash=$c" >> "$S/results.txt"
     done < "$S/settle.txt"
     [ -f "$S/moments.txt" ] || : > "$S/moments.txt"
     # the awkward moments: what was open, scored as a dark capture is (the
-    # worst of its captures), and the window once dismissed against launched
+    # worst of its captures), against the app launched dark: its windows,
+    # and what the light moment opened in dark before its switch (was.*:
+    # launched, an open thing is held to how it opens in dark, never to
+    # better); and the window once dismissed against launched
     while read -r m name app key kept; do
         d=$S/moments/$m/${name#moment-}
         f=$(for o in "$d"/open.*.png; do [ -f "$o" ] && "$G/analyze" --score "$o"; done |
             awk '{ for (i = 1; i <= NF; i++) { split($i, kv, "="); if (kv[2] > w[kv[1]]) w[kv[1]] = kv[2]; seen = 1 } }
                  END { if (seen) printf "open_light_area=%.4f open_low_contrast_text=%.4f ", w["light_area"], w["low_contrast_text"] }')
-        [ -n "$f" ] && f="$f$(for r in "$S/ref/$app".*.${m}0.png; do [ -f "$r" ] && "$G/analyze" --score "$r"; done |
+        [ $m = dark ] && o=light || o=dark
+        [ -n "$f" ] && f="$f$(for r in "$S/ref/$app".*.${m}0.png "$S/moments/$o/${name#moment-}"/was.*.png; do [ -f "$r" ] && "$G/analyze" --score "$r"; done |
             awk '{ for (i = 1; i <= NF; i++) { split($i, kv, "="); if (kv[2] > w[kv[1]]) w[kv[1]] = kv[2]; seen = 1 } }
                  END { if (seen) printf "base_light_area=%.4f base_low_contrast_text=%.4f ", w["light_area"], w["low_contrast_text"] }')"
-        [ -f "$d/noswitch" ] || f="${f}switch=$("$G/analyze" --diff "$d/$app.$key.png" "$S/ref/$app.$key.${m}0.png") "
+        [ -f "$d/noswitch" ] || f="${f}switch=$(swdiff "$d/$app.$key.png" "$S/ref/$app.$key.${m}0.png" "$app" "$key") "
         grep -qx "$app" "$S/crash.txt" 2>/dev/null && c=1 || c=0
         echo "$m $name $app $key $f${kept:+$kept }crash=$c" >> "$S/results.txt"
     done < "$S/moments.txt"   # (an empty one when the run had none)
@@ -192,12 +205,12 @@ mkdir -p "$OUT"
 (cd "$CORPUS_DIR" && COPYFILE_DISABLE=1 tar --format ustar --no-xattrs -cf - .) |
     ssh "$VM" 'mkdir -p /tmp/dmgate/corpus && tar xf - -C /tmp/dmgate/corpus' || failed "upload failed"
 
-ssh "$VM" sh -s -- session "'$apps'" "'$fixtures'" "'$probe'" "'$switching'" "'${SWITCHES:-12} ${CAP:-30} ${MARGIN:-0.5} ${TRIES:-3}'" "'${MOMENTS-default}'" <<'REMOTE'
+ssh "$VM" sh -s -- session "'$apps'" "'$fixtures'" "'$probe'" "'$switching'" "'${SWITCHES:-12} ${CAP:-30} ${MARGIN:-1.5} ${TRIES:-3} ${KEEP:-0}'" "'${MOMENTS-default}'" <<'REMOTE'
 set -u
 shift   # the step name, "session"
 apps=$1 fixtures=$2 probe=$3 switching=$4
 [ "$6" = default ] || { MOMENTS=$6; export MOMENTS; }
-set -- $5; SWITCHES=$1 CAP=$2 MARGIN=$3 TRIES=$4; export SWITCHES CAP MARGIN TRIES
+set -- $5; SWITCHES=$1 CAP=$2 MARGIN=$3 TRIES=$4 KEEP=$5; export SWITCHES CAP MARGIN TRIES KEEP
 G=/tmp/dmgate
 DM="/Library/Application Support/DarkMode/darkmode"
 COV="/Library/Application Support/DarkMode/coverage"
@@ -206,7 +219,7 @@ finish() {   # all but the results, which the host fetches and then removes
     sudo -n rm -f "$COV" /usr/share/mip/dmgate-vt-*.dylib; "$DM" light >/dev/null 2>&1
     T=$(getconf DARWIN_USER_TEMP_DIR)
     rm -f "$T"/dm-coverage-*.log "$T"/*/dm-coverage-*.log
-    rm -rf "$T"/dm-widgets "$T"/*/dm-widgets "$G/src" "$G/corpus" "$G/winlist" "$G/aqua" "$G/space" "$G/dmgate-AX.app" "$G/build.log"
+    rm -rf "$T"/dm-widgets "$T"/*/dm-widgets "$G/src" "$G/corpus" "$G/winlist" "$G/aqua" "$G/space" "$G/same" "$G/dmgate-AX.app" "$G/build.log"
 }
 trap finish EXIT; trap 'exit 1' HUP INT TERM
 cd $G/src || exit 1
@@ -226,8 +239,9 @@ for f in $fixtures; do sh $G/corpus/fixtures/$f.setup.sh || { echo "corpus: fixt
 if [ -n "$switching" ]; then
     cc -O2 -fobjc-arc -framework Foundation -o $G/aqua gates/vm/aqua.m || exit 1
     cc -O2 -fobjc-arc -framework Foundation -framework ApplicationServices -o $G/space gates/vm/space.m || exit 1
+    cc -O2 -framework Foundation -framework ApplicationServices -o $G/same gates/vm/same.m || exit 1
     sh gates/vm/axapp.sh $G || exit 1
-    WINLIST=$G/winlist AQUA=$G/aqua SPACE=$G/space AXAPP=$G/dmgate-AX.app sh gates/vm/switching-vm.sh $G/corpus $G/out/switching $apps < /dev/null || exit 1
+    WINLIST=$G/winlist AQUA=$G/aqua SPACE=$G/space SAME=$G/same AXAPP=$G/dmgate-AX.app sh gates/vm/switching-vm.sh $G/corpus $G/out/switching $apps < /dev/null || exit 1
 else
     for a in $apps; do WINLIST=$G/winlist sh gates/vm/run-app.sh $G/corpus/$a.corpus $G/out/$a < /dev/null; done
 fi

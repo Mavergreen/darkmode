@@ -71,9 +71,20 @@ static id darken_as(id color, const char *role) {
         sel_registerName("colorWithDeviceRed:green:blue:alpha:"), o.r, o.g, o.b, o.a);
 }
 
+/* Inactive, a colour of ours the view stored while dark (Finder's list
+   header row copies its outline view's -backgroundColor, ds_listbg's, when
+   it is made) reads as the native colour it stands for; one we do not
+   know comes back as it was. */
+static id stored_native(id color) {
+    if (!color || ds_is_active() || !ds_color_is_ours(color)) return color;
+    const char *name = color == ds_color(ds_col_field()) ? "controlBackgroundColor"
+                     : color == ds_color(ds_col_window()) ? "windowBackgroundColor" : 0;
+    return name ? MSG(id, Class, SEL)(objc_getClass("NSColor"), sel_registerName(name)) : color;
+}
+
 /* One trampoline per row, so each knows its original IMP. */
 #define ROW_IMP(i) static id imp_##i(id self, SEL _cmd) { \
-    return darken_as(((id (*)(id, SEL))g_rows[i].orig)(self, _cmd), g_rows[i].role); }
+    return darken_as(stored_native(((id (*)(id, SEL))g_rows[i].orig)(self, _cmd)), g_rows[i].role); }
 ROW_IMP(0) ROW_IMP(1) ROW_IMP(2) ROW_IMP(3) ROW_IMP(4) ROW_IMP(5) ROW_IMP(6) ROW_IMP(7)
 static const IMP g_imps[] = { (IMP)imp_0, (IMP)imp_1, (IMP)imp_2, (IMP)imp_3, (IMP)imp_4, (IMP)imp_5, (IMP)imp_6, (IMP)imp_7 };
 
