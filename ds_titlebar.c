@@ -122,17 +122,13 @@ void ds_titlebar_apply(void){
     if (!wins) return;
     unsigned long n = ((unsigned long(*)(id,SEL))objc_msgSend)(wins, sel_registerName("count"));
     SEL at = sel_registerName("objectAtIndex:"), cvSel = sel_registerName("contentView"),
-        svSel = sel_registerName("superview"), snd = sel_registerName("setNeedsDisplay:"),
-        disp = sel_registerName("display");
+        svSel = sel_registerName("superview"), snd = sel_registerName("setNeedsDisplay:");
     for (unsigned long i = 0; i < n; i++){
         id w = ((id(*)(id,SEL,unsigned long))objc_msgSend)(wins, at, i);
         if (!w) continue;
         id content = ((id(*)(id,SEL))objc_msgSend)(w, cvSel);
         id frame = content ? ((id(*)(id,SEL))objc_msgSend)(content, svSel) : (id)0;  /* the NSThemeFrame */
-        if (frame){
-            ((void(*)(id,SEL,char))objc_msgSend)(frame, snd, (char)1);
-            if (ds_window_drawable(w))
-                ((void(*)(id,SEL))objc_msgSend)(frame, disp);
-        }
+        /* marked only: the run loop draws it (ds_refresh.c) */
+        if (frame) ((void(*)(id,SEL,char))objc_msgSend)(frame, snd, (char)1);
     }
 }

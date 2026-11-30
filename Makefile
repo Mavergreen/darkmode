@@ -4,10 +4,10 @@ CFLAGS = $(ARCH) -Wall -Werror=implicit-function-declaration -O2 -fPIC   # an un
 CF = -framework CoreFoundation -framework ApplicationServices
 COCOA = -framework Cocoa
 
-PAYLOAD_SRC = darkmode_payload.c ds_menubar.c ds_statusitems.c ds_dock.c ds_core.c ds_rebind.c ds_paint.c ds_textcolor.c ds_toggle.c ds_listbg.c ds_titlebar.c ds_coverage.c ds_remap.c ds_textview.c ds_color.c ds_syscolor.c ds_fieldcell.c ds_iconview.c ds_appviews.c ds_scroller.c ds_segment.c ds_layerbg.c ds_occurrence.c ds_webview.c ds_params.c ds_role.c
-PAYLOAD_HDR = ds_core.h ds_menubar.h ds_statusitems.h ds_dock.h ds_rebind.h ds_paint.h ds_textcolor.h ds_palette.h ds_toggle.h ds_listbg.h ds_titlebar.h ds_coverage.h ds_remap.h ds_textview.h ds_color.h ds_syscolor.h ds_fieldcell.h ds_iconview.h ds_appviews.h ds_scroller.h ds_segment.h ds_layerbg.h ds_occurrence.h ds_webview.h ds_params.h ds_role.h
+PAYLOAD_SRC = darkmode_payload.c ds_menubar.c ds_statusitems.c ds_dock.c ds_core.c ds_rebind.c ds_paint.c ds_textcolor.c ds_toggle.c ds_listbg.c ds_titlebar.c ds_coverage.c ds_remap.c ds_textview.c ds_color.c ds_syscolor.c ds_fieldcell.c ds_iconview.c ds_appviews.c ds_scroller.c ds_segment.c ds_layerbg.c ds_occurrence.c ds_webview.c ds_params.c ds_role.c ds_refresh.c
+PAYLOAD_HDR = ds_core.h ds_menubar.h ds_statusitems.h ds_dock.h ds_rebind.h ds_paint.h ds_textcolor.h ds_palette.h ds_toggle.h ds_listbg.h ds_titlebar.h ds_coverage.h ds_remap.h ds_textview.h ds_color.h ds_syscolor.h ds_fieldcell.h ds_iconview.h ds_appviews.h ds_scroller.h ds_segment.h ds_layerbg.h ds_occurrence.h ds_webview.h ds_params.h ds_role.h ds_refresh.h
 
-all: darkmode.dylib sanity_checks it_rebind it_textcolor it_reference it_covreport it_textview it_inspector it_syscolor it_textfield it_earlyload it_iconview it_titlebar it_appviews it_layerbg it_redraw it_textlayer it_titletext it_viewtree it_occurrence it_webview gates/test_gate it_catalogue darkmode proof/records it_params it_system test_menubar it_menubar it_rebind_multi it_rebind_late.dylib test_statusitems it_statusitems test_dock it_dock
+all: darkmode.dylib sanity_checks it_rebind it_textcolor it_reference it_covreport it_textview it_inspector it_syscolor it_textfield it_earlyload it_iconview it_titlebar it_appviews it_layerbg it_redraw it_switch it_textlayer it_titletext it_viewtree it_occurrence it_webview gates/test_gate it_catalogue darkmode proof/records it_params it_system test_menubar it_menubar it_rebind_multi it_rebind_late.dylib test_statusitems it_statusitems test_dock it_dock
 
 # The payload MIP loads into each app — pure C, GC-neutral, self-gated.
 darkmode.dylib: $(PAYLOAD_SRC) $(PAYLOAD_HDR)
@@ -52,6 +52,9 @@ it_titletext: it_titletext.m it_grab.h darkmode.dylib
 
 it_redraw: it_redraw.m it_fixes.h darkmode.dylib
 	$(CC) $(CFLAGS) $(COCOA) -framework QuartzCore -o $@ it_redraw.m
+
+it_switch: it_switch.m it_grab.h it_fixes.h darkmode.dylib
+	$(CC) $(CFLAGS) $(COCOA) -framework QuartzCore -o $@ it_switch.m
 
 it_textfield: it_textfield.m darkmode.dylib
 	$(CC) $(CFLAGS) -fobjc-arc $(COCOA) -o $@ it_textfield.m
@@ -113,7 +116,7 @@ covreport: reference/report/covreport.c ds_reference.c ds_reference.h
 darkmode: darkmode.c ds_toggle.c ds_toggle.h
 	$(CC) $(CFLAGS) -o $@ darkmode.c ds_toggle.c
 
-check: proof/records it_params it_system test_menubar it_menubar test_statusitems it_statusitems test_dock it_rebind_multi it_rebind_late.dylib sanity_checks gates/test_gate it_catalogue it_rebind it_textcolor it_textview it_inspector it_syscolor it_textfield it_earlyload it_iconview it_titlebar it_appviews it_layerbg it_redraw it_textlayer it_titletext it_viewtree it_occurrence it_webview it_reference it_covreport
+check: proof/records it_params it_system test_menubar it_menubar test_statusitems it_statusitems test_dock it_rebind_multi it_rebind_late.dylib sanity_checks gates/test_gate it_catalogue it_rebind it_textcolor it_textview it_inspector it_syscolor it_textfield it_earlyload it_iconview it_titlebar it_appviews it_layerbg it_redraw it_switch it_textlayer it_titletext it_viewtree it_occurrence it_webview it_reference it_covreport
 	./sanity_checks
 	@out=`gates/test_gate 2>&1`; st=$$?; echo "$$out" | tail -1; [ $$st -eq 0 ] || { echo "$$out" | grep -v '^ok'; exit 1; }   # the gates: red fails make check
 	@base=`./it_rebind`; hooked=`./it_rebind hook`; \
@@ -130,6 +133,7 @@ check: proof/records it_params it_system test_menubar it_menubar test_statusitem
 	@sh gates/suite.sh ./it_appviews
 	@sh gates/suite.sh ./it_layerbg
 	@sh gates/suite.sh ./it_redraw
+	@sh gates/suite.sh ./it_switch
 	@sh gates/suite.sh ./it_textlayer
 	@sh gates/suite.sh ./it_titletext
 	@sh gates/suite.sh ./it_viewtree
@@ -215,10 +219,10 @@ gates-host-test: gates/analyze proof/records-host test_menubar-host test_statusi
 	@./test_statusitems-host | tail -1; ./test_statusitems-host >/dev/null
 	@./test_dock-host | tail -1; ./test_dock-host >/dev/null
 	@out=`RECORDS=proof/records-host sh proof/test_records.sh`; st=$$?; echo "$$out" | tail -1; [ $$st -eq 0 ] || { echo "$$out"; exit 1; }
-	@for t in gates/test_analyze.sh gates/test_ratchet.sh gates/test_corpus.sh gates/test_suite.sh; do \
+	@for t in gates/test_analyze.sh gates/test_ratchet.sh gates/test_corpus.sh gates/test_suite.sh gates/test_switching.sh; do \
 	     out=`sh $$t`; st=$$?; echo "$$out" | tail -1; [ $$st -eq 0 ] || { echo "$$out"; exit 1; }; \
 	 done
 
 clean:
-	rm -f darkmode.dylib sanity_checks it_rebind it_textcolor it_textview it_inspector it_syscolor it_textfield it_reference it_covreport covreport darkmode it_earlyload it_iconview it_titlebar it_appviews it_layerbg it_redraw it_textlayer it_titletext it_viewtree it_occurrence it_webview gates/vm/viewtree.dylib gates/test_gate it_catalogue gates/analyze proof/records proof/records-host it_params it_system test_menubar test_menubar-host it_menubar it_rebind_multi it_rebind_late.dylib test_statusitems test_statusitems-host it_statusitems test_dock test_dock-host it_dock
+	rm -f darkmode.dylib sanity_checks it_rebind it_textcolor it_textview it_inspector it_syscolor it_textfield it_reference it_covreport covreport darkmode it_earlyload it_iconview it_titlebar it_appviews it_layerbg it_redraw it_switch it_textlayer it_titletext it_viewtree it_occurrence it_webview gates/vm/viewtree.dylib gates/test_gate it_catalogue gates/analyze proof/records proof/records-host it_params it_system test_menubar test_menubar-host it_menubar it_rebind_multi it_rebind_late.dylib test_statusitems test_statusitems-host it_statusitems test_dock test_dock-host it_dock
 	rm -rf DarkMode.bundle

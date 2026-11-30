@@ -21,6 +21,7 @@ it_catalogue
 gates/analyze
 it_layerbg
 it_redraw
+it_switch
 it_textlayer
 it_viewtree
 gates/vm/viewtree.dylib

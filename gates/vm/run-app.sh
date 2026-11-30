@@ -2,9 +2,14 @@
 # gates/vm/run-app.sh <corpus-file> <outdir> — on the VM, run by corpus.sh
 # with the payload installed, MIP on and the coverage flag set. For each
 # state: light, the app launched fresh, the state's steps, then every window
-# of the app captured light (light0), dark, and light again (light1):
+# of the app captured light (light0), dark, and light again (light1); then
+# the app quit, launched fresh in dark, the steps again, and the same windows
+# (by key) captured dark (dark0), light (light2) and dark again (dark2):
 #   <outdir>/<state>/windows.txt      <key>\t<x> <y> <w> <h>
-#   <outdir>/<state>/<key>.{light0,dark,light1}.png
+#   <outdir>/<state>/<key>.{light0,dark,light1,dark0,light2,dark2}.png
+#   <outdir>/<state>/pass2.txt        the state had its launched-dark pass
+#   <outdir>/<state>/menubar.<capture>.png   the menu bar's strip, for a
+#                                     person reading the run (not in windows.txt: not scored)
 #   <outdir>/<state>/crash.txt        the app's crash reports since the state began
 #   <outdir>/<state>/viewtree.txt     with PROBE: the app's view tree while dark
 # and the app's recorded widget artwork in <outdir>/widgets/.
@@ -59,6 +64,11 @@ steady() {   # which: capture after a switch, again each second (up to STEADY
     done
     echo "run-app: $st: still redrawing $STEADY s after the switch to $1" >&2
 }
+# the main screen's width in points (Finder's desktop bounds), for the bar's strip
+BARW=$(osascript -e 'tell application "Finder" to get bounds of window of desktop' 2>/dev/null | awk -F', *' '{ print $3 }')
+bar() {   # which
+    [ -n "$BARW" ] && screencapture -x -R"0,0,$BARW,22" "$D/menubar.$1.png" 2>/dev/null || echo "run-app: no $1 menu bar capture" >&2
+}
 own_size() {   # drop windows whose capture is not their own size at a whole scale:
     # screencapture -l of a sheet grabs its parent, scored already as itself
     : > "$D/winlist.own"
@@ -80,21 +90,19 @@ own_size() {   # drop windows whose capture is not their own size at a whole sca
     mv "$D/winlist.own" "$D/winlist.txt"
 }
 
-for st in $(echo "$plan" | sed -n 's/^STATE //p'); do
-    D="$O/$st"; mkdir -p "$D"
-    steps=$(echo "$plan" | awk -v s="$st" '/^STATE /{on=($2==s);next} /^(APP|FIXTURE) /{next} on')
-    "$DM" light >/dev/null
+launch_state() {   # mode: the app quit, the mode set, launched fresh, the state's steps; sets pid
+    "$DM" "$1" >/dev/null
     quit_app
-    touch "$D/.start"; sleep 1
-    first=$(echo "$steps" | head -1)
+    sleep 1
+    first=$(echo "$steps" | head -1); rest=$steps
     # fresh: no windows restored from an earlier state or run
     case $first in
-        "OPEN "*) open -b "$BID" "$(expand "${first#OPEN }")" --args -ApplePersistenceIgnoreState YES; steps=$(echo "$steps" | sed 1d) ;;
+        "OPEN "*) open -b "$BID" "$(expand "${first#OPEN }")" --args -ApplePersistenceIgnoreState YES; rest=$(echo "$steps" | sed 1d) ;;
         *) open -b "$BID" --args -ApplePersistenceIgnoreState YES ;;
     esac
     sleep "$LAUNCH"
     osascript -e "tell application id \"$BID\" to activate" >/dev/null 2>&1
-    echo "$steps" | while IFS= read -r line; do
+    echo "$rest" | while IFS= read -r line; do
         [ -n "$line" ] || continue
         arg=${line#* }
         case $line in
@@ -106,15 +114,39 @@ for st in $(echo "$plan" | sed -n 's/^STATE //p'); do
     done
     sleep 1
     pid=$(pgrep -x "$EXE" | head -1)
+}
+
+for st in $(echo "$plan" | sed -n 's/^STATE //p'); do
+    D="$O/$st"; mkdir -p "$D"
+    steps=$(echo "$plan" | awk -v s="$st" '/^STATE /{on=($2==s);next} /^(APP|FIXTURE) /{next} on')
+    touch "$D/.start"
+    launch_state light
     : > "$D/winlist.txt"
     [ -n "$pid" ] && "$WL" "$pid" > "$D/winlist.txt"
-    capture light0; own_size
-    "$DM" dark >/dev/null; sleep "$SETTLE"; steady dark
+    capture light0; own_size; bar light0
+    "$DM" dark >/dev/null; sleep "$SETTLE"; steady dark; bar dark
     if [ -n "${PROBE:-}" ] && [ -n "$pid" ]; then
         $PROBE "$pid" "$BID" "$D/viewtree.txt" || { rm -f "$D/viewtree.txt"; echo "run-app: $st: no view tree" >&2; }
     fi
-    "$DM" light >/dev/null; sleep "$SETTLE"; steady light1
+    "$DM" light >/dev/null; sleep "$SETTLE"; steady light1; bar light1
     cut -f1,3 "$D/winlist.txt" > "$D/windows.txt"
+    # launched dark: the first pass's windows, found again by key (new ids)
+    launch_state dark
+    : > "$D/winlist2.txt"
+    [ -n "$pid" ] && "$WL" "$pid" > "$D/winlist2.txt"
+    first_list=$D/winlist.txt
+    : > "$D/winlist.dark"
+    while IFS="$(printf '\t')" read -r key id geom; do
+        line=$(awk -F '\t' -v k="$key" '$1 == k' "$D/winlist2.txt" | head -1)
+        if [ -n "$line" ]; then echo "$line" >> "$D/winlist.dark"; else echo "run-app: $st: $key: not found launched dark" >&2; fi
+    done < "$first_list"
+    mv "$D/winlist.dark" "$D/winlist.txt"
+    capture dark0; bar dark0
+    "$DM" light >/dev/null; sleep "$SETTLE"; steady light2; bar light2
+    "$DM" dark >/dev/null; sleep "$SETTLE"; steady dark2; bar dark2
+    : > "$D/pass2.txt"
+    "$DM" light >/dev/null
+    rm -f "$D/winlist2.txt"
     quit_app
     find "$HOME/Library/Logs/DiagnosticReports" -name "${EXE}_*.crash" -newer "$D/.start" 2>/dev/null |
         sed 's#.*/##' > "$D/crash.txt"

@@ -126,7 +126,8 @@ only): only a system fix may cite them, and a system fix cites only them.
   records, and only from a tree `records check` passes.
 - `findings`: the analyzer's, each with its verdict; `fix` for `COVERED`, `reason` for `EXCEPTED`.
 - `driven`: `scenario` is the corpus app the run used (`textedit`, `generic-<bundle-id>`); `scores`
-  is `{"<state>": {"light_area": v, "low_contrast_text": v, "restore": v, "crash": v}, ...}`,
-  held to the apps reference (`gates/README.md`, "The apps reference").
+  is `{"<state>": {"light_area": v, "low_contrast_text": v, "restore": v, "switch": v, "crash": v}, ...}`,
+  held to the apps reference (`gates/README.md`, "The apps reference"): `crash` exactly 0, `restore`
+  and `switch` within its noise, the rest within its bar.
 - `verdict` may be `proven` only with an `analyzer` report, no blocking finding, and a `driven` run
   within the bar (measured from Mojave: none exists yet, so nothing can be proven).

@@ -69,5 +69,22 @@ has "other app untouched" "^TextEdit new w1 light_area=0.0500" "$T/base.txt"
 has "reason recorded" "^# accepted worse [0-9-]* Finder: sidebar redraw, see QUEUE" "$T/base.txt"
 hasnt "no old Finder line left" "^Finder browse w1 light_area=0.1000" "$T/base.txt"
 
+# switch: a fault like the others; a baseline without it gains it
+lsw() { echo "$1 $2 $3 light_area=0.1000 low_contrast_text=0.0000 restore=0.0000 switch=$4 crash=0"; }
+lsw Finder browse w1 0.0000 > "$T/swbase.txt"
+lsw Finder browse w1 0.0200 > "$T/s.txt"
+run "switch 0.02 worse fails" 1 "WORSE Finder browse w1 switch 0.0000->0.0200" $R check "$T/s.txt" "$T/swbase.txt"
+lsw Finder browse w1 -1 > "$T/s.txt"
+run "switch -1 (not measured) is never worse" 0 "" $R check "$T/s.txt" "$T/swbase.txt"
+line Finder browse w1 0.1000 0.0000 0.0000 0 > "$T/oldbase.txt"
+lsw Finder browse w1 0.0300 > "$T/s.txt"
+run "a baseline without switch: NEWFIELD, passes" 0 "NEWFIELD Finder browse w1 switch" $R check "$T/s.txt" "$T/oldbase.txt"
+run "accept adds the field" 0 "" $R accept "$T/s.txt" "$T/oldbase.txt"
+has "accepted switch" "^Finder browse w1 .*switch=0.0300 crash=0" "$T/oldbase.txt"
+line Finder browse w1 0.1000 0.0000 0.0000 0 > "$T/oldbase.txt"
+line Finder browse w1 0.1000 0.0000 0.0000 0 > "$T/s.txt"
+run "neither has switch: passes" 0 "" $R accept "$T/s.txt" "$T/oldbase.txt"
+hasnt "no switch invented" "switch" "$T/oldbase.txt"
+
 [ $fail -eq 0 ] && echo "RATCHET OK" || echo "RATCHET FAIL"
 exit $fail

@@ -44,7 +44,7 @@ static void ds_swap(const char *name, IMP imp, int slot) {
    enumeration. */
 static char k_own_bg;
 static IMP g_win_bg;   /* the original -[NSWindow backgroundColor]: below */
-void ds_refresh_windows(void) {
+void ds_window_backgrounds_apply(void) {
     Class appc = objc_getClass("NSApplication");
     if (!appc) return;
     id app = ((id (*)(Class, SEL))objc_msgSend)(appc, sel_registerName("sharedApplication"));
@@ -55,8 +55,6 @@ void ds_refresh_windows(void) {
     id dark = ds_is_active() ? ds_make_color(ds_col_window()) : 0;
     SEL objAt = sel_registerName("objectAtIndex:");
     SEL setBg = sel_registerName("setBackgroundColor:");
-    SEL contentViewSel = sel_registerName("contentView");
-    SEL setNeedsDisplay = sel_registerName("setNeedsDisplay:");
     for (unsigned long i = 0; i < count; i++) {
         id win = ((id (*)(id, SEL, unsigned long))objc_msgSend)(windows, objAt, i);
         if (!win) continue;
@@ -73,9 +71,15 @@ void ds_refresh_windows(void) {
         } else if (own) {
             ((void (*)(id, SEL, id))objc_msgSend)(win, setBg, own);
             objc_setAssociatedObject(win, &k_own_bg, 0, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        } else {
+            /* made while dark, its background asked for then: ours, which
+               would stay dark (it_switch "panel and child window") */
+            SEL get = sel_registerName("backgroundColor");
+            id bg = g_win_bg ? ((id (*)(id, SEL))g_win_bg)(win, get) : ((id (*)(id, SEL))objc_msgSend)(win, get);
+            if (ds_color_is_ours(bg))
+                ((void (*)(id, SEL, id))objc_msgSend)(win, setBg,
+                    ((id (*)(Class, SEL))objc_msgSend)(objc_getClass("NSColor"), sel_registerName("windowBackgroundColor")));
         }
-        id cv = ((id (*)(id, SEL))objc_msgSend)(win, contentViewSel);
-        if (cv) ((void (*)(id, SEL, char))objc_msgSend)(cv, setNeedsDisplay, (char)1);
     }
 }
 

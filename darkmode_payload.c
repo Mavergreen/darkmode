@@ -20,6 +20,7 @@
 #include "ds_menubar.h"
 #include "ds_statusitems.h"
 #include "ds_dock.h"
+#include "ds_refresh.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -78,74 +79,11 @@ int CUIDraw_ours(void *renderer, CGRect frame, CGContextRef ctx,
     return ds_menubar_cuidraw(paint_cuidraw, __builtin_return_address(0), renderer, frame, ctx, options, result);
 }
 
-/* Force every window in this process to repaint in the current mode. */
-/* Every view, not just the content view: in a layer-backed tree each view
-   keeps its own layer's contents, drawn in the other mode, until it is
-   itself told to redraw (it_redraw). So does a layer-backed text field's
-   NSTextLayer, a sublayer AppKit adds with the text and background as an
-   image (it_textlayer). Only those, chosen by class: another sublayer may
-   hold an image the app set (redisplay would blank it), and its delegate
-   is not retained (messaging it may crash). */
-static void dm_invalidate_tree(id v) {
-    if (!v) return;
-    ((void(*)(id,SEL,char))objc_msgSend)(v, sel_registerName("setNeedsDisplay:"), (char)1);
-    Class textlayer = objc_getClass("NSTextLayer");
-    id layer = textlayer ? ((id(*)(id,SEL))objc_msgSend)(v, sel_registerName("layer")) : (id)0;
-    id subl = layer ? ((id(*)(id,SEL))objc_msgSend)(layer, sel_registerName("sublayers")) : (id)0;
-    unsigned long nl = subl ? ((unsigned long(*)(id,SEL))objc_msgSend)(subl, sel_registerName("count")) : 0;
-    for (unsigned long i = 0; i < nl; i++) {
-        id l = ((id(*)(id,SEL,unsigned long))objc_msgSend)(subl, sel_registerName("objectAtIndex:"), i);
-        for (Class k = object_getClass(l); k; k = class_getSuperclass(k))
-            if (k == textlayer) { ((void(*)(id,SEL))objc_msgSend)(l, sel_registerName("setNeedsDisplay")); break; }
-    }
-    id subs = ((id(*)(id,SEL))objc_msgSend)(v, sel_registerName("subviews"));
-    unsigned long n = subs ? ((unsigned long(*)(id,SEL))objc_msgSend)(subs, sel_registerName("count")) : 0;
-    for (unsigned long i = 0; i < n; i++)
-        dm_invalidate_tree(((id(*)(id,SEL,unsigned long))objc_msgSend)(subs, sel_registerName("objectAtIndex:"), i));
-}
-
-static void dm_redraw_all_windows(void) {
-    Class appc = objc_getClass("NSApplication");
-    if (!appc) return;
-    id app = ((id(*)(Class,SEL))objc_msgSend)(appc, sel_registerName("sharedApplication"));
-    if (!app) return;
-    id wins = ((id(*)(id,SEL))objc_msgSend)(app, sel_registerName("windows"));
-    if (!wins) return;
-    unsigned long n = ((unsigned long(*)(id,SEL))objc_msgSend)(wins, sel_registerName("count"));
-    SEL at = sel_registerName("objectAtIndex:"), cvSel = sel_registerName("contentView"),
-        disp = sel_registerName("display");
-    for (unsigned long i = 0; i < n; i++) {
-        id w = ((id(*)(id,SEL,unsigned long))objc_msgSend)(wins, at, i);
-        if (!w) continue;
-        id cv = ((id(*)(id,SEL))objc_msgSend)(w, cvSel);
-        /* and the toolbar's: it lives in the frame view, beside the content
-           view, and a layer-backed one keeps its cached drawing. Only the
-           toolbar: invalidating all of Finder's frame view leaves its
-           window unrepainted after the switch back. */
-        dm_invalidate_tree(cv);
-        id fv = cv ? ((id(*)(id,SEL))objc_msgSend)(cv, sel_registerName("superview")) : (id)0;
-        id fsubs = fv ? ((id(*)(id,SEL))objc_msgSend)(fv, sel_registerName("subviews")) : (id)0;
-        unsigned long nf = fsubs ? ((unsigned long(*)(id,SEL))objc_msgSend)(fsubs, sel_registerName("count")) : 0;
-        Class tbv = objc_getClass("NSToolbarView");
-        for (unsigned long j = 0; tbv && j < nf; j++) {
-            id sv = ((id(*)(id,SEL,unsigned long))objc_msgSend)(fsubs, at, j);
-            for (Class k = object_getClass(sv); k; k = class_getSuperclass(k))
-                if (k == tbv) { dm_invalidate_tree(sv); break; }
-        }
-        /* only a window that can draw (ds_window_drawable); marked for
-           display above, another draws when it is shown */
-        if (cv && ds_window_drawable(w))
-            ((void(*)(id,SEL))objc_msgSend)(cv, disp);
-    }
-}
-
 static void app_activate(void) {
     ds_set_active(1);
     ds_textcolor_install();
     ds_occurrence_install();     /* Calendar's event tiles (CalendarDraw) */
-    ds_refresh_windows();
-    dm_redraw_all_windows();
-    ds_listbg_apply();           /* dark list backgrounds + redraw the pane (XPC host too) */
+    ds_refresh_all();            /* the base: every window, view and layer */
     ds_titlebar_apply();
     ds_iconview_apply();         /* Finder icon view (ImageKit) */
     ds_layerbg_apply();          /* apps' fixed light layer backgrounds (Calendar) */
@@ -157,9 +95,7 @@ static void app_activate(void) {
 }
 static void app_deactivate(void) {
     ds_set_active(0);
-    ds_refresh_windows();
-    dm_redraw_all_windows();
-    ds_listbg_apply();           /* restore native list backgrounds + repaint the pane */
+    ds_refresh_all();            /* the base: every window, view and layer */
     ds_titlebar_apply();
     ds_iconview_apply();
     ds_layerbg_apply();

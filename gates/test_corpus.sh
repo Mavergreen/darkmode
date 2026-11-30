@@ -145,6 +145,37 @@ PATH="$T/rc:$PATH" WINLIST="$T/rc/winlist" DM="$T/rc/darkmode" ART_TMPDIR="$T/rc
 v=$("$G/analyze" --probe "$T/rc/out/s/Doc.dark.png" 150 100 2>&1)
 [ "$v" = 0.1608 ] && ok "a window still redrawing is captured when it settles" || bad "captured mid-redraw (probe $v)" "$(cat "$T/rc/log")"
 
+# --- run-app: the menu bar's strip beside each mode's captures (not scored: not in windows.txt)
+mkdir -p "$T/re"; for f in "$T/rb"/*; do [ -f "$f" ] && cp "$f" "$T/re/"; done
+printf '#!/bin/sh\necho "$*" >> %s/re/sc-args\nfor a; do f=$a; done\n"%s/analyze" --synth dark2x "$f"\n' "$T" "$G" > "$T/re/screencapture"
+printf '#!/bin/sh\ncase "$*" in *desktop*) echo "0, 0, 1280, 800" ;; esac\nexit 0\n' > "$T/re/osascript"
+chmod +x "$T/re"/*
+PATH="$T/re:$PATH" WINLIST="$T/re/winlist" DM="$T/re/darkmode" ART_TMPDIR="$T/re/tmp" LAUNCH=0 SETTLE=0 STEADY=0 sh "$G/vm/run-app.sh" "$T/rb/t.corpus" "$T/re/out" > "$T/re/log" 2>&1
+[ -e "$T/re/out/s/menubar.light0.png" ] && [ -e "$T/re/out/s/menubar.dark.png" ] && [ -e "$T/re/out/s/menubar.light1.png" ] \
+    && ok "the menu bar's strip in each mode" || bad "no menu bar strips: $(ls "$T/re/out/s" | tr '\n' ' ')" "$(cat "$T/re/log")"
+grep -q -- '-R0,0,1280,22 ' "$T/re/sc-args" && ok "the strip: the screen's width, 22 pt tall" || bad "strip args" "$(cat "$T/re/sc-args")"
+grep -q menubar "$T/re/out/s/windows.txt" && bad "the strip is listed as a window" || ok "the strip is not a window to score"
+
+# --- run-app: each state launched light, then launched dark (the switch score's references)
+mkdir -p "$T/rf"; for f in "$T/rb"/*; do [ -f "$f" ] && cp "$f" "$T/rf/"; done
+printf '#!/bin/sh\nprintf "Doc\\t1\\t0 0 100 100\\n"\n' > "$T/rf/winlist"
+printf '#!/bin/sh\necho "$1" >> %s/rf/dm-calls\n' "$T" > "$T/rf/darkmode"
+cp "$T/re/osascript" "$T/rf/osascript"   # the screen's width, for the bar's strip
+chmod +x "$T/rf"/*
+PATH="$T/rf:$PATH" WINLIST="$T/rf/winlist" DM="$T/rf/darkmode" ART_TMPDIR="$T/rf/tmp" LAUNCH=0 SETTLE=0 STEADY=0 sh "$G/vm/run-app.sh" "$T/rb/t.corpus" "$T/rf/out" > "$T/rf/log" 2>&1
+calls=$(tr '\n' ' ' < "$T/rf/dm-calls" 2>/dev/null)
+[ "$calls" = "light dark light dark light dark light " ] && ok "launched light, then launched dark, ending light" || bad "darkmode calls: '$calls'" "$(cat "$T/rf/log")"
+missing=""; for m in light0 dark light1 dark0 light2 dark2; do [ -e "$T/rf/out/s/Doc.$m.png" ] || missing="$missing $m"; done
+[ -z "$missing" ] && ok "every capture of both passes" || bad "missing captures:$missing" "$(ls "$T/rf/out/s")"
+[ -e "$T/rf/out/s/menubar.dark0.png" ] && ok "the bar's strip launched dark too" || bad "no menubar.dark0.png"
+[ -e "$T/rf/out/s/pass2.txt" ] && ok "the state records its launched-dark pass" || bad "no pass2.txt"
+# a window of the first pass that the second does not find: not captured, reported
+printf '#!/bin/sh\nif [ -e %s/rf/second ]; then printf "Other\\t9\\t0 0 100 100\\n"; else touch %s/rf/second; printf "Doc\\t1\\t0 0 100 100\\n"; fi\n' "$T" "$T" > "$T/rf/winlist"
+rm -f "$T/rf/second"
+PATH="$T/rf:$PATH" WINLIST="$T/rf/winlist" DM="$T/rf/darkmode" ART_TMPDIR="$T/rf/tmp" LAUNCH=0 SETTLE=0 STEADY=0 sh "$G/vm/run-app.sh" "$T/rb/t.corpus" "$T/rf/out2" > "$T/rf/log2" 2>&1
+grep -q "Doc: not found launched dark" "$T/rf/log2" && [ ! -e "$T/rf/out2/s/Doc.dark0.png" ] && [ ! -e "$T/rf/out2/s/Other.dark0.png" ] \
+    && ok "a window not found launched dark is reported, none invented" || bad "second pass matching" "$(cat "$T/rf/log2"; ls "$T/rf/out2/s")"
+
 # --- run-app: with PROBE set, the view tree is taken while the app is dark
 mkdir -p "$T/rd"; for f in "$T/rb"/*; do [ -f "$f" ] && cp "$f" "$T/rd/"; done
 printf '#!/bin/sh\necho "$1" > %s/rd/mode\n' "$T" > "$T/rd/darkmode"
@@ -277,6 +308,10 @@ echo "$lo" | grep -q "viewtree-" && ok "leftovers step: probe trees" || bad "lef
 PATH="$T/bin:$PATH" VM=stub CORPUS_DIR="$T/corpus" OUT="$T/out4" sh "$G/corpus.sh" textedit >/dev/null 2>&1
 ses=$(sed -n '/^ARGS.*-- session/,/^ARGS/p' "$STUB_LOG")
 echo "$ses" | grep -q "ARGS.*-- session.*probe" && bad "without --probe the session probes" "$ses" || ok "without --probe, no probe"
+inst=$(echo "$ses" | grep -n "cp -R DarkMode.bundle" | head -1 | cut -d: -f1)
+re=$(echo "$ses" | grep -n "killall SystemUIServer NotificationCenter Dock" | head -1 | cut -d: -f1)
+[ -n "$inst" ] && [ -n "$re" ] && [ "$inst" -lt "$re" ] && ok "the session restarts the system processes after installing the payload" \
+    || bad "system processes not restarted after the install (install $inst, restart $re)" "$ses"
 
 [ $fail -eq 0 ] && echo "CORPUS OK" || echo "CORPUS FAIL"
 exit $fail

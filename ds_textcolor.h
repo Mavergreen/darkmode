@@ -8,5 +8,5 @@ void ds_textcolor_install(void);
 /* Re-apply the current-mode window background (dark when active, native when
    inactive) to every existing window and force a redraw. Must run on the main
    thread (enumerates AppKit windows). */
-void ds_refresh_windows(void);
+void ds_window_backgrounds_apply(void);
 #endif

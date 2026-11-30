@@ -3,6 +3,10 @@
 # ratchet their fault scores (host).
 #   sh gates/corpus.sh [--accept | --accept-worse <app> <reason>] [--probe] (--all | <app>...)
 #   sh gates/corpus.sh --dry-run (--all | <app>...)   the step plans, no VM
+#   sh gates/corpus.sh --switching [<app>...]   the switching run instead: every
+#   corpus app (but crashdialog) open at once and switched again and again
+#   (gates/vm/switching-vm.sh, gates/switching-verdict.sh); SWITCHES, CAP,
+#   MARGIN, TRIES and MOMENTS pass through to the VM half
 #   ... --generic <bundle-id>: also an app with no corpus file, driven by
 #   corpus/generic.corpus.in as generic-<bundle-id> (a missing capture there
 #   is reported, not a failure)
@@ -11,7 +15,8 @@
 # turn on the VM: MIP installed and switched on, else exit 3 with the VM
 # untouched. On the VM: every fixture's teardown and rm -rf /tmp/dmgate first
 # (a cut-off run leaves nothing behind for long), then this tree's payload
-# built and installed, coverage on, fixtures set up, each app run
+# built and installed (SystemUIServer, Notification Center and the Dock
+# restarted to load it), coverage on, fixtures set up, each app run
 # (gates/vm/run-app.sh), and everything torn down again, even on failure.
 # --probe: each state's view tree too, taken while dark
 # (gates/vm/probe.sh): <out>/<app>/<state>/viewtree.txt.
@@ -28,13 +33,14 @@ BASELINE=${BASELINE:-$CORPUS_DIR/baseline.txt}
 VM=${VM:-mavericks}
 usage() { sed -n '3,8p' "$0" | sed 's/^# //' >&2; exit 2; }
 
-mode=check dry=0 report= worse_app= worse_reason= apps= probe= generic=
+mode=check dry=0 report= worse_app= worse_reason= apps= probe= generic= switching=
 while [ $# -gt 0 ]; do
     case $1 in
         --accept) mode=accept ;;
         --accept-worse) [ $# -ge 3 ] || usage; mode=accept-worse worse_app=$2 worse_reason=$3; shift 2 ;;
         --dry-run) dry=1 ;;
         --probe) probe=probe ;;
+        --switching) switching=1 ;;
         --report) [ $# -ge 2 ] || usage; report=$2; shift ;;
         --generic) [ $# -ge 2 ] || usage
                    case $2 in ''|*[!A-Za-z0-9.-]*) usage ;; esac
@@ -87,7 +93,45 @@ host_half() {   # results-dir [apps]: the apps asked for, so one with no results
     esac
 }
 
-if [ -n "$report" ]; then host_half "$report" "$apps"; exit $?; fi
+# the switching run's host half: each settled capture against its app's
+# launched capture in that mode, then the verdict
+switching_half() {   # results-dir
+    S=$1/switching
+    make -s -C "$SRC" gates/analyze >/dev/null || return 1
+    : > "$S/results.txt"
+    while read -r start n app key settle; do
+        case $start.$((n % 2)) in from-light.1|from-dark.0) m=dark ;; *) m=light ;; esac
+        sw=$("$G/analyze" --diff "$S/$start/$n/$app.$key.png" "$S/ref/$app.$key.${m}0.png")
+        grep -qx "$app" "$S/crash.txt" 2>/dev/null && c=1 || c=0
+        echo "$start $n $app $key switch=$sw settle=$settle crash=$c" >> "$S/results.txt"
+    done < "$S/settle.txt"
+    [ -f "$S/moments.txt" ] || : > "$S/moments.txt"
+    # the awkward moments: what was open, scored as a dark capture is (the
+    # worst of its captures), and the window once dismissed against launched
+    while read -r m name app key kept; do
+        d=$S/moments/$m/${name#moment-}
+        f=$(for o in "$d"/open.*.png; do [ -f "$o" ] && "$G/analyze" --score "$o"; done |
+            awk '{ for (i = 1; i <= NF; i++) { split($i, kv, "="); if (kv[2] > w[kv[1]]) w[kv[1]] = kv[2]; seen = 1 } }
+                 END { if (seen) printf "open_light_area=%.4f open_low_contrast_text=%.4f ", w["light_area"], w["low_contrast_text"] }')
+        [ -n "$f" ] && f="$f$(for r in "$S/ref/$app".*.${m}0.png; do [ -f "$r" ] && "$G/analyze" --score "$r"; done |
+            awk '{ for (i = 1; i <= NF; i++) { split($i, kv, "="); if (kv[2] > w[kv[1]]) w[kv[1]] = kv[2]; seen = 1 } }
+                 END { if (seen) printf "base_light_area=%.4f base_low_contrast_text=%.4f ", w["light_area"], w["low_contrast_text"] }')"
+        [ -f "$d/noswitch" ] || f="${f}switch=$("$G/analyze" --diff "$d/$app.$key.png" "$S/ref/$app.$key.${m}0.png") "
+        grep -qx "$app" "$S/crash.txt" 2>/dev/null && c=1 || c=0
+        echo "$m $name $app $key $f${kept:+$kept }crash=$c" >> "$S/results.txt"
+    done < "$S/moments.txt"   # (an empty one when the run had none)
+    sh "$G/switching-verdict.sh" "$S" "${RATCHET_NOISE:-0.006}"
+}
+
+if [ -n "$report" ]; then
+    if [ -n "$switching" ]; then switching_half "$report"; else host_half "$report" "$apps"; fi
+    exit $?
+fi
+if [ -n "$switching" ] && [ -z "$apps" ]; then
+    for f in "$CORPUS_DIR"/*.corpus; do
+        a=$(basename "$f" .corpus); [ "$a" = crashdialog ] || apps="$apps $a"
+    done
+fi
 [ -n "$apps" ] || usage
 
 # --generic: the corpus as it is, plus generic-<bundle-id>.corpus for each,
@@ -148,10 +192,12 @@ mkdir -p "$OUT"
 (cd "$CORPUS_DIR" && COPYFILE_DISABLE=1 tar --format ustar --no-xattrs -cf - .) |
     ssh "$VM" 'mkdir -p /tmp/dmgate/corpus && tar xf - -C /tmp/dmgate/corpus' || failed "upload failed"
 
-ssh "$VM" sh -s -- session "'$apps'" "'$fixtures'" "'$probe'" <<'REMOTE'
+ssh "$VM" sh -s -- session "'$apps'" "'$fixtures'" "'$probe'" "'$switching'" "'${SWITCHES:-12} ${CAP:-30} ${MARGIN:-0.5} ${TRIES:-3}'" "'${MOMENTS-default}'" <<'REMOTE'
 set -u
 shift   # the step name, "session"
-apps=$1 fixtures=$2 probe=$3
+apps=$1 fixtures=$2 probe=$3 switching=$4
+[ "$6" = default ] || { MOMENTS=$6; export MOMENTS; }
+set -- $5; SWITCHES=$1 CAP=$2 MARGIN=$3 TRIES=$4; export SWITCHES CAP MARGIN TRIES
 G=/tmp/dmgate
 DM="/Library/Application Support/DarkMode/darkmode"
 COV="/Library/Application Support/DarkMode/coverage"
@@ -160,7 +206,7 @@ finish() {   # all but the results, which the host fetches and then removes
     sudo -n rm -f "$COV" /usr/share/mip/dmgate-vt-*.dylib; "$DM" light >/dev/null 2>&1
     T=$(getconf DARWIN_USER_TEMP_DIR)
     rm -f "$T"/dm-coverage-*.log "$T"/*/dm-coverage-*.log
-    rm -rf "$T"/dm-widgets "$T"/*/dm-widgets "$G/src" "$G/corpus" "$G/winlist" "$G/build.log"
+    rm -rf "$T"/dm-widgets "$T"/*/dm-widgets "$G/src" "$G/corpus" "$G/winlist" "$G/aqua" "$G/space" "$G/dmgate-AX.app" "$G/build.log"
 }
 trap finish EXIT; trap 'exit 1' HUP INT TERM
 cd $G/src || exit 1
@@ -173,13 +219,22 @@ fi
 export PROBE
 cc -O2 -framework Foundation -framework ApplicationServices -o $G/winlist gates/vm/winlist.m || exit 1
 sudo -n rm -rf /usr/share/mip/Bundles/DarkMode.bundle && sudo -n cp -R DarkMode.bundle /usr/share/mip/Bundles/ || exit 1
+# the system processes load the payload only at launch: restart them so the run has its system fixes
+killall SystemUIServer NotificationCenter Dock 2>/dev/null; sleep 6
 sudo -n touch "$COV"
 for f in $fixtures; do sh $G/corpus/fixtures/$f.setup.sh || { echo "corpus: fixture $f: setup failed" >&2; exit 1; }; done
-for a in $apps; do WINLIST=$G/winlist sh gates/vm/run-app.sh $G/corpus/$a.corpus $G/out/$a < /dev/null; done
+if [ -n "$switching" ]; then
+    cc -O2 -fobjc-arc -framework Foundation -o $G/aqua gates/vm/aqua.m || exit 1
+    cc -O2 -fobjc-arc -framework Foundation -framework ApplicationServices -o $G/space gates/vm/space.m || exit 1
+    sh gates/vm/axapp.sh $G || exit 1
+    WINLIST=$G/winlist AQUA=$G/aqua SPACE=$G/space AXAPP=$G/dmgate-AX.app sh gates/vm/switching-vm.sh $G/corpus $G/out/switching $apps < /dev/null || exit 1
+else
+    for a in $apps; do WINLIST=$G/winlist sh gates/vm/run-app.sh $G/corpus/$a.corpus $G/out/$a < /dev/null; done
+fi
 REMOTE
 st=$?
 [ $st -eq 0 ] || failed "the VM run failed or was cut off (exit $st); cleaned up what could be reached"
 ssh "$VM" 'cd /tmp/dmgate/out && tar cf - .' < /dev/null | (cd "$OUT" && tar xf -) || failed "download failed"
 leftovers >/dev/null
 echo "corpus: results in $OUT"
-host_half "$OUT" "$apps"
+if [ -n "$switching" ]; then switching_half "$OUT"; else host_half "$OUT" "$apps"; fi

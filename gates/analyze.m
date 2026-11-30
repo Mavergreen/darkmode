@@ -4,7 +4,7 @@
 /* gates/analyze <results-dir> [allow.txt] — fault scores for corpus window
    captures (host). For every <app>/<state>/windows.txt line "<key>\t<x> <y>
    <w> <h>" it reads <key>.{light0,dark,light1}.png and prints, sorted:
-     <app> <state> <key> light_area=<f> low_contrast_text=<f> restore=<f> crash=<0|1>
+     <app> <state> <key> light_area=<f> low_contrast_text=<f> restore=<f> switch=<f> crash=<0|1>
    light_area         dark capture pixels with L > 0.75 that belong to a light
                       surface, not a stroke: within 2 pixels of a pixel whose
                       whole 5x5 neighbourhood is light (a morphological
@@ -13,12 +13,20 @@
    low_contrast_text  text tiles whose strongest ink is within 0.35 of their
                       background (see text_score)
    restore            pixels with any channel > 2/255 apart, light0 vs light1
+   switch             the same rule, a switched capture against the same mode's
+                      launched one, the worst of dark and dark2 against dark0,
+                      light1 and light2 against light0; -1 when the state has no
+                      launched-dark pass (no pass2.txt: a run from before it)
    crash              <state>/crash.txt is not empty
    Fractions are of pixels (tiles) outside allow.txt's regions: lines
    "<app> <state> <key> <x> <y> <w> <h> <reason...>", window-relative points.
    gates/analyze --synth <case> <out.png> writes the test's synthetic images.
    gates/analyze --mark <dark.png> <out.png> outlines a capture's faults.
-   gates/analyze --probe <png> <x> <y> prints one pixel's luminance. */
+   gates/analyze --probe <png> <x> <y> prints one pixel's luminance.
+   gates/analyze --diff <a.png> <b.png> prints restore's fraction between
+   two captures (1.0000 when either is missing): the switching run's score.
+   gates/analyze --score <png> prints one capture's light_area and
+   low_contrast_text: an awkward moment's window with its sheet still open. */
 
 typedef struct { int w, h; unsigned char *px; } image;   /* RGBA, 8 bit, device RGB, row 0 at top */
 
@@ -185,7 +193,7 @@ static int analyze(NSString *root, NSString *allowPath) {
             NSDictionary *ca = [fm attributesOfItemAtPath:[sd stringByAppendingPathComponent:@"crash.txt"] error:NULL];
             int crash = ca && [ca fileSize] > 0;
             NSArray *wins = lines([sd stringByAppendingPathComponent:@"windows.txt"]);
-            if (![wins count] && crash) [out addObject:[NSString stringWithFormat:@"%@ %@ - light_area=0.0000 low_contrast_text=0.0000 restore=0.0000 crash=1", app, state]];
+            if (![wins count] && crash) [out addObject:[NSString stringWithFormat:@"%@ %@ - light_area=0.0000 low_contrast_text=0.0000 restore=0.0000 switch=0.0000 crash=1", app, state]];
             for (NSString *w in wins) {
                 NSArray *f = [w componentsSeparatedByString:@"\t"];
                 NSString *key = f[0];
@@ -199,6 +207,17 @@ static int analyze(NSString *root, NSString *allowPath) {
                     if (![app hasPrefix:@"generic-"]) bad = 1;
                     continue;
                 }
+                /* the launched-dark pass: all three, or none (an older run) */
+                image d0 = load([base stringByAppendingString:@".dark0.png"]), l2 = load([base stringByAppendingString:@".light2.png"]),
+                      d2 = load([base stringByAppendingString:@".dark2.png"]);
+                int pass2 = (d0.px != NULL) + (l2.px != NULL) + (d2.px != NULL);
+                /* a state that had the pass (pass2.txt) owes every window all three */
+                if (pass2 < 3 && (pass2 || [fm fileExistsAtPath:[sd stringByAppendingPathComponent:@"pass2.txt"]])) {
+                    fprintf(stderr, "analyze: %s: missing capture (launched dark)\n", [base UTF8String]);
+                    if (![app hasPrefix:@"generic-"]) bad = 1;
+                    free(l0.px); free(l1.px); free(dk.px); free(d0.px); free(l2.px); free(d2.px);
+                    continue;
+                }
                 double k = ww > 0 ? dk.w / ww : 1;   /* capture pixels per window point */
                 allowed al = { 0 };
                 for (NSString *a in allow) {
@@ -206,9 +225,16 @@ static int analyze(NSString *root, NSString *allowPath) {
                     if ([t count] < 8 || ![t[0] isEqual:app] || ![t[1] isEqual:state] || ![t[2] isEqual:key] || al.n >= MAXALLOW) continue;
                     al.r[al.n++] = NSMakeRect([t[3] doubleValue] * k, [t[4] doubleValue] * k, [t[5] doubleValue] * k, [t[6] doubleValue] * k);
                 }
-                [out addObject:[NSString stringWithFormat:@"%@ %@ %@ light_area=%.4f low_contrast_text=%.4f restore=%.4f crash=%d",
-                    app, state, key, light_area(&dk, &al), text_score(&dk, &al, nil), restore(&l0, &l1, &al), crash]];
-                free(l0.px); free(l1.px); free(dk.px);
+                double rs = restore(&l0, &l1, &al), sw = -1;
+                if (pass2 == 3) {
+                    sw = rs;
+                    double v[3] = { restore(&d0, &dk, &al), restore(&d0, &d2, &al), restore(&l0, &l2, &al) };
+                    for (int i = 0; i < 3; i++) if (v[i] > sw) sw = v[i];
+                }
+                [out addObject:[NSString stringWithFormat:@"%@ %@ %@ light_area=%.4f low_contrast_text=%.4f restore=%.4f switch=%@ crash=%d",
+                    app, state, key, light_area(&dk, &al), text_score(&dk, &al, nil), rs,
+                    sw < 0 ? @"-1" : [NSString stringWithFormat:@"%.4f", sw], crash]];
+                free(l0.px); free(l1.px); free(dk.px); free(d0.px); free(l2.px); free(d2.px);
             }
         }
     }
@@ -272,6 +298,21 @@ static int mark(const char *in, const char *out) {
 int main(int argc, char **argv) {
     @autoreleasepool {
         if (argc == 4 && !strcmp(argv[1], "--mark")) return mark(argv[2], argv[3]);
+        if (argc == 3 && !strcmp(argv[1], "--score")) {   /* one capture's dark scores (an awkward moment, open) */
+            image d = load([NSString stringWithUTF8String:argv[2]]);
+            if (!d.px) { fprintf(stderr, "cannot read %s\n", argv[2]); return 1; }
+            allowed none = { 0 };
+            printf("light_area=%.4f low_contrast_text=%.4f\n", light_area(&d, &none), text_score(&d, &none, nil));
+            free(d.px);
+            return 0;
+        }
+        if (argc == 4 && !strcmp(argv[1], "--diff")) {   /* restore's rule between two captures; 1 if either is missing */
+            image x = load([NSString stringWithUTF8String:argv[2]]), y = load([NSString stringWithUTF8String:argv[3]]);
+            allowed none = { 0 };
+            printf("%.4f\n", x.px && y.px ? restore(&x, &y, &none) : 1.0);
+            free(x.px); free(y.px);
+            return 0;
+        }
         if (argc == 5 && !strcmp(argv[1], "--probe")) {   /* one pixel's luminance, as the scores read it */
             image d = load([NSString stringWithUTF8String:argv[2]]);
             int x = atoi(argv[3]), y = atoi(argv[4]);
@@ -279,7 +320,7 @@ int main(int argc, char **argv) {
             printf("%.4f\n", lum(&d, x, y)); free(d.px); return 0;
         }
         if (argc == 4 && !strcmp(argv[1], "--synth")) return synth(argv[2], argv[3]);
-        if (argc < 2 || argc > 3) { fprintf(stderr, "usage: %s <results-dir> [allow.txt] | --synth <case> <out.png> | --mark <dark.png> <out.png> | --probe <png> <x> <y>\n", argv[0]); return 2; }
+        if (argc < 2 || argc > 3) { fprintf(stderr, "usage: %s <results-dir> [allow.txt] | --synth <case> <out.png> | --mark <dark.png> <out.png> | --probe <png> <x> <y> | --diff <a.png> <b.png> | --score <png>\n", argv[0]); return 2; }
         return analyze([NSString stringWithUTF8String:argv[1]], argc == 3 ? [NSString stringWithUTF8String:argv[2]] : nil);
     }
 }

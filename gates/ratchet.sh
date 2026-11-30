@@ -6,7 +6,9 @@
 #       missing. Prints WORSE <app> <state> <key> <fault> <old>-><new>,
 #       MISSING <app> <state> <key>, and (not failures) NEW <app> <state> <key>
 #       and BETTER <app> <state> <key> <fault> <old>-><new> for one better by
-#       more than the noise.
+#       more than the noise, and NEWFIELD <app> <state> <key> <fault> for a
+#       fault the baseline line lacks (or has as -1) and the run measured.
+#       A fault scored -1 was not measured: never worse, the old value kept.
 #       The noise: RATCHET_NOISE, default 0.006 (live content moves a window's
 #       scores by up to about that from run to run).
 #   ratchet.sh accept <scores> [baseline]
@@ -27,7 +29,7 @@ compare() {   # scores baseline merge
     awk -v merge="$3" -v noise="${RATCHET_NOISE:-0.006}" '
     function key(   ) { return $1 " " $2 " " $3 }
     function val(f, i,   n, kv) { for (n = 4; n <= NF; n++) { split($n, kv, "="); if (kv[1] == f) return kv[2] } return "" }
-    BEGIN { nf = split("light_area low_contrast_text restore crash", F, " ") }
+    BEGIN { nf = split("light_area low_contrast_text restore switch crash", F, " ") }
     FILENAME == ARGV[1] { if ($0 ~ /^#/ || NF < 4) next; k = key(); S[k] = $0; for (i = 1; i <= nf; i++) SV[k, F[i]] = val(F[i]); next }
     {
         if ($0 ~ /^#/ || NF < 4) { if (merge) print "=" $0; next }
@@ -36,6 +38,12 @@ compare() {   # scores baseline merge
         line = k
         for (i = 1; i <= nf; i++) {
             f = F[i]; o = val(f); n = SV[k, f]
+            if (o == "" || o == -1) {   # the baseline never measured it
+                if (n == "") continue
+                if (n != -1) print "NEWFIELD " k " " f
+                line = line " " f "=" n; continue
+            }
+            if (n == "" || n == -1) { line = line " " f "=" o; continue }   # not measured this run
             if (f == "crash") { if (o == 0 && n == 1) { print "WORSE " k " crash 0->1"; bad = 1 } }
             else if (n - o > noise + 1e-9) { print "WORSE " k " " f " " o "->" n; bad = 1 }
             else if (o - n > noise + 1e-9) print "BETTER " k " " f " " o "->" n

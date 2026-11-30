@@ -45,6 +45,22 @@ expect "0.30 text on 0.16: low contrast"  "$(get text30 low_contrast_text)"  \> 
 expect "0.90 text on 0.16: legible"       "$(get text90 low_contrast_text)"  \< 0.05
 expect "crash report: crash"              "$(get crashed crash)"             = 1
 expect "no crash report: no crash"        "$(get dark crash)"                = 0
+# the launched-dark pass (dark0, light2, dark2): switch, the worst of the
+# switched captures against the same mode's launched one
+win2() {   # state: dark0 light2 dark2 cases (light0/light1/dark all dark)
+    win app "$1" w dark dark dark 100 100
+    d="$T/R/app/$1"; synth "$2" "$d/w.dark0.png"; synth "$3" "$d/w.light2.png"; synth "$4" "$d/w.dark2.png"
+}
+win2 swsame dark dark dark
+win2 swblock dark dark block
+"$A" "$T/R" "$T/allow.txt" > "$T/out.txt" || { echo "analyze exited $?"; fail=1; }
+expect "switched like launched: switch 0"  "$(get swsame switch)"            = 0.0000
+expect "10x10 block in dark2: switch 1%"   "$(get swblock switch)"           = 0.0100
+# a state with the pass (pass2.txt) whose window has none of its captures: missing
+mkdir -p "$T/R3/app/s"; printf 'w\t0 0 100 100\n' > "$T/R3/app/s/windows.txt"; : > "$T/R3/app/s/crash.txt"; : > "$T/R3/app/s/pass2.txt"
+for m in light0 light1 dark; do synth dark "$T/R3/app/s/w.$m.png"; done
+"$A" "$T/R3" > /dev/null 2>&1 && { echo "FAIL a window missing its launched-dark captures passes"; fail=1; } || echo "ok   a window missing its launched-dark captures fails"
+expect "no launched-dark pass: switch -1"  "$(sed -n 's/^app same w .*switch=\(-*[0-9.]*\).*/\1/p' "$T/out.txt")" = -1
 # a 2x capture (200px for a 100pt window): allowances are in points
 d="$T/R2/app/half2x"; mkdir -p "$d"
 printf 'w\t0 0 100 100\n' > "$d/windows.txt"; : > "$d/crash.txt"

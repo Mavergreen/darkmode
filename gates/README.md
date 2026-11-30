@@ -37,7 +37,8 @@ Native Dark Mode on the host is the oracle: rules are proved there
 | VM | `IT_DUMP=/tmp/x ./it_catalogue` | also writes each entry's light and dark renders and a contact sheet |
 | host | `sh gates/reference.sh` | proves every rule on native DarkAqua; writes `reference/macos-<ver>.txt` and a contact sheet |
 | host | `make gates-check` | fails when a gate source (`catalogue.m`, the harness, the rule language) changed since the reference was written |
-| host | `make gates-host-test` | tests for `analyze`, `ratchet.sh` and `corpus.sh` |
+| host | `make gates-host-test` | tests for `analyze`, `ratchet.sh`, `corpus.sh` and the switching verdict |
+| host | `sh gates/corpus.sh --switching [<app>...]` | the switching run: every corpus app open at once, switched again and again from each start, each window against its app launched in that mode and timed against 10.9's own Blue ↔ Graphite repaint (`SWITCHING OK`); see "The switching run" |
 | host | `sh gates/corpus.sh --all` or `<app>...` | runs the corpus on the VM, scores it, checks the baseline |
 | host | `sh gates/corpus.sh --accept --all` | lowers the baseline to a better run |
 | host | `sh gates/corpus.sh --accept-worse <app> "<reason>" <app>` | raises one app's baseline, recording why |
@@ -117,7 +118,10 @@ Each state: light, the app launched fresh, the steps, then every window
 (layers 0-20, so floating and modal panels too) captured by id. After each
 switch, windows are captured again every second until none changes (up to
 10 s): apps redraw at their own pace. A sheet is not scored on its own:
-`screencapture -l` grabs its whole parent, which is scored already. Faults per
+`screencapture -l` grabs its whole parent, which is scored already. Beside
+each mode's captures, `menubar.{light0,dark,light1}.png` is the menu bar's
+strip (the screen's width, 22 pt), for a person reading the run: the bar is
+not a window of the app and is not scored. Faults per
 window (`analyze`):
 
 - `light_area`: share of the dark capture that is light surface: luminance
@@ -130,6 +134,13 @@ window (`analyze`):
   separators don't count; see `analyze.m`);
 - `restore`: share of pixels that differ between the first and last light
   captures (a score, not a hard check: live windows are never identical);
+- `switch`: the same rule between a switched capture and the same mode's
+  launched one, the worst of four: each state also runs launched in dark
+  (`dark0`), then switched light (`light2`) and dark again (`dark2`), and
+  `dark`, `dark2` are held to `dark0`, `light1`, `light2` to `light0`. A run
+  from before the launched-dark pass scores `-1` (not measured), which the
+  ratchet never counts as worse; a baseline line without it gains it
+  (`NEWFIELD`);
 - `crash`: a crash report of the app since the state began.
 
 `corpus/allow.txt` lists regions meant to stay light (photos, swatches),
@@ -167,6 +178,7 @@ proven). `records check --apps-reference <file>` holds every proven record to it
 ```
 # comment lines start with #
 margin 0.02
+noise 0.006
 ceiling light_area=0.05 low_contrast_text=0.10
 <corpus-app> <state> light_area=<v> low_contrast_text=<v>
 ```
@@ -178,9 +190,50 @@ ceiling light_area=0.05 low_contrast_text=0.10
   plus the margin, in each of `light_area` and `low_contrast_text`, or no greater than the ceiling
   where Mojave has no score for that state. Every state Mojave scored for the scenario must be
   there: a record can't pass by leaving the hard ones out.
-- `crash` and `restore` must be 0 in every state.
+- `crash` must be 0 in every state, and `restore` and `switch` no greater than the noise: live
+  windows are never identical between two captures, so exactly 0 could never be proven.
 - With no apps reference, a proven record fails: "proven, but there is no apps reference to hold it
-  to (needs Mojave)". A reference without a margin or ceiling line is refused.
+  to (needs Mojave)". A reference without a margin, noise or ceiling line is refused.
+
+### The switching run
+
+`sh gates/corpus.sh --switching` (our MIP turn, as for the corpus) proves that a switch leaves
+every window right, with everything open at once (the switching design,
+`docs/superpowers/specs/2026-11-29-switching-design.md`). Every corpus app but `crashdialog` is
+opened in its first state, and on the VM (`gates/vm/switching-vm.sh`):
+
+1. **The budget.** With MIP switched off, so no payload, 10.9's own live appearance change
+   (Blue to Graphite and back, `gates/vm/aqua`) is made three times (`TRIES`), and every window is
+   watched until it settles. The budget is the slowest settle plus `MARGIN` (0.5 s). A window that
+   never settled even then is live content: its settle time is not judged.
+2. **The references.** Every app launched light, then launched dark: each window's `light0` and
+   `dark0`.
+3. **The switches.** From light, then from dark, `SWITCHES` (12) switches, alternating. After each,
+   every window is captured again and again until a round changes none (or `CAP`, 30 s, passes).
+   Its settle time runs from the switch to the first capture that showed what it settled on.
+
+4. **The awkward moments** (`MOMENTS`), to dark and to light, each with the app relaunched in the
+   other mode first: TextEdit's Format menu open (`menu`), its Save sheet (`sheet`), an app-modal
+   alert (`dialog`: TextEdit asked to open a folder), Calendar's event popover (`popover`, judged
+   open only: pressing the event selects it), TextEdit hidden (`hidden`), its windows
+   minimised (`minimised`), on another Space (`space`, `gates/vm/space`: private CGS calls), full
+   screen (`full-screen`), and text being typed across the switch (`typing`). What was left open is
+   captured after the switch and scored as a dark capture is (`open_light_area`,
+   `open_low_contrast_text`, held in dark to the apps reference's ceiling: 0.05, 0.10; an open
+   menu is not judged: menus stay light this stage). Once it is dismissed, or the window shown
+   again, each window is held to its launched capture (`switch`), its app no longer frontmost (as
+   it was launched). The moments send no Apple events to the apps: TextEdit's Save panel
+   service starts with it, takes its creator code, and gets every Apple event sent to TextEdit. The typing is held to its text
+   (`kept`); the document it changed is not compared.
+
+On the host each settled capture is held to its app's launched one in that mode (`gates/analyze
+--diff`, the `restore` rule), and `gates/switching-verdict.sh` fails a window over the noise
+(`RATCHET_NOISE`, 0.006), over the budget, never settled, or crashed, and a SystemUIServer,
+Notification Center or Dock that relaunched. Last line `SWITCHING OK` / `SWITCHING FAIL`. It is a
+gate of its own: its scores are not in the baseline or the records. Each switch's whole screen is
+kept (`<start>/<n>/screen.png`) for a person to read the bar and the Dock. Settle times are coarse:
+one window's capture waits for the others', so they count from the switch to that window's turn.
+The budget is measured the same way.
 
 ### What the corpus does not cover yet
 
@@ -198,6 +251,16 @@ installed and switched on (no `/usr/share/mip/disabled`); otherwise it exits
 under `/tmp/dmgate` on the VM's local disk, writes nothing to NFS, and
 leaves the VM light with no `/tmp/dmgate` and no coverage flag. UI scripting
 (assistive access) is on, once, for the ssh client.
+
+Partway through a switching run the ssh session loses that trust (osascript
+through System Events, and any process the session starts, are refused
+alike, though a fresh session still has it; the trigger is not known). So the
+awkward moments send only keystrokes through System Events and do everything
+else through `dmgate-AX.app` (`gates/vm/ax.m`, built by `gates/vm/axapp.sh`):
+launched with `open`, it is its own responsible process, ad-hoc signed as
+`dev.mavergreen.dmgate-AX`, with a standing Accessibility grant in the system
+TCC database (approved by the maintainer, 2026-11-29) matched to that
+identifier and refreshed each run.
 
 When handing the VM back: switch file present, mode light, the committed
 bundle installed, nothing of ours running or left in `/tmp`, console user

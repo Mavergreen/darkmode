@@ -102,7 +102,7 @@ static NSDictionary *read_manifest(NSString *dir, NSString *refpath, NSSet *ref)
    has no score for. Read once; without one, nothing can be proven. */
 static NSDictionary *g_apps_ref;   /* "<app> <state>" -> { metric: NSNumber } */
 static NSDictionary *g_ceiling;
-static double g_margin;
+static double g_margin, g_noise;
 static NSArray *bar_metrics(void) { return @[ @"light_area", @"low_contrast_text" ]; }
 static NSDictionary *metrics_of(NSArray *words) {   /* k=v words */
     NSMutableDictionary *m = [NSMutableDictionary dictionary];
@@ -116,17 +116,19 @@ static int read_apps_reference(NSString *path) {
     NSString *text = [NSString stringWithContentsOfFile:path encoding:NSUTF8StringEncoding error:NULL];
     if (!text) { printf("RECORDS: %s: cannot read\n", [path UTF8String]); return 0; }
     NSMutableDictionary *rows = [NSMutableDictionary dictionary];
-    int have_margin = 0;
+    int have_margin = 0, have_noise = 0;
     for (NSString *l in [text componentsSeparatedByString:@"\n"]) {
         NSArray *w = [[l stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]]
                       componentsSeparatedByCharactersInSet:[NSCharacterSet whitespaceCharacterSet]];
         if (![w count] || ![w[0] length] || [w[0] hasPrefix:@"#"]) continue;
         if ([w[0] isEqual:@"margin"] && [w count] == 2) { g_margin = [w[1] doubleValue]; have_margin = 1; }
+        else if ([w[0] isEqual:@"noise"] && [w count] == 2) { g_noise = [w[1] doubleValue]; have_noise = 1; }
         else if ([w[0] isEqual:@"ceiling"]) g_ceiling = [metrics_of([w subarrayWithRange:NSMakeRange(1, [w count] - 1)]) retain];
         else if ([w count] >= 3) rows[[NSString stringWithFormat:@"%@ %@", w[0], w[1]]] = metrics_of([w subarrayWithRange:NSMakeRange(2, [w count] - 2)]);
     }
     int ok = 1;
     if (!have_margin) { printf("RECORDS: %s: no margin line\n", [path UTF8String]); ok = 0; }
+    if (!have_noise) { printf("RECORDS: %s: no noise line\n", [path UTF8String]); ok = 0; }
     if (!g_ceiling) { printf("RECORDS: %s: no ceiling line\n", [path UTF8String]); ok = 0; }
     else for (NSString *m in bar_metrics())
         if (!g_ceiling[m]) { printf("RECORDS: %s: the ceiling has no %s\n", [path UTF8String], [m UTF8String]); ok = 0; }
@@ -166,11 +168,14 @@ static void check_bar(NSDictionary *r, NSString *label) {
     for (NSString *state in [[scores allKeys] sortedArrayUsingSelector:@selector(compare:)]) {
         NSDictionary *s = isa(scores[state], [NSDictionary class]) ? scores[state] : nil;
         if (!s) { bad(label, [NSString stringWithFormat:@"driven %@: not an object", state]); continue; }
-        for (NSString *m in @[ @"crash", @"restore" ]) {
+        /* crash exactly 0; restore and switch within the noise: live windows
+           are never identical between two captures */
+        for (NSString *m in @[ @"crash", @"restore", @"switch" ]) {
             double v = isa(s[m], [NSNumber class]) ? [s[m] doubleValue] : -1;
-            if (v != 0) bad(label, v < 0 ? [NSString stringWithFormat:@"driven %@: no %@", state, m]
-                                         : [m isEqual:@"crash"] ? [NSString stringWithFormat:@"driven %@ crash %g", state, v]
-                                                                : [NSString stringWithFormat:@"driven %@ restore %.4f", state, v]);
+            if (v < 0) bad(label, [NSString stringWithFormat:@"driven %@: no %@", state, m]);
+            else if ([m isEqual:@"crash"]) { if (v != 0) bad(label, [NSString stringWithFormat:@"driven %@ crash %g", state, v]); }
+            else if (v > g_noise + 1e-9)
+                bad(label, [NSString stringWithFormat:@"driven %@ %@ %.4f over the noise %.4f", state, m, v, g_noise]);
         }
         NSDictionary *ref = g_apps_ref[[NSString stringWithFormat:@"%@ %@", scenario, state]];
         for (NSString *m in bar_metrics()) {

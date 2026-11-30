@@ -155,9 +155,9 @@ expect "params: a second row" "$(pb com.example.y:dm.bare.v1:1:class)" "W2"
 # (it takes check's arguments: the reference, the apps reference, the corpus)
 mkdir -p "$T/allowcorpus"
 for b in a b; do printf 'app com.example.%s\nstate new\n  wait 1\n' $b > "$T/allowcorpus/$b.corpus"; done
-printf 'margin 0.02\nceiling light_area=0.05 low_contrast_text=0.10\n' > "$T/allow-apps.txt"
+printf 'margin 0.02\nnoise 0.006\nceiling light_area=0.05 low_contrast_text=0.10\n' > "$T/allow-apps.txt"
 aallow() { "$R" allow "$1" "$T/ref.txt" --apps-reference "$T/allow-apps.txt" --expect-apps "$T/allowcorpus" 2>/dev/null; }
-asc='{"new": {"light_area": 0.01, "low_contrast_text": 0.02, "restore": 0, "crash": 0}}'
+asc='{"new": {"light_area": 0.01, "low_contrast_text": 0.02, "restore": 0, "switch": 0, "crash": 0}}'
 d=$(tree allow); drecord "$d" com.example.b "$asc" b; drecord "$d" com.example.a "$asc" a
 record "$d" com.example.c '{}' '[]' unproven null
 expect "allow: the proven ones, sorted" "$(aallow "$d")" "allow: com.example.a
@@ -165,14 +165,14 @@ allow: com.example.b"
 d=$(tree allownone); record "$d" com.example.a '{}' '[]' unproven null; record "$d" com.example.b '{}' '[]' unproven null
 expect "allow: none proven, nothing printed" "$(aallow "$d")" ""
 d=$(tree allowbad); drecord "$d" com.example.a "$asc" a
-drecord "$d" com.example.b '{"new": {"light_area": 0.5, "low_contrast_text": 0.02, "restore": 0, "crash": 0}}' b
+drecord "$d" com.example.b '{"new": {"light_area": 0.5, "low_contrast_text": 0.02, "restore": 0, "switch": 0, "crash": 0}}' b
 out=$(aallow "$d" 2>/dev/null); st=$?
 expect "allow: a tree check refuses, exit 1" "$st" 1
 expect "allow: ... and nothing on stdout" "$out" ""
 
 # the driven bar: a proven record's driven scores against Mojave's (an apps reference)
-printf '# Mojave 10.14.6\nmargin 0.02\nceiling light_area=0.05 low_contrast_text=0.10\ned new light_area=0.01 low_contrast_text=0.20\n' > "$T/apps-ref.txt"
-sc() { printf '{"new": {"light_area": %s, "low_contrast_text": %s, "restore": %s, "crash": %s}%s}' "$1" "$2" "$3" "$4" "${5:-}"; }
+printf '# Mojave 10.14.6\nmargin 0.02\nnoise 0.006\nceiling light_area=0.05 low_contrast_text=0.10\ned new light_area=0.01 low_contrast_text=0.20\n' > "$T/apps-ref.txt"
+sc() { printf '{"new": {"light_area": %s, "low_contrast_text": %s, "restore": %s, "switch": %s, "crash": %s}%s}' "$1" "$2" "$3" "${SW:-0}" "$4" "${5:-}"; }
 mkdir -p "$T/barcorpus"; printf 'app com.example.x\nstate new\n  wait 1\n' > "$T/barcorpus/ed.corpus"
 printf 'app com.example.other\nstate new\n  wait 1\n' > "$T/barcorpus/other.corpus"
 arun() { "$R" check "$1" "$T/ref.txt" --apps-reference "${2:-$T/apps-ref.txt}" --expect-apps "$T/barcorpus" 2>&1; }
@@ -184,12 +184,24 @@ expect "bar: within it, exit 0" "$st" 0
 expect "bar: within it, last line" "$(echo "$out" | tail -1)" "RECORDS OK"
 d=$(tree barover); orec "$d"; drecord "$d" com.example.x "$(sc 0.01 0.25 0 0)"
 has "bar: over it" "$(arun "$d")" "apps/com.example.x.json: driven new low_contrast_text 0.2500 over the bar 0.2200"
-d=$(tree barceil); orec "$d"; drecord "$d" com.example.x "$(sc 0.01 0.20 0 0 ', "prefs": {"light_area": 0.06, "low_contrast_text": 0, "restore": 0, "crash": 0}')"
+d=$(tree barceil); orec "$d"; drecord "$d" com.example.x "$(sc 0.01 0.20 0 0 ', "prefs": {"light_area": 0.06, "low_contrast_text": 0, "restore": 0, "switch": 0, "crash": 0}')"
 has "bar: a state Mojave lacks, over the ceiling" "$(arun "$d")" "apps/com.example.x.json: driven prefs light_area 0.0600 over the ceiling 0.0500"
 d=$(tree barcrash); orec "$d"; drecord "$d" com.example.x "$(sc 0.01 0.20 0.003 1)"
 out=$(arun "$d")
 has "bar: a crash fails" "$out" "apps/com.example.x.json: driven new crash 1"
-has "bar: a restore difference fails" "$out" "apps/com.example.x.json: driven new restore 0.0030"
+case "$out" in *"restore"*) printf '%-60s FAIL\n    got: %s\n' "bar: a restore within the noise passes" "$out"; fail=1 ;; *) printf '%-60s ok\n' "bar: a restore within the noise passes" ;; esac
+# restore and switch: within the noise (the reference's noise line), not exactly 0
+d=$(tree barrestore); orec "$d"; drecord "$d" com.example.x "$(sc 0.01 0.20 0.007 0)"
+has "bar: a restore over the noise fails" "$(arun "$d")" "apps/com.example.x.json: driven new restore 0.0070 over the noise 0.0060"
+d=$(tree barswitch); orec "$d"; drecord "$d" com.example.x "$(SW=0.007 sc 0.01 0.20 0 0)"
+has "bar: a switch over the noise fails" "$(arun "$d")" "apps/com.example.x.json: driven new switch 0.0070 over the noise 0.0060"
+d=$(tree barswitchok); orec "$d"; drecord "$d" com.example.x "$(SW=0.003 sc 0.01 0.20 0.003 0)"
+out=$(arun "$d"); st=$?
+expect "bar: restore and switch within the noise, exit 0" "$st" 0
+d=$(tree barnoswitch); orec "$d"; drecord "$d" com.example.x '{"new": {"light_area": 0.01, "low_contrast_text": 0.20, "restore": 0, "crash": 0}}'
+has "bar: no switch score" "$(arun "$d")" "apps/com.example.x.json: driven new: no switch"
+printf 'margin 0.02\nceiling light_area=0.05 low_contrast_text=0.10\ned new light_area=0.01 low_contrast_text=0.20\n' > "$T/apps-nonoise.txt"
+has "bar: a reference with no noise line is refused" "$(arun "$d" "$T/apps-nonoise.txt")" "no noise line"
 d=$(tree barnodriven); orec "$d"; record "$d" com.example.x '{}' '[]' proven "$an"
 has "bar: proven with no driven run" "$(arun "$d")" "apps/com.example.x.json: proven without a driven run"
 d=$(tree barnoref); drecord "$d" com.example.x "$(sc 0.01 0.20 0 0)"
@@ -197,7 +209,7 @@ has "bar: no apps reference" "$(run "$d")" "apps/com.example.x.json: proven, but
 # the bar can't be passed by leaving things out
 d=$(tree barwrong); orec "$d"; drecord "$d" com.example.x "$(sc 0.01 0.20 0 0)" other
 has "bar: a scenario that drives another app" "$(arun "$d")" "apps/com.example.x.json: driven scenario other drives com.example.other, not this app"
-printf 'margin 0.02\nceiling light_area=0.05 low_contrast_text=0.10\ned new light_area=0.01 low_contrast_text=0.20\ned prefs light_area=0.01 low_contrast_text=0.20\n' > "$T/apps-ref2.txt"
+printf 'margin 0.02\nnoise 0.006\nceiling light_area=0.05 low_contrast_text=0.10\ned new light_area=0.01 low_contrast_text=0.20\ned prefs light_area=0.01 low_contrast_text=0.20\n' > "$T/apps-ref2.txt"
 d=$(tree barpart); orec "$d"; drecord "$d" com.example.x "$(sc 0.01 0.20 0 0)"
 has "bar: a state Mojave has, left out" "$(arun "$d" "$T/apps-ref2.txt")" "apps/com.example.x.json: driven has no score for prefs, which the apps reference has"
 d=$(tree barunknown); orec "$d"; drecord "$d" com.example.x "$(sc 0.01 0.20 0 0)" edd
