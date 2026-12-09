@@ -8,21 +8,49 @@
 #   sh pim.teardown.sh            delete dmgate- contacts and the dmgate-Calendar
 #   sh pim.teardown.sh setup      the same, then make them again
 # Self-contained: it also runs before a run, with no corpus files on the VM.
+# PIM_APP (Mojave, gates/native.sh): a dmgate-PIM.app kept there and built only
+# once, since 10.14 protects TCC.db: the app asks for access itself, a person
+# answers once, and the grant holds only for that build. PIM_WAIT: seconds to
+# wait for its answer (default 15).
 set -u
 mode=${1:-teardown}
 W=$(mktemp -d /tmp/dmgate-pim.XXXXXX) || exit 1
-trap 'pkill -9 -f "$W/dmgate-PIM.app" 2>/dev/null; rm -rf "$W"' EXIT
-A=$W/dmgate-PIM.app
+A=${PIM_APP:-$W/dmgate-PIM.app}
+trap 'pkill -9 -f "$A/" 2>/dev/null; rm -rf "$W"' EXIT
+# (10.14 refuses to ask without the usage descriptions: an older build lacks them)
+build=1; [ -n "${PIM_APP:-}" ] && [ -x "$A/Contents/MacOS/dmgate-PIM" ] &&
+    grep -q NSContactsUsageDescription "$A/Contents/Info.plist" 2>/dev/null && build=0
+if [ $build -eq 1 ]; then
 mkdir -p "$A/Contents/MacOS"
 cat > "$W/pim.m" <<'M'
 #import <Foundation/Foundation.h>
 #import <AddressBook/AddressBook.h>
 #import <EventKit/EventKit.h>
 static NSString *P = @"dmgate-";
+#import <objc/message.h>
+/* where no grant was written (10.14), ask, and wait for the answer */
+static void ask(void) {
+    EKEventStore *k = [[EKEventStore alloc] init];
+    if ([k respondsToSelector:@selector(requestAccessToEntityType:completion:)]   /* not on 10.9 */
+        && [EKEventStore authorizationStatusForEntityType:EKEntityTypeEvent] == EKAuthorizationStatusNotDetermined) {
+        dispatch_semaphore_t s = dispatch_semaphore_create(0);
+        [k requestAccessToEntityType:EKEntityTypeEvent completion:^(BOOL ok, NSError *e) { dispatch_semaphore_signal(s); }];
+        dispatch_semaphore_wait(s, DISPATCH_TIME_FOREVER);
+    }
+    Class cs = NSClassFromString(@"CNContactStore");   /* 10.11+ (10.9 has a private one) */
+    if (cs && [cs respondsToSelector:sel_registerName("authorizationStatusForEntityType:")] && ((NSInteger (*)(id, SEL, NSInteger))objc_msgSend)(cs, sel_registerName("authorizationStatusForEntityType:"), 0) == 0) {
+        dispatch_semaphore_t s = dispatch_semaphore_create(0);
+        id st = [[cs alloc] init];
+        void (^done)(BOOL, NSError *) = ^(BOOL ok, NSError *e) { dispatch_semaphore_signal(s); };
+        ((void (*)(id, SEL, NSInteger, id))objc_msgSend)(st, sel_registerName("requestAccessForEntityType:completionHandler:"), 0, done);
+        dispatch_semaphore_wait(s, DISPATCH_TIME_FOREVER);
+    }
+}
 int main(int argc, char **argv) { @autoreleasepool {
     if (argc < 3) return 2;
     FILE *out = fopen(argv[2], "w"); if (!out) return 2;
     BOOL setup = !strcmp(argv[1], "setup");
+    ask();
     ABAddressBook *ab = [ABAddressBook sharedAddressBook];
     if (!ab) { fprintf(out, "FAIL no address book access\n"); return 1; }
     int gone = 0;
@@ -89,18 +117,24 @@ cat > "$A/Contents/Info.plist" <<'P'
 <key>CFBundleName</key><string>dmgate-PIM</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>LSUIElement</key><true/>
+<key>NSContactsUsageDescription</key><string>The dark mode gate makes and removes its own test contacts.</string>
+<key>NSCalendarsUsageDescription</key><string>The dark mode gate makes and removes its own test events.</string>
 </dict></plist>
 P
 codesign -f -s - -i dev.mavergreen.dmgate-PIM "$A" 2>/dev/null || { echo "pim: signing failed" >&2; exit 1; }
-# the standing grant, matched to the identifier (any build satisfies it)
-echo 'identifier "dev.mavergreen.dmgate-PIM"' | csreq -r- -b "$W/req.bin" || exit 1
-HEX=$(xxd -p "$W/req.bin" | tr -d '\n')
-DB="$HOME/Library/Application Support/com.apple.TCC/TCC.db"
-for svc in kTCCServiceAddressBook kTCCServiceCalendar; do
-    sqlite3 "$DB" "insert or replace into access values('$svc','dev.mavergreen.dmgate-PIM',0,1,1,X'$HEX')" || exit 1
-done
+fi
+# the standing grant, matched to the identifier (any build satisfies it);
+# 10.14 refuses the write, and the app asks instead
+if [ -z "${PIM_APP:-}" ]; then
+    echo 'identifier "dev.mavergreen.dmgate-PIM"' | csreq -r- -b "$W/req.bin" || exit 1
+    HEX=$(xxd -p "$W/req.bin" | tr -d '\n')
+    DB="$HOME/Library/Application Support/com.apple.TCC/TCC.db"
+    for svc in kTCCServiceAddressBook kTCCServiceCalendar; do
+        sqlite3 "$DB" "insert or replace into access values('$svc','dev.mavergreen.dmgate-PIM',0,1,1,X'$HEX')" || exit 1
+    done
+fi
 open -g "$A" --args "$mode" "$W/result"
-n=0; while [ ! -s "$W/result" ] && [ $n -lt 30 ]; do sleep 0.5; n=$((n+1)); done
+n=0; while [ ! -s "$W/result" ] && [ $n -lt $(( ${PIM_WAIT:-15} * 2 )) ]; do sleep 0.5; n=$((n+1)); done
 [ -s "$W/result" ] || { echo "pim: $mode got no answer (a privacy prompt on screen?)" >&2; exit 1; }
 cat "$W/result" >&2
 grep -q '^ok' "$W/result"

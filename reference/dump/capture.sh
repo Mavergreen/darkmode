@@ -15,7 +15,8 @@ mkdir -p "$OUTDIR"
 ver="$(sw_vers -productVersion)"                 # e.g. 26.0  or  10.14.6
 out="$OUTDIR/macos-${ver}.dark"
 
-clang -framework Cocoa -o /tmp/refdump "$DIR/refdump.m"
+# Apple's clang: the PATH clang may be the 10.9 cross compiler
+/usr/bin/clang -framework Cocoa -o /tmp/refdump "$DIR/refdump.m"
 /tmp/refdump > "$out"
 
 echo "wrote $out"

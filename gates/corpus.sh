@@ -11,6 +11,9 @@
 #   corpus/generic.corpus.in as generic-<bundle-id> (a missing capture there
 #   is reported, not a failure)
 #   sh gates/corpus.sh --report <results-dir> [<app>...] the host half again
+#   sh gates/corpus.sh --native <out-dir> [<app>...]   on a 10.14+ Mac, no VM:
+#   the corpus under the system's own Dark Mode, scored into the apps
+#   reference (gates/native.sh)
 # <app> is gates/corpus/<app>.corpus (format: gates/vm/steps.sh). Needs our
 # turn on the VM: MIP installed and switched on, else exit 3 with the VM
 # untouched. On the VM: every fixture's teardown and rm -rf /tmp/dmgate first
@@ -33,6 +36,7 @@ BASELINE=${BASELINE:-$CORPUS_DIR/baseline.txt}
 VM=${VM:-mavericks}
 usage() { sed -n '3,8p' "$0" | sed 's/^# //' >&2; exit 2; }
 
+[ "${1:-}" = --native ] && { shift; exec sh "$G/native.sh" "$@"; }
 mode=check dry=0 report= worse_app= worse_reason= apps= probe= generic= switching=
 while [ $# -gt 0 ]; do
     case $1 in

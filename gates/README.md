@@ -12,7 +12,10 @@ gates:
   apps in known-challenging states, every window captured light, dark and
   light again, scored for faults, and held to a baseline that only goes down.
 
-Native Dark Mode on the host is the oracle: rules are proved there
+Native Mojave (10.14) Dark Mode is the oracle, for controls and colours as
+for whole apps (since 2026-12-09; the host's modern macOS before that, and
+now only where Mojave can't answer): what it measured is in
+`../reference/mojave-10.14/`. Rules are proved against native
 (`reference.sh`), never copied by hand.
 
 ## The loop

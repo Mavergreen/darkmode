@@ -107,6 +107,13 @@ NSBitmapImageRep *gate_render(NSView *v) {
         bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES isPlanar:NO
         colorSpaceName:NSDeviceRGBColorSpace bytesPerRow:0 bitsPerPixel:0] autorelease];
     [r setSize:b.size];
-    [v cacheDisplayInRect:b toBitmapImageRep:r];
+    /* not cacheDisplayInRect:toBitmapImageRep: — on 10.14 it writes a rep made
+       this way with its bytes out of order (0.5 grey reads 128 128 255 128) */
+    NSGraphicsContext *g = [NSGraphicsContext graphicsContextWithBitmapImageRep:r];
+    [NSGraphicsContext saveGraphicsState];
+    [NSGraphicsContext setCurrentContext:g];
+    [v displayRectIgnoringOpacity:b inContext:g];
+    [g flushGraphics];
+    [NSGraphicsContext restoreGraphicsState];
     return r;
 }

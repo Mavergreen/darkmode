@@ -5,7 +5,8 @@
 # The search list is read whole (paths with spaces kept) and only appended to.
 set -e
 K=$HOME/Library/Keychains/dmgate-Keychain.keychain
-[ -f "$K" ] || security create-keychain -p dmgate "$K"
+# 10.12 and later keep it on disk as $K-db
+[ -f "$K" ] || [ -f "$K-db" ] || security create-keychain -p dmgate "$K"
 security unlock-keychain -p dmgate "$K"
 security add-generic-password -a dmgate -s dmgate-item -l dmgate-item -w dmgate -U "$K"
 out=$(security list-keychains -d user)

@@ -17,5 +17,5 @@ case $out in
         IFS=$old
         [ $# -gt 0 ] && security list-keychains -d user -s "$@" ;;
 esac
-[ -f "$K" ] && security delete-keychain "$K"
+{ [ -f "$K" ] || [ -f "$K-db" ]; } && security delete-keychain "$K"   # $K-db on 10.12 and later
 exit 0
