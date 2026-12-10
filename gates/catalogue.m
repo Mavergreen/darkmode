@@ -12,7 +12,7 @@
    gates/reference.sh on the host and it_catalogue on the VM.
    The CoreUI widgets the entries draw, for corpus.sh's WIDGET report (a
    widget an app draws that is not listed here is a candidate entry): */
-/* widgets: pushbutton kCUIWidgetButtonRoundHelp popupbutton combobox segmentedbutton kCUIWidgetFrameColorWell kCUIWidgetButtonComboBoxTextured kCUIWidgetButtonPopUpTextured kCUIWidgetButtonSegmentedSCurve */
+/* widgets: pushbutton kCUIWidgetButtonRoundHelp popupbutton combobox segmentedbutton kCUIWidgetFrameColorWell kCUIWidgetButtonComboBoxTextured kCUIWidgetButtonPopUpTextured kCUIWidgetButtonSegmentedSCurve slider */
 
 #define AT(n, fx, fy, dx, dy)               { n, GATE_AT, fx, fy, dx, dy, 0, 0, 0, 0 }
 #define RECT(n, m, fx, fy, dx, dy, fw, fh, dw, dh) { n, m, fx, fy, dx, dy, fw, fh, dw, dh }
@@ -50,6 +50,11 @@ static NSView *popup(void) {
     NSPopUpButton *p = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(0, 0, 100, 22) pullsDown:NO];
     small(p); [p addItemWithTitle:@"H"];
     return p;
+}
+static NSView *slider(void) {
+    NSSlider *s = [[NSSlider alloc] initWithFrame:NSMakeRect(0, 0, 200, 21)];
+    [s setMinValue:0]; [s setMaxValue:1]; [s setDoubleValue:0.2];
+    return s;
 }
 static NSView *combo(CGFloat h, BOOL sm) {
     NSComboBox *c = [[NSComboBox alloc] initWithFrame:NSMakeRect(0, 0, 70, h)];
@@ -261,14 +266,16 @@ static void gate_draw_widget(CGContextRef c, CGRect f, NSString *widget) {
 
 int gate_catalogue(const gate_entry **out) {
     static gate_entry cat[] = {
+        /* control faces (push, help, pop-up, combo button, segments): Mojave's
+           are all 25% white over the window, 0.396 over 0.196 */
         { "button.push", nil,
           { AT("face", 0, 0.5, 12, 0), AT("corner", 0, 0, 1, 1), AT("below", 0.5, 1, 0, -1) },
-          { { "face ~ over(surface, 0.07) +- 0.05", NULL },
+          { { "face ~ over(surface, 0.25) +- 0.05", NULL },
             { "corner ~ surface +- 0.03", "10.9's bezel shape, not the whole frame" },
             { "below < 0.3", NULL } } },
         { "button.help", nil,
           { AT("face", 0, 0.5, 5, 0), RECT("glyph", GATE_BRIGHTEST, 0, 0, 8, 7, 1, 1, -16, -14), AT("corner", 0, 0, 1, 1) },
-          { { "face < 0.3", NULL },
+          { { "face ~ over(surface, 0.25) +- 0.05", NULL },
             { "glyph > face + 0.3", NULL },
             { "corner ~ surface +- 0.03", "10.9's round shape, not the whole frame" } } },
         /* legacy scroll bars sit on content (textBackgroundColor), which we draw
@@ -288,26 +295,31 @@ int gate_catalogue(const gate_entry **out) {
         { "popup.small", nil,
           { AT("face", 0.5, 0.5, 0, 0), RECT("title", GATE_BRIGHTEST, 0, 0, 6, 4, 0, 0, 20, 14),
             AT("corner", 0, 0, 1, 1), RECT("arrows", GATE_BRIGHTEST, 1, 0, -18, 3, 0, 0, 14, 16) },
-          { { "face ~ over(surface, 0.07) +- 0.05", NULL }, { "title > face + 0.4", NULL },
+          { { "face ~ over(surface, 0.25) +- 0.05", NULL }, { "title > face + 0.4", NULL },
             { "corner ~ surface +- 0.03", "10.9's rounded bezel, not the whole frame" },
             { "arrows > face + 0.3", NULL } } },
         { "combo.small", nil,
           { AT("field", 0, 0.5, 30, 0), RECT("text", GATE_BRIGHTEST, 0, 0, 2, 4, 0, 0, 22, 14),
-            AT("button", 1, 0.5, -4, 0), RECT("arrow", GATE_BRIGHTEST, 1, 0, -14, 4, 0, 0, 10, 14) },
-          { { "field < surface - 0.01", NULL }, { "field > 0.05", NULL }, { "text > field + 0.4", NULL },
-            { "button < 0.35", NULL }, { "arrow > button + 0.3", NULL } } },
+            AT("button", 1, 0.5, -6, 0), RECT("arrow", GATE_BRIGHTEST, 1, 0, -14, 4, 0, 0, 10, 14) },
+          /* Mojave's field: 5% white over the window, 0.235 over 0.196 */
+          { { "field ~ over(surface, 0.05) +- 0.03", NULL }, { "text > field + 0.4", NULL },
+            { "button ~ over(surface, 0.25) +- 0.05", NULL }, { "arrow > button + 0.3", NULL } } },
         { "combo.19pt", nil,
           { AT("field", 0, 0.5, 30, 0), RECT("text", GATE_BRIGHTEST, 0, 0, 2, 3, 0, 0, 22, 13) },
           { { "field < 0.3", NULL }, { "text > field + 0.4", NULL } } },
         { "segment.small.selectone", nil,
           { AT("selected", 0, 0.5, 8, 0), AT("unselected", 0, 0.5, 88, 0),
             RECT("glyph", GATE_BRIGHTEST, 0, 0, 92, 4, 0, 0, 22, 14) },
-          { { "unselected ~ over(surface, 0.07) +- 0.05", NULL },
-            { "selected ~ over(surface, 0.195) +- 0.06", NULL },
+          /* selected, in a window that is not key: grey, half white over the
+             window, 0.600 over 0.196 */
+          { { "unselected ~ over(surface, 0.25) +- 0.05", NULL },
+            { "selected ~ over(surface, 0.5) +- 0.06", NULL },
             { "glyph > unselected + 0.4", NULL } } },
         { "segment.textured.selectany", nil,
           { AT("face", 0, 0.5, 88, 0), RECT("glyph", GATE_BRIGHTEST, 0, 0, 92, 2, 0, 0, 22, 13) },
-          { { "face < 0.35", NULL }, { "glyph > 0.75", NULL } } },
+          /* its glyphs, in a window that is not key: Mojave dims them (0.545
+             on a 0.396 face) */
+          { { "face ~ over(surface, 0.25) +- 0.05", NULL }, { "glyph > face + 0.1", NULL } } },
         /* unchecked: the box's middle, against the window around it.
            Native: a well a step lighter than the window, 0.204 over 0.118 */
         { "checkbox", nil,
@@ -349,18 +361,18 @@ int gate_catalogue(const gate_entry **out) {
           "combo.small", "kCUIWidgetButtonComboBoxTextured-normal" },
         { "popup.textured", nil,
           { AT("face", 0.5, 0.5, 0, 0), RECT("arrows", GATE_BRIGHTEST, 0.84, 0.15, 0, 0, 0.12, 0.7, 0, 0) },
-          { { "face ~ over(surface, 0.07) +- 0.05", "pinned artwork; relations from popup.small" },
+          { { "face ~ over(surface, 0.25) +- 0.05", "pinned artwork; relations from popup.small" },
             { "arrows > face + 0.3", "pinned artwork; relations from popup.small" } },
           "popup.small", "kCUIWidgetButtonPopUpTextured-normal" },
         { "segment.scurve", nil,
           { AT("face", 0.5, 0.5, 0, 0) },
-          { { "face ~ over(surface, 0.07) +- 0.05", "pinned artwork; relations from segment.small.selectone" } },
+          { { "face ~ over(surface, 0.25) +- 0.05", "pinned artwork; relations from segment.small.selectone" } },
           "segment.small.selectone", "kCUIWidgetButtonSegmentedSCurve-normal" },
         /* an empty search field (Mail's, Calendar's, Contacts' toolbars):
            its well past the magnifier, and its frame's lower edge */
         { "searchfield", nil,
           { AT("well", 0.6, 0.5, 0, 0), AT("edge", 0.6, 1, 0, -1) },
-          { { "well < surface - 0.01", NULL }, { "well > 0.05", NULL } } },
+          { { "well ~ over(surface, 0.05) +- 0.03", NULL } } },   /* as combo.small's field */
         /* windows, not key: probes from the frame's top left, in points. Native's
            bar is the window's own grey, and a title in a window that is not key
            is dim (tertiary-label-like): visible, well short of a key title */
@@ -405,6 +417,18 @@ int gate_catalogue(const gate_entry **out) {
         { "dock.shelf", nil,
           { AT("shelf", 0.5, 0.5, 0, 0) },
           { { "shelf < 0.35", "the Dock's shelf is dark in dark (dm.dock.v1; provisional values)" } } },
+        /* a slider (System Preferences' volumes), its knob near the left: the
+           track's centre line past the knob, and the knob. Mojave's Sound pane
+           (reference/mojave-10.14/apps/sysprefs/sound): a groove 14% white over
+           the window (0.33 over 0.22), a light knob (0.80) */
+        { "slider", nil,
+          { AT("track", 0.75, 0.5, 0, 0), RECT("knob", GATE_BRIGHTEST, 0.25, 0, -6, 2, 0, 1, 12, -4) },
+          { { "track ~ over(surface, 0.14) +- 0.05", NULL }, { "knob > track + 0.3", NULL } } },
+        /* textured segments with one selected (Finder's view switcher): the
+           selected segment's face, and an unselected one's */
+        { "segment.textured.selectone", nil,
+          { AT("selected", 0, 0.5, 6, 0), AT("unselected", 0, 0.5, 88, 0) },
+          { { "selected > unselected + 0.1", NULL } } },
     };
     static int ready;
     if (!ready) {
@@ -448,6 +472,8 @@ int gate_catalogue(const gate_entry **out) {
         cat[37].build = [^NSView *{ return [[GateMenuBarView alloc] initWithFrame:NSMakeRect(0, 0, 120, 22)]; } copy];
         cat[38].build = [^NSView *{ return [[GateStatusCellView alloc] initWithFrame:NSMakeRect(0, 0, 24, 22)]; } copy];
         cat[39].build = [^NSView *{ return [[GateDockShelfView alloc] initWithFrame:NSMakeRect(0, 0, 300, 43)]; } copy];
+        cat[40].build = [^NSView *{ return slider(); } copy];
+        cat[41].build = [^NSView *{ return segments(17, NSSegmentStyleTexturedRounded, NSSegmentSwitchTrackingSelectOne, 0); } copy];
         ready = 1;
     }
     *out = cat;

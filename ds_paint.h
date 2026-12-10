@@ -7,9 +7,11 @@ typedef enum {
     DS_TREAT_PASS = 0,   /* leave the real CUIDraw result untouched */
     DS_TREAT_SURFACE,    /* opaque dark fill (window/tabpane/toolbar/bottom bar) */
     DS_TREAT_CONTROL,    /* dark rounded fill + hairline border (buttons/tabs/popup) */
-    DS_TREAT_FIELD,      /* dark fill + border (text/search fields, well) */
+    DS_TREAT_FIELD,      /* a well a step over the window + border (round/search fields, well) */
     DS_TREAT_RELIGHT,    /* CoreUI's own artwork, lightness mapped dark (push/help buttons) */
-    DS_TREAT_CORNER      /* flat, a step over the content (the corner between legacy scrollers) */
+    DS_TREAT_CORNER,     /* flat, a step over the content (the corner between legacy scrollers) */
+    DS_TREAT_HEADER,     /* dark fill + border (a list's header row) */
+    DS_TREAT_TEXTFIELD   /* the window's grey + border (a square text field's bezel) */
 } ds_treatment_t;
 
 /* Pure: CoreUI widget name -> treatment. NULL/unknown -> DS_TREAT_PASS. */

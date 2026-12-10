@@ -36,25 +36,32 @@
 # accepted worse 2026-11-29 textedit: ruler now dark with light marks; its digits still draw dim (queued)
 # accepted worse 2026-11-29 finder: restore 0.0155 alternates between the icon and list scenarios run to run
 # accepted worse 2026-11-29 finder: restore 0.0155 alternates between the icon and list scenarios run to run
-activitymonitor launch Activity_Monitor_(My_Processes) light_area=0.0240 low_contrast_text=0.3013 restore=0.0372 crash=0
-calendar month Calendar light_area=0.0006 low_contrast_text=0.0753 restore=0.0022 crash=0
-calendar week Calendar light_area=0.0006 low_contrast_text=0.0730 restore=0.0365 crash=0
-contacts card All_Contacts_(1_card) light_area=0.0292 low_contrast_text=0.1523 restore=0.0074 crash=0
-crashdialog dialog win1 light_area=0.0037 low_contrast_text=0.0077 restore=0.0000 crash=0
-dictionary entry Dictionary light_area=0.0017 low_contrast_text=0.0027 restore=0.0000 crash=0
-finder column home light_area=0.0079 low_contrast_text=0.0537 restore=0.5686 crash=0
-finder icon home light_area=0.0539 low_contrast_text=0.1968 restore=0.0155 crash=0
-finder list home light_area=0.0074 low_contrast_text=0.0229 restore=0.0155 crash=0
-fontbook launch Font_Book light_area=0.0009 low_contrast_text=0.1483 restore=0.0515 crash=0
-keychain list Keychain_Access light_area=0.0013 low_contrast_text=0.0133 restore=0.0000 crash=0
-mail launch Inbox light_area=0.0002 low_contrast_text=0.5534 restore=0.0016 crash=0
-messages launch Messages light_area=0.0055 low_contrast_text=0.1919 restore=0.0000 crash=0
-preview image Wave.jpg light_area=0.0007 low_contrast_text=0.9911 restore=0.0000 crash=0
-sysprefs dock Dock light_area=0.0061 low_contrast_text=0.1721 restore=0.0000 crash=0
-sysprefs general General light_area=0.0047 low_contrast_text=0.0129 restore=0.0000 crash=0
-sysprefs grid System_Preferences light_area=0.0192 low_contrast_text=0.0854 restore=0.0000 crash=0
-sysprefs sound Sound light_area=0.0023 low_contrast_text=0.0443 restore=0.1093 crash=0
-textedit new Untitled light_area=0.0043 low_contrast_text=0.2213 restore=0.0000 crash=0
-textedit new Untitled_2 light_area=0.0034 low_contrast_text=0.1294 restore=0.0000 crash=0
-textedit save Untitled light_area=0.0043 low_contrast_text=0.2213 restore=0.0000 crash=0
-textedit save Untitled_2 light_area=0.0079 low_contrast_text=0.1039 restore=0.0119 crash=0
+# accepted worse 2026-12-09 textedit: control faces now Mojave's 25% white (gates/catalogue.m), so the back window's low_contrast_text rose 0.2213->0.3725; native Mojave's own is 0.5794 (reference/mojave-10.14/apps-macos-10.14.6.txt). Scores from a VM without Quartz Extreme
+# accepted worse 2026-12-09 finder: Mojave's control faces and fields (step 2); low_contrast_text up but under native Mojave's in every view (column 0.0758 vs 0.1077, icon 0.2302 vs 0.2636, list 0.0424 vs 0.0770); this VM's home folder holds other files than the baseline's VM's
+# accepted worse 2026-12-09 sysprefs: Mojave's control faces and fields (step 2); general 0.0232 and dock under native's; sound 0.1039 over native's 0.0829 by its own two faults, queued: the Sound pane's volume sliders draw their own light grooves (a custom cell, not CoreUI's slider) and its speaker icons stay dim grey
+# accepted worse 2026-12-09 activitymonitor: restore 0.0372->0.0454 is live content (the CPU graph moves between captures): native Mojave's own restore is 0.0465
+# accepted worse 2026-12-09 calendar: Mojave's control faces (step 2): week low_contrast_text 0.0730->0.0879, native Mojave's 0.6415
+# accepted worse 2026-12-09 crashdialog: Mojave's lighter button faces (step 2): low_contrast_text 0.0077->0.0352 is the dark right edge 10.9's bezel leaves on Report and Reopen, and the warning icon's mark; no native reference (Mojave shows no crash dialog)
+# accepted worse 2026-12-09 dictionary: low_contrast_text 0.0027->0.0103, native Mojave's 0.0139
+activitymonitor launch Activity_Monitor_(My_Processes) light_area=0.0001 low_contrast_text=0.2150 restore=0.0454 switch=0.0454 crash=0
+calendar month Calendar light_area=0.0001 low_contrast_text=0.0618 restore=0.0000 switch=0.0000 crash=0
+calendar week Calendar light_area=0.0001 low_contrast_text=0.0879 restore=0.0000 switch=0.0000 crash=0
+contacts card All_Contacts_(1_card) light_area=0.0258 low_contrast_text=0.1429 restore=0.0074 switch=0.0132 crash=0
+crashdialog dialog win1 light_area=0.0025 low_contrast_text=0.0352 restore=0.0000 switch=0.0000 crash=0
+dictionary entry Dictionary light_area=0.0001 low_contrast_text=0.0103 restore=0.0000 switch=0.0333 crash=0
+finder column home light_area=0.0027 low_contrast_text=0.0758 restore=0.0000 switch=0.0056 crash=0
+finder icon home light_area=0.0296 low_contrast_text=0.2302 restore=0.0000 switch=0.0085 crash=0
+finder list home light_area=0.0008 low_contrast_text=0.0423 restore=0.0000 switch=0.0015 crash=0
+fontbook launch Font_Book light_area=0.0000 low_contrast_text=0.0972 restore=0.0019 switch=0.0020 crash=0
+keychain list Keychain_Access light_area=0.0013 low_contrast_text=0.0085 restore=0.0000 switch=0.0001 crash=0
+mail launch Inbox light_area=0.0001 low_contrast_text=0.3861 restore=0.0016 switch=0.0017 crash=0
+messages launch Messages light_area=0.0039 low_contrast_text=0.0629 restore=0.0000 switch=0.0001 crash=0
+preview image Wave.jpg light_area=0.0007 low_contrast_text=0.3846 restore=0.0000 switch=0.0276 crash=0
+sysprefs dock Dock light_area=0.0017 low_contrast_text=0.1480 restore=0.0001 switch=0.0001 crash=0
+sysprefs general General light_area=0.0016 low_contrast_text=0.0232 restore=0.0000 switch=0.0000 crash=0
+sysprefs grid System_Preferences light_area=0.0129 low_contrast_text=0.0742 restore=0.0000 switch=0.0000 crash=0
+sysprefs sound Sound light_area=0.0014 low_contrast_text=0.1039 restore=0.0000 switch=0.0000 crash=0
+textedit new Untitled light_area=0.0012 low_contrast_text=0.3725 restore=0.0000 switch=0.0000 crash=0
+textedit new Untitled_2 light_area=0.0005 low_contrast_text=0.1346 restore=0.0000 switch=0.0000 crash=0
+textedit save Untitled light_area=0.0012 low_contrast_text=0.3725 restore=0.0000 switch=0.0000 crash=0
+textedit save Untitled_2 light_area=0.0044 low_contrast_text=0.0826 restore=0.0013 switch=0.0073 crash=0

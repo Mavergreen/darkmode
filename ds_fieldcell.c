@@ -1,6 +1,7 @@
 #include "ds_fieldcell.h"
 #include "ds_syscolor.h"
 #include "ds_palette.h"
+#include "ds_color.h"
 #include <objc/runtime.h>
 #include <objc/message.h>
 #include <ApplicationServices/ApplicationServices.h>
@@ -25,15 +26,29 @@ static int is_literal_white(id c) {
 static id text_bg(void) {
     return ((id (*)(Class, SEL))objc_msgSend)(objc_getClass("NSColor"), sel_registerName("textBackgroundColor"));
 }
+/* A combo box's field: Mojave's is the well, a step lighter than the window
+   (0.235 over 0.196, as a search field's), not the darker textBackgroundColor
+   the cell keeps. While drawing dark, a combo box cell with a system
+   background, or literal white, answers the well (ds_paint draws its bezel's
+   field part the same), so the field is one colour. Only combo boxes: a
+   plain text field answering a dark RGB colour here turns its placeholder
+   and disabled text bright (AppKit takes a cell on a dark background to want
+   light text; it_textfield). */
+static id named(const char *sel) {
+    return ((id (*)(Class, SEL))objc_msgSend)(objc_getClass("NSColor"), sel_registerName(sel));
+}
+static id cell_bg(id self, id c) {
+    if (!ds_syscolor_resolving()) return c;
+    int white = is_literal_white(c);
+    Class combo = objc_getClass("NSComboBoxCell");
+    if ((white || c == text_bg() || c == named("controlBackgroundColor")) && combo
+        && ((signed char (*)(id, SEL, Class))objc_msgSend)(self, sel_registerName("isKindOfClass:"), combo))
+        return ds_color(ds_col_well());
+    return white ? text_bg() : c;
+}
 static IMP o_secbg, o_tfbg;
-static id h_secbg(id self, SEL _cmd) {
-    id c = ((id (*)(id, SEL))o_secbg)(self, _cmd);
-    return ds_syscolor_resolving() && is_literal_white(c) ? text_bg() : c;
-}
-static id h_tfbg(id self, SEL _cmd) {
-    id c = ((id (*)(id, SEL))o_tfbg)(self, _cmd);
-    return ds_syscolor_resolving() && is_literal_white(c) ? text_bg() : c;
-}
+static id h_secbg(id self, SEL _cmd) { return cell_bg(self, ((id (*)(id, SEL))o_secbg)(self, _cmd)); }
+static id h_tfbg(id self, SEL _cmd)  { return cell_bg(self, ((id (*)(id, SEL))o_tfbg)(self, _cmd)); }
 int ds_fieldcell_on_literal_white(id cell) {
     if (!cell || !o_tfbg) return 0;
     if (!((signed char (*)(id, SEL))objc_msgSend)(cell, sel_registerName("drawsBackground"))) return 0;

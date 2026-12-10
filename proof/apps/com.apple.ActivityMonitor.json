@@ -11,10 +11,17 @@
     "class": "BoxView",
     "role": "adaptive"
    }
+  ],
+  "dm.appviews.fixed-getter.v1": [
+   {
+    "class": "LineGraphView",
+    "getter": "backgroundColor",
+    "role": "adaptive"
+   }
   ]
  },
  "findings": [],
  "driven": null,
  "verdict": "unproven",
- "date": "2026-11-29"
+ "date": "2026-12-09"
 }

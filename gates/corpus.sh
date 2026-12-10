@@ -204,9 +204,12 @@ leftovers
 
 OUT=${OUT:-${TMPDIR:-/tmp}/gates/corpus-$(date +%Y%m%d-%H%M%S)}
 mkdir -p "$OUT"
-(cd "$SRC" && git ls-files -co --exclude-standard -z | COPYFILE_DISABLE=1 tar --format ustar --no-xattrs --null -T - -cf -) |
+# --no-xattrs where this tar has it (bsdtar 3 adds xattrs to the archive);
+# 10.9's bsdtar 2.8.3 refuses it, and COPYFILE_DISABLE alone keeps it clean
+NOX=; tar --no-xattrs -cf - -T /dev/null >/dev/null 2>&1 && NOX=--no-xattrs
+(cd "$SRC" && git ls-files -co --exclude-standard -z | COPYFILE_DISABLE=1 tar --format ustar $NOX --null -T - -cf -) |
     ssh "$VM" 'mkdir -p /tmp/dmgate/src && tar xf - -C /tmp/dmgate/src' || failed "upload failed"
-(cd "$CORPUS_DIR" && COPYFILE_DISABLE=1 tar --format ustar --no-xattrs -cf - .) |
+(cd "$CORPUS_DIR" && COPYFILE_DISABLE=1 tar --format ustar $NOX -cf - .) |
     ssh "$VM" 'mkdir -p /tmp/dmgate/corpus && tar xf - -C /tmp/dmgate/corpus' || failed "upload failed"
 
 ssh "$VM" sh -s -- session "'$apps'" "'$fixtures'" "'$probe'" "'$switching'" "'${SWITCHES:-12} ${CAP:-30} ${MARGIN:-1.5} ${TRIES:-3} ${KEEP:-0}'" "'${MOMENTS-default}'" <<'REMOTE'

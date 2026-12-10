@@ -610,7 +610,12 @@ static void modal_cases(void) {
    for the run loop against the floor, the same windows simply drawn again
    in the mode switched to, in milliseconds. Drawing and floor are each the
    fastest of three rounds (the run least disturbed by the rest of the
-   system), and of the two ways, the one nearer its ceiling is reported. */
+   system), and of the two ways, the one nearer its ceiling is reported.
+   The floor marks every view dirty before it draws: 10.9 layer-backs scroll
+   views itself (responsive scrolling), and -[NSWindow display] leaves a
+   layer's contents as they were, so it would not draw the table again,
+   which a switch must. */
+static void dirty_all(NSView *v) { [v setNeedsDisplay:YES]; for (NSView *s in [v subviews]) dirty_all(s); }
 typedef struct { double set, draw, floor; } timing;
 static timing switch_ms(void) {
     NSMutableArray *ws = [NSMutableArray array];
@@ -634,7 +639,8 @@ static timing switch_ms(void) {
             if (d < draw[to_dark]) draw[to_dark] = d;
             wait_s(0.3);
             t0 = [NSDate date];
-            for (NSWindow *w in ws) [w display];
+            for (NSWindow *w in ws) dirty_all([[w contentView] superview]);
+            for (NSWindow *w in ws) [w displayIfNeeded];
             double f = -[t0 timeIntervalSinceNow] * 1000;
             if (f < floor_[to_dark]) floor_[to_dark] = f;
             wait_s(0.3);

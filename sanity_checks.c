@@ -133,13 +133,16 @@ int main(void) {
     /* the search field magnifier is a glyph: native look, never a painted box */
     assert(ds_treatment_for_widget("buttonsearchfieldfind") == DS_TREAT_PASS);
     /* table header bar: dark with thin dividers, as native (one widget per column) */
-    assert(ds_treatment_for_widget("listheader") == DS_TREAT_FIELD);
+    assert(ds_treatment_for_widget("listheader") == DS_TREAT_HEADER);
+    assert(ds_treatment_for_widget("textfield") == DS_TREAT_TEXTFIELD);
     assert(ds_treatment_for_widget("well") == DS_TREAT_FIELD);
     /* checkboxes and radio buttons: a face a step above the window, a light mark */
     assert(ds_treatment_for_widget("checkbox") == DS_TREAT_RELIGHT);
+    assert(ds_treatment_for_widget("slider") == DS_TREAT_RELIGHT);
+    assert(ds_treatment_for_widget("kCUIWidgetButtonSegmentedTextured") == DS_TREAT_RELIGHT);
     assert(ds_treatment_for_widget("kCUIWidgetScrollBarTrackCorner") == DS_TREAT_CORNER);
     assert(ds_treatment_for_widget("radiobutton") == DS_TREAT_RELIGHT);
-    assert(ds_treatment_for_widget("slider") == DS_TREAT_PASS);
+    assert(ds_treatment_for_widget("splitter") == DS_TREAT_PASS);
     assert(ds_treatment_for_widget(NULL) == DS_TREAT_PASS);
 
     /* palette sanity: dark surfaces, light text, opaque */

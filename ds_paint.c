@@ -19,12 +19,15 @@ ds_treatment_t ds_treatment_for_widget(const char *widget) {
     static const char *relight[] = { "pushbutton", "kCUIWidgetButtonRoundHelp", "popupbutton",
         "combobox", "segmentedbutton", "kCUIWidgetFrameColorWell", "kCUIWidgetButtonSegmentedSCurve",
         "kCUIWidgetButtonComboBoxTextured", "kCUIWidgetButtonPopUpTextured",
-        "kCUIWidgetButtonPopDownTextured", "checkbox", "radiobutton", (void *)0 };
+        "kCUIWidgetButtonPopDownTextured", "kCUIWidgetButtonSegmentedTextured", "checkbox", "radiobutton",
+        "slider", (void *)0 };
     static const char *field[] = {
-        "textfieldround", "textfield", "well", "listheader", (void *)0 };   /* buttonsearchfieldfind: native glyph */
+        "textfieldround", "well", (void *)0 };   /* buttonsearchfieldfind: native glyph */
     for (const char **p = surface; *p; ++p) if (strcmp(widget, *p) == 0) return DS_TREAT_SURFACE;
     for (const char **p = control; *p; ++p) if (strcmp(widget, *p) == 0) return DS_TREAT_CONTROL;
     for (const char **p = field;   *p; ++p) if (strcmp(widget, *p) == 0) return DS_TREAT_FIELD;
+    if (strcmp(widget, "listheader") == 0) return DS_TREAT_HEADER;
+    if (strcmp(widget, "textfield") == 0) return DS_TREAT_TEXTFIELD;
     for (const char **p = relight; *p; ++p) if (strcmp(widget, *p) == 0) return DS_TREAT_RELIGHT;
     if (strcmp(widget, "kCUIWidgetScrollBarTrackCorner") == 0) return DS_TREAT_CORNER;
     return DS_TREAT_PASS;
@@ -69,23 +72,64 @@ void ds_paint_widget(CFDictionaryRef options, CGContextRef ctx, CGRect frame) {
     switch (t) {
         case DS_TREAT_SURFACE: ds_fill(ctx, frame, ds_col_window()); break;
         case DS_TREAT_CONTROL: ds_fill_border(ctx, frame, ds_col_control(), ds_col_border()); break;
-        case DS_TREAT_FIELD:   ds_fill_border(ctx, frame, ds_col_field(),   ds_col_border()); break;
+        case DS_TREAT_FIELD:   ds_fill_border(ctx, frame, ds_col_well(),    ds_col_border()); break;
+        case DS_TREAT_HEADER:  ds_fill_border(ctx, frame, ds_col_field(),   ds_col_border()); break;
+        case DS_TREAT_TEXTFIELD: ds_fill_border(ctx, frame, ds_col_window(), ds_col_border()); break;
         case DS_TREAT_CORNER:  ds_fill(ctx, frame, ds_col_scroll_corner()); break;
         default: break;
     }
     CGContextRestoreGState(ctx);
 }
 
-/* Native Dark Mode (host DarkAqua): a push button's face is 7% white over the
-   window; its help glyph is light. Grey lightness L maps 1 -> FACE (the face),
+/* Native Dark Mode (Mojave): a push button's face is 25% white over the
+   window (0.396 over 0.196), as are pop-ups', combo boxes' and segments';
+   its help glyph is light. Grey lightness L maps 1 -> FACE (the face),
    with 10.9's light outline staying near it, and dark (a glyph) -> GLYPH. */
-/* selected: a selected segment, which native draws grey (0.290 on a 0.118 bar):
-   its colour dropped and the face lifted 0.1 above the unselected one. */
-/* mark: a checkbox's or radio button's, whose dark-grey core (about 0.2 at
-   10.9's 2x) maps to native's near-white mark, not only pure black. */
-static void relight_pixels(unsigned char *px, size_t n, int selected, int mark) {
-    const double face = ds_col_window().r + 0.07 * (1 - ds_col_window().r) + (selected ? 0.1 : 0),
-                 glyph = mark ? 0.92 : 0.85, knee = 0.5, full = mark ? 0.25 : 0;
+/* selected: a selected segment, which Mojave draws grey in a window that is
+   not key (0.600 on a 0.196 window, half white over it): its colour dropped. */
+/* Mojave's other faces, white over the window the same way: a checkbox's or
+   radio button's box 21% (0.369), checked or not; a colour well's frame 10%
+   (0.278); a textured combo box's field 8% (0.259); a slider's groove 14%
+   (System Preferences' Sound pane). */
+static double face_alpha(const char *widget, int selected, int mark) {
+    if (mark) return 0.21;
+    if (strcmp(widget, "kCUIWidgetFrameColorWell") == 0) return 0.10;
+    if (strcmp(widget, "kCUIWidgetButtonComboBoxTextured") == 0) return 0.08;
+    if (strcmp(widget, "slider") == 0) return 0.14;   /* a slider's groove: 0.33 over 0.22 */
+    return selected ? 0.5 : 0.25;
+}
+/* selected (not a mark): a selected segment's artwork has no glyph in it
+   (its label is drawn apart), and a textured one's is a dark translucent
+   face, which the drop-shadow rule below would erase: every pixel of it is
+   the selected face. */
+/* mark: a checkbox's or radio button's. Its dark-grey core (about 0.2 at
+   10.9's 2x), like a pop-up's arrows' (about 0.25), maps to the full glyph,
+   native's near-white, not only pure black. */
+/* Textured controls' artwork (pop-ups, S-curve segments) is a translucent
+   face, white at 32%, over the textured window's gradient: relit as it is, the
+   window shows through and the face comes out barely over it. Where the
+   face's most common alpha is well short of opaque, its alpha is scaled up by
+   that much: covered like an opaque face, its edges in proportion. */
+static double face_cover(const unsigned char *px, size_t n, double knee) {
+    size_t count[256] = { 0 };
+    for (size_t i = 0; i < n; i++, px += 4) {
+        if (px[3] < 3) continue;
+        if (knee < 0 || (px[0] + px[1] + px[2]) / 3.0 / px[3] >= knee) count[px[3]]++;
+    }
+    int mode = 0;
+    for (int k = 1; k < 256; k++) if (count[k] > count[mode]) mode = k;
+    double a = mode / 255.0;
+    return count[mode] && a > 0.05 && a < 0.7 ? 1 / a : 1;
+}
+/* A combo box's artwork is its field and its button in one: the field pure
+   white, the button a grey gradient under it. The field is the well (Mojave's
+   0.235, as a search field's), where the cell's own background, drawn inside
+   it, does not reach. well < 0: no field. */
+static void relight_pixels(unsigned char *px, size_t n, double alpha, double well, int selected, int mark) {
+    const double face = ds_col_window().r + alpha * (1 - ds_col_window().r),
+                 glyph = mark ? 0.92 : 0.85, knee = 0.5, full = 0.25;
+    const int flat = selected && !mark;
+    const double cover = face_cover(px, n, flat ? -1 : knee);
     for (size_t i = 0; i < n; i++, px += 4) {
         double a = px[3] / 255.0;
         if (a < 0.01) continue;
@@ -93,9 +137,16 @@ static void relight_pixels(unsigned char *px, size_t n, int selected, int mark) 
         double mx = r > g ? (r > b ? r : b) : (g > b ? g : b), mn = r < g ? (r < b ? r : b) : (g < b ? g : b);
         if (mx - mn > 0.15 && !selected) continue;                  /* coloured: the default button's blue */
         double L = (r + g + b) / 3;
+        if (flat) {   /* a selected segment: all face */
+            if (cover > 1) { a = a * cover > 1 ? 1 : a * cover; px[3] = (unsigned char)(a * 255 + 0.5); }
+            px[0] = px[1] = px[2] = (unsigned char)(face * a * 255 + 0.5);
+            continue;
+        }
         if (L < 0.35 && a < 0.7) { px[0] = px[1] = px[2] = px[3] = 0; continue; }   /* 10.9's drop shadow */
-        double o = L >= knee ? face + (1 - L) * 0.2                  /* face and outline */
+        double o = well >= 0 && L >= 0.995 ? well                   /* a combo box's field */
+                 : L >= knee ? face + (1 - L) * 0.2                  /* face and outline */
                              : face + 0.1 + (L <= full ? 1 : (knee - L) / (knee - full)) * (glyph - face - 0.1);   /* glyph */
+        if (L >= knee && cover > 1) { a = a * cover > 1 ? 1 : a * cover; px[3] = (unsigned char)(a * 255 + 0.5); }
         unsigned char v = (unsigned char)(o * a * 255 + 0.5);
         px[0] = px[1] = px[2] = v;
     }
@@ -145,13 +196,15 @@ int ds_paint_relight(ds_cuidraw_fn real, void *renderer, CGRect frame, CGContext
     if (!off) return 0;
     int st = real(renderer, frame, off, options, result);
     int selected = 0, mark = strcmp(widget, "checkbox") == 0 || strcmp(widget, "radiobutton") == 0;
-    if (strcmp(widget, "segmentedbutton") == 0 || mark) {   /* a selected segment, a checked box */
+    if (strcmp(widget, "segmentedbutton") == 0 || strcmp(widget, "kCUIWidgetButtonSegmentedSCurve") == 0
+        || strcmp(widget, "kCUIWidgetButtonSegmentedTextured") == 0 || mark) {   /* a selected segment, a checked box */
         CFNumberRef v = (CFNumberRef)CFDictionaryGetValue(options, CFSTR("value"));
         long on = 0;
         if (v && CFGetTypeID(v) == CFNumberGetTypeID()) CFNumberGetValue(v, kCFNumberLongType, &on);
         selected = on != 0;
     }
-    relight_pixels((unsigned char *)CGBitmapContextGetData(off), (size_t)dr.size.width * (size_t)dr.size.height, selected, mark);
+    relight_pixels((unsigned char *)CGBitmapContextGetData(off), (size_t)dr.size.width * (size_t)dr.size.height,
+                   face_alpha(widget, selected, mark), strcmp(widget, "combobox") == 0 ? ds_col_well().r : -1, selected, mark);
     CGImageRef img = CGBitmapContextCreateImage(off);
     CGContextRelease(off);
     if (status) *status = st;

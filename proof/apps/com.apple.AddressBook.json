@@ -11,11 +11,16 @@
     "class": "ABColoredView",
     "getter": "backgroundColor",
     "role": "adaptive"
+   },
+   {
+    "class": "ABCleanSplitView",
+    "getter": "dividerColor",
+    "role": "separator"
    }
   ]
  },
  "findings": [],
  "driven": null,
  "verdict": "unproven",
- "date": "2026-11-29"
+ "date": "2026-12-09"
 }

@@ -262,7 +262,10 @@ mkdir -p "$T/bin"
 cat > "$T/bin/ssh" <<'S'
 #!/bin/sh
 echo "ARGS $*" >> "$STUB_LOG"
-sed 's/^/IN /' >> "$STUB_LOG"
+case "$*" in
+  *"tar xf"*) cat > /dev/null ;;   # an upload: its archive (this tree, corpus.sh among it) is not logged
+  *) sed 's/^/IN /' >> "$STUB_LOG" ;;
+esac
 case "$*" in
   *"-- mip-turn"*) [ -n "${STUB_SWITCH:-}" ] && exit 3; exit 0 ;;
   *"-- session"*) [ -n "${STUB_DROP:-}" ] && exit 255; exit 0 ;;
