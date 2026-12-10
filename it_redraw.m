@@ -69,7 +69,7 @@ int main(int argc, char **argv) { @autoreleasepool {
     class_addMethod(dv, @selector(updateDateFieldAnimated:), (IMP)day_make, "v20@0:8c16");
     objc_registerClassPair(dv);
     it_fixes("it_redraw", @{   /* Calendar's record's rows */
-        @"dm.layerbg.prefix.v1": @[ @{ @"prefix": @"CalUI", @"sentinel": @"CalUILayerBackedView", @"role": @"adaptive" } ],
+        @"dm.layerbg.prefix.v2": @[ @{ @"prefix": @"CalUI", @"sentinel": @"CalUILayerBackedView", @"role": @"adaptive" } ],
         @"dm.appviews.imaged-text.v1": @[ @{ @"class": @"CalUIMonthDayView", @"bg": @"backgroundColor", @"text": @"dateStringColor",
                                              @"refresh": @"updateDateFieldAnimated:", @"role": @"adaptive" } ] });
     const char *lib = argc > 1 ? argv[1] : "./darkmode.dylib";

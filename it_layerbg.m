@@ -52,7 +52,7 @@ int main(void) {
         objc_registerClassPair(itl);
         NSDictionary *(^prow)(NSString *, NSString *, NSString *) = ^NSDictionary *(NSString *p, NSString *s, NSString *r) {
             return @{ @"prefix": p, @"sentinel": s, @"role": r }; };
-        it_fixes("it_layerbg", @{ @"dm.layerbg.prefix.v1": @[
+        it_fixes("it_layerbg", @{ @"dm.layerbg.prefix.v2": @[
             prow(@"NoSuch", @"NoSuchSentinelView", @"adaptive"),   /* an app update removed it: skipped */
             prow(@"CalUI", @"CalUILayerBackedView", @"adaptive"),
             prow(@"CalAnimatedSplitView", @"CalUILayerBackedView", @"adaptive"),
@@ -84,6 +84,11 @@ int main(void) {
         CALayer *divider = [CALayer layer];
         divider.backgroundColor = CGColorCreateGenericGray(0.878, 1);
         [sort.layer addSublayer:divider];
+        /* Notes' paper: a pattern on a listed layer */
+        NSView *paper = layered(cal, w);
+        { NSImage *tex = [[NSImage alloc] initWithSize:NSMakeSize(4, 4)];
+          [tex lockFocus]; [[NSColor colorWithCalibratedWhite:0.93 alpha:1] set]; NSRectFill(NSMakeRect(0, 0, 4, 4)); [tex unlockFocus];
+          paper.layer.backgroundColor = [[NSColor colorWithPatternImage:tex] CGColor]; }
         expect("light: a CalUI layer keeps its white", lum(cell) == 1);
 
         ds_set_active(1);
@@ -96,6 +101,9 @@ int main(void) {
         expect("dark: a grid-line grey stays lighter than the cell", lum(grey) > lum(cell));
         expect("dark: an already-dark colour is left alone", fabs(lum(dark) - 0.1) < 0.001);
         expect("dark: a plain NSView's layer is untouched", lum(plain) == 1);
+        { CGColorRef c = paper.layer.backgroundColor;
+          expect("dark: a listed layer's pattern (Notes' paper) is the role's flat dark",
+                 c && CGColorSpaceGetModel(CGColorGetColorSpace(c)) == kCGColorSpaceModelRGB && lum(paper) >= 0 && lum(paper) < 0.25); }
         {   /* ds_col_window: 0.16 in device RGB */
             CGColorRef c = recd.layer.backgroundColor;
             expect("dark: a prefix only the records name, in its role",

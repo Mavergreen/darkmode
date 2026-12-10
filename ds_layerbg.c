@@ -13,9 +13,9 @@
 
 /* View-class prefixes whose layer backgrounds are the app's fixed colours,
    each with a class whose presence says the app's code is loaded: fix
-   dm.layerbg.prefix.v1, rows {prefix, sentinel, role} from this app's record
+   dm.layerbg.prefix.v2, rows {prefix, sentinel, role} from this app's record
    (proof/apps/<bundle-id>.json, via ds_params). */
-#define PREFIX_FIX "dm.layerbg.prefix.v1"
+#define PREFIX_FIX "dm.layerbg.prefix.v2"
 static struct { const char *prefix, *sentinel, *role; } g_rows[DS_FIX_ROWS];
 static unsigned NROWS;
 static int g_live[DS_FIX_ROWS];   /* the row's sentinel was present at install */
@@ -72,7 +72,10 @@ static CGColorRef darkened(CGColorRef c, const char *role) {
     switch (CGColorSpaceGetModel(sp)) {
         case kCGColorSpaceModelMonochrome: in = (ds_rgba){ k[0], k[0], k[0], k[1] }; break;
         case kCGColorSpaceModelRGB:        in = (ds_rgba){ k[0], k[1], k[2], k[3] }; break;
-        default: return NULL;   /* patterns and the rest: as they are */
+        /* a pattern (Notes' paper): a texture over a light ground, taken as
+           white, so the layer goes the role's flat dark, as Mojave's notes are */
+        case kCGColorSpaceModelPattern: in = (ds_rgba){ 1, 1, 1, CGColorGetAlpha(c) }; break;
+        default: return NULL;   /* the rest: as they are */
     }
     if ((in.r + in.g + in.b) / 3 < 0.5) return NULL;
     /* the remap's values are display values, as the palette's: device RGB

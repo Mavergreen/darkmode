@@ -1,5 +1,7 @@
 #include "ds_occurrence.h"
 #include "ds_params.h"
+#include "ds_rebind.h"
+#include <dlfcn.h>
 #include "ds_remap.h"
 #include "ds_paint.h"      /* ds_is_active */
 #include <ApplicationServices/ApplicationServices.h>
@@ -122,6 +124,8 @@ typedef char rows_match[(sizeof g_imps / sizeof g_imps[0]) == NROWS ? 1 : -1];
 static void install_faders(void);
 static void install_so(void);
 static void install_imageviews(void);
+static void install_drawn(void);
+#define DRAWN_FIX "dm.occurrence.drawn-images.v1"   /* rows {class} */
 #define IMGVIEW_FIX "dm.occurrence.image-view.v1"   /* rows {class} */
 /* Each installed only in an app whose record lists it: Messages' light
    static images (dm.occurrence.static-image.v1), and Calendar's own drawing,
@@ -130,6 +134,7 @@ void ds_occurrence_install(void) {
     ds_params_load();
     if (ds_params_has("dm.occurrence.static-image.v1")) install_so();
     if (ds_params_rows(IMGVIEW_FIX)) install_imageviews();
+    if (ds_params_rows(DRAWN_FIX)) install_drawn();
     if (!ds_params_has("dm.occurrence.calendar.v1")) return;
     install_faders();
     Class gc = g_grid_orig ? 0 : objc_getClass("CalUIDayLayerGridlineView");
@@ -349,6 +354,76 @@ static void install_imageviews(void) {
         g_iv[i].orig = method_getImplementation(m);
         if (!class_addMethod(c, method_getName(m), (IMP)imp_iv_draw, method_getTypeEncoding(m)))
             method_setImplementation(m, (IMP)imp_iv_draw);
+    }
+}
+
+/* Views that paint their background from images of their own, light, with
+   NSDrawThreePartImage (Safari's address field, UnifiedField: its PNG caps and
+   fill, white with a grey edge): fix dm.occurrence.drawn-images.v1, rows
+   {class}. While a listed view's -drawRect: runs active, the three images it
+   hands NSDrawThreePartImage are their lightness-inverted copies (darkened():
+   hue and alpha kept), a dark field with a light edge; its own images never
+   change. Its -drawLayer:inContext:, if it is layer-backed, likewise. NSDrawThreePartImage is AppKit's, called through the app's stubs:
+   rebound (ds_rebind). */
+typedef void (*three_part_fn)(DSRect_, id, id, id, signed char, unsigned long, CGFloat, signed char);
+static three_part_fn g_three_part;
+static struct { const char *cls; IMP orig; } g_drawn[DS_FIX_ROWS];
+static unsigned NDRAWN;
+static int g_in_drawn;   /* main thread only, as drawing is */
+static void imp_drawn_draw(id self, SEL _cmd, DSRect_ r) {
+    IMP orig = 0;
+    for (unsigned i = 0; i < NDRAWN && !orig; i++) {
+        Class c = g_drawn[i].orig ? objc_getClass(g_drawn[i].cls) : 0;
+        if (c && MSG(signed char, id, SEL, Class)(self, sel_registerName("isKindOfClass:"), c)) orig = g_drawn[i].orig;
+    }
+    if (!orig) return;
+    g_in_drawn++;
+    ((void (*)(id, SEL, DSRect_))orig)(self, _cmd, r);
+    g_in_drawn--;
+}
+/* a layer-backed one (Safari's field is) draws through -drawLayer:inContext: */
+static IMP g_drawn_layer[DS_FIX_ROWS];
+static void imp_drawn_layer(id self, SEL _cmd, id layer, void *ctx) {
+    IMP orig = 0;
+    for (unsigned i = 0; i < NDRAWN && !orig; i++) {
+        Class c = g_drawn_layer[i] ? objc_getClass(g_drawn[i].cls) : 0;
+        if (c && MSG(signed char, id, SEL, Class)(self, sel_registerName("isKindOfClass:"), c)) orig = g_drawn_layer[i];
+    }
+    if (!orig) return;
+    g_in_drawn++;
+    ((void (*)(id, SEL, id, void *))orig)(self, _cmd, layer, ctx);
+    g_in_drawn--;
+}
+static void my_three_part(DSRect_ f, id a, id b, id c, signed char vert, unsigned long op, CGFloat frac, signed char flip) {
+    if (g_in_drawn && ds_is_active()) { a = darkened(a); b = darkened(b); c = darkened(c); }
+    g_three_part(f, a, b, c, vert, op, frac, flip);
+}
+static void install_drawn(void) {
+    for (unsigned i = 0; i < ds_params_rows(DRAWN_FIX) && NDRAWN < DS_FIX_ROWS; i++) {
+        const char *c = ds_params_get(DRAWN_FIX, i, "class");
+        unsigned k;
+        for (k = 0; k < NDRAWN && strcmp(g_drawn[k].cls, c ? c : ""); k++) {}
+        if (c && k == NDRAWN) g_drawn[NDRAWN++].cls = c;
+    }
+    if (!g_three_part) {
+        g_three_part = (three_part_fn)dlsym(RTLD_DEFAULT, "NSDrawThreePartImage");
+        if (!g_three_part) return;
+        ds_rebind_symbol("NSDrawThreePartImage", (void *)my_three_part);
+    }
+    for (unsigned i = 0; i < NDRAWN; i++) {
+        if (g_drawn[i].orig) continue;
+        Class c = objc_getClass(g_drawn[i].cls);
+        Method m = c ? class_getInstanceMethod(c, sel_registerName("drawRect:")) : 0;
+        if (!m || strcmp(method_getTypeEncoding(m), "v48@0:8{CGRect={CGPoint=dd}{CGSize=dd}}16") != 0) continue;
+        g_drawn[i].orig = method_getImplementation(m);
+        if (!class_addMethod(c, method_getName(m), (IMP)imp_drawn_draw, method_getTypeEncoding(m)))
+            method_setImplementation(m, (IMP)imp_drawn_draw);
+        Method l = class_getInstanceMethod(c, sel_registerName("drawLayer:inContext:"));
+        if (l && strcmp(method_getTypeEncoding(l), "v32@0:8@16^{CGContext=}24") == 0) {
+            g_drawn_layer[i] = method_getImplementation(l);
+            if (!class_addMethod(c, method_getName(l), (IMP)imp_drawn_layer, method_getTypeEncoding(l)))
+                method_setImplementation(l, (IMP)imp_drawn_layer);
+        }
     }
 }
 

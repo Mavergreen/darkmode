@@ -6,7 +6,7 @@
  "proven": null,
  "analyzer": null,
  "fixes": {
-  "dm.layerbg.prefix.v1": [
+  "dm.layerbg.prefix.v2": [
    {
     "prefix": "NoSelectionPlaceholderView",
     "sentinel": "NoSelectionPlaceholderView",

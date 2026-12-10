@@ -41,8 +41,8 @@ gates/vm/viewtree.dylib: gates/vm/viewtree.m
 it_viewtree: it_viewtree.m ds_coverage.c ds_coverage.h gates/vm/viewtree.dylib
 	$(CC) $(CFLAGS) $(COCOA) -framework QuartzCore -o $@ it_viewtree.m ds_coverage.c
 
-it_occurrence: it_occurrence.m it_fixes.h ds_occurrence.c ds_occurrence.h ds_remap.c ds_remap.h ds_color.c ds_paint.c ds_coverage.c ds_paint.h ds_palette.h ds_params.c ds_params.h
-	$(CC) $(CFLAGS) $(COCOA) -DDS_PARAMS_TEST=1 -o $@ it_occurrence.m ds_occurrence.c ds_remap.c ds_color.c ds_paint.c ds_coverage.c ds_params.c -framework QuartzCore
+it_occurrence: it_occurrence.m it_fixes.h ds_occurrence.c ds_occurrence.h ds_remap.c ds_remap.h ds_color.c ds_paint.c ds_coverage.c ds_paint.h ds_palette.h ds_params.c ds_params.h ds_rebind.c ds_rebind.h
+	$(CC) $(CFLAGS) $(COCOA) -DDS_PARAMS_TEST=1 -o $@ it_occurrence.m ds_occurrence.c ds_remap.c ds_color.c ds_paint.c ds_coverage.c ds_params.c ds_rebind.c -framework QuartzCore
 
 it_textlayer: it_textlayer.m it_grab.h it_fixes.h darkmode.dylib
 	$(CC) $(CFLAGS) $(COCOA) -o $@ it_textlayer.m

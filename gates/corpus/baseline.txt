@@ -44,15 +44,18 @@
 # accepted worse 2026-12-09 crashdialog: Mojave's lighter button faces (step 2): low_contrast_text 0.0077->0.0352 is the dark right edge 10.9's bezel leaves on Report and Reopen, and the warning icon's mark; no native reference (Mojave shows no crash dialog)
 # accepted worse 2026-12-09 dictionary: low_contrast_text 0.0027->0.0103, native Mojave's 0.0139
 # accepted worse 2026-12-10 activitymonitor: low_contrast_text 0.2150->0.2314 is its live process list: the dark names (queued, dm.appviews.dark-text.v1) are the low-contrast tiles, and how many show moves run to run
-activitymonitor launch Activity_Monitor_(My_Processes) light_area=0.0001 low_contrast_text=0.0567 restore=0.0481 switch=0.0492 crash=0
+# accepted worse 2026-12-10 finder: allow.txt's Finder rows match again (keyed home): the sidebar is left out of the score, so the same low-contrast tiles are a larger share of what is scored (icon 0.2302->0.2900, column 0.0758->0.0933; light_area rises in proportion); the captures themselves score as before
+# accepted worse 2026-12-10 activitymonitor: restore 0.0428->0.0546: its live process list
+# accepted worse 2026-12-10 activitymonitor: low_contrast_text 0.0289->0.0406 is its live list (native Mojave 0.0399)
+activitymonitor launch Activity_Monitor_(My_Processes) light_area=0.0001 low_contrast_text=0.0406 restore=0.0517 switch=0.0527 crash=0
 calendar month Calendar light_area=0.0001 low_contrast_text=0.0559 restore=0.0000 switch=0.0000 crash=0
-calendar week Calendar light_area=0.0001 low_contrast_text=0.0879 restore=0.0000 switch=0.0000 crash=0
+calendar week Calendar light_area=0.0001 low_contrast_text=0.0606 restore=0.0000 switch=0.0000 crash=0
 contacts card All_Contacts_(1_card) light_area=0.0068 low_contrast_text=0.1429 restore=0.0000 switch=0.0013 crash=0
 crashdialog dialog win1 light_area=0.0025 low_contrast_text=0.0352 restore=0.0000 switch=0.0000 crash=0
 dictionary entry Dictionary light_area=0.0001 low_contrast_text=0.0103 restore=0.0000 switch=0.0003 crash=0
-finder column home light_area=0.0027 low_contrast_text=0.0758 restore=0.0000 switch=0.0028 crash=0
-finder icon home light_area=0.0296 low_contrast_text=0.2302 restore=0.0000 switch=0.0000 crash=0
-finder list home light_area=0.0008 low_contrast_text=0.0415 restore=0.0000 switch=0.0000 crash=0
+finder column home light_area=0.0027 low_contrast_text=0.0933 restore=0.0000 switch=0.0032 crash=0
+finder icon home light_area=0.0331 low_contrast_text=0.2900 restore=0.0000 switch=0.0000 crash=0
+finder list home light_area=0.0007 low_contrast_text=0.0471 restore=0.0000 switch=0.0000 crash=0
 fontbook launch Font_Book light_area=0.0000 low_contrast_text=0.0972 restore=0.0019 switch=0.0019 crash=0
 keychain list Keychain_Access light_area=0.0013 low_contrast_text=0.0078 restore=0.0000 switch=0.0000 crash=0
 mail launch Inbox light_area=0.0001 low_contrast_text=0.3861 restore=0.0016 switch=0.0017 crash=0

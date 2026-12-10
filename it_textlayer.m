@@ -83,7 +83,7 @@ int main(int argc, char **argv) { @autoreleasepool {
     /* Calendar's record's rows; the smoothed field's stand-in is named only
        here, so only the records can hook it */
     it_fixes("it_textlayer", @{
-        @"dm.layerbg.prefix.v1": @[ @{ @"prefix": @"CalUI", @"sentinel": @"CalUILayerBackedView", @"role": @"adaptive" } ],
+        @"dm.layerbg.prefix.v2": @[ @{ @"prefix": @"CalUI", @"sentinel": @"CalUILayerBackedView", @"role": @"adaptive" } ],
         @"dm.appviews.smoothing.v1": @[ @{ @"class": @"NoSuchField", @"role": @"adaptive" },
                                         @{ @"class": @"CalUIITSmoothedField", @"role": @"adaptive" } ] });
     const char *lib = argc > 1 ? argv[1] : "./darkmode.dylib";

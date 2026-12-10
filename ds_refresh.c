@@ -2,6 +2,7 @@
 #include "ds_textcolor.h"
 #include <objc/runtime.h>
 #include <objc/message.h>
+#include <string.h>
 
 #define MSG0(o, s)       ((id (*)(id, SEL))objc_msgSend)((o), sel_registerName(s))
 #define COUNT(a)         ((a) ? ((unsigned long (*)(id, SEL))objc_msgSend)((a), sel_registerName("count")) : 0)
@@ -36,6 +37,18 @@ static void invalidate_tree(id v, Class textlayer) {
         id rd = MSG0(v, "rowData");
         if (rd && class_respondsToSelector(object_getClass(rd), sel_registerName("updateRowViewBackgroundColors")))
             MSG0(rd, "updateRowViewBackgroundColors");
+    }
+    /* a table's background view is made opaque when the table's background
+       is set opaque, and not otherwise: launched dark (ds_listbg's opaque
+       dark) and switched light, a table whose own background is clear left it
+       opaque, drawing clear, so black (Notes' list below its rows). Its
+       opacity is given again from the table's background as it is now. */
+    if (class_respondsToSelector(vc, sel_registerName("tableView")) && class_respondsToSelector(vc, sel_registerName("setOpaque:"))
+        && strcmp(class_getName(vc), "NSTableBackgroundView") == 0) {
+        id t = MSG0(v, "tableView");
+        id bg = t ? MSG0(t, "backgroundColor") : (id)0;
+        double a = bg ? ((double (*)(id, SEL))objc_msgSend)(bg, sel_registerName("alphaComponent")) : 0;
+        ((void (*)(id, SEL, char))objc_msgSend)(v, sel_registerName("setOpaque:"), (char)(a >= 1));
     }
     id layer = textlayer ? MSG0(v, "layer") : (id)0;
     id subl = layer ? MSG0(layer, "sublayers") : (id)0;

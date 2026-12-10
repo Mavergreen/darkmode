@@ -117,6 +117,17 @@ ids() {
     done < "$O/windows.txt"
 }
 
+# mask <app> <key>: same's optional arguments, the window's width in points
+# and its live regions for this run (allow.txt's "switching" rows): what
+# changes by itself is not the window still settling
+mask() {
+    [ -f "$C/allow.txt" ] || return 0
+    r=$(awk -v a="$1" -v k="$2" '$1 == a && $2 == "switching" && $3 == k { print $4, $5, $6, $7 }' "$C/allow.txt")
+    [ -n "$r" ] || return 0
+    w=$(awk -F "$TAB" -v a="$1" -v k="$2" '$1 == a && $2 == k { split($3, g, " "); print g[3]; exit }' "$O/windows.txt")
+    echo "${w:-0} $r"
+}
+
 # watch <dir> <t0>: capture every window again and again until a round
 # changes none but the live ones (changed: as gates/analyze --diff scores
 # it, by SAME; a redraw a level off, or a few corner pixels late, is not) (or CAP s pass); <dir>/<app>.<key>.png the last capture,
@@ -134,7 +145,7 @@ watch() {
             screencapture -x -o -l"$id" "$d/.next.png" 2>/dev/null || continue
             t=$(now)
             [ "${KEEP:-0}" = 1 ] && { mkdir -p "$d/rounds"; cp "$d/.next.png" "$d/rounds/$a.$k.$round.png"; }
-            if [ ! -f "$f" ] || ! "$SAMEP" "$d/.next.png" "$f"; then
+            if [ ! -f "$f" ] || ! "$SAMEP" "$d/.next.png" "$f" $(mask "$a" "$k"); then
                 mv "$d/.next.png" "$f"; echo "$t" > "$d/.at.$a.$k"
                 if [ $round -gt 1 ]; then
                     echo "$a.$k" >> "$d/.moved"; echo "$a.$k" >> "$d/.changes"
@@ -154,10 +165,31 @@ watch() {
 }
 sysp() { for p in SystemUIServer NotificationCenter Dock; do printf '%s=%s ' "$p" "$(pgrep -x $p | head -1)"; done; echo; }
 
-# restored on every exit: Blue as it was, MIP on (our turn), light, apps quit
+# App Nap off for each app, for the run: with every app open at once a
+# window can be wholly covered (on a small screen, Contacts' was), and a
+# napping app applies a switch only once it is seen again, so its capture
+# showed the mode before. What the run judges is the switch, not the nap.
+# Each app's own setting is kept in .nap.<app> and put back.
+for a in $APPS; do
+    v=$(defaults read "$(bid "$a")" NSAppSleepDisabled 2>/dev/null) || v=-
+    echo "$v" > "$O/.nap.$a"
+    defaults write "$(bid "$a")" NSAppSleepDisabled -bool YES
+done
+nap_back() {
+    for a in $APPS; do
+        [ -f "$O/.nap.$a" ] || continue
+        v=$(cat "$O/.nap.$a")
+        if [ "$v" = - ]; then defaults delete "$(bid "$a")" NSAppSleepDisabled 2>/dev/null
+        else defaults write "$(bid "$a")" NSAppSleepDisabled -bool "$v"; fi
+        rm -f "$O/.nap.$a"
+    done
+}
+
+# restored on every exit: Blue as it was, MIP on (our turn), light, apps quit, App Nap as it was
 aqua_was=$(defaults read -g AppleAquaColorVariant 2>/dev/null)
 finish() {
     for a in $APPS; do quit_app "$a"; done
+    nap_back
     "$AQ" "${aqua_was:-1}" 2>/dev/null   # it writes the preference: restored after
     if [ -n "$aqua_was" ]; then defaults write -g AppleAquaColorVariant -int "$aqua_was"; else defaults delete -g AppleAquaColorVariant 2>/dev/null; fi
     sudo -n rm -f "$MIP/disabled"

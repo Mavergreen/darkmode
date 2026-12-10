@@ -318,6 +318,41 @@ int main(void) {
         ds_set_active(0);
         expect("image view, inactive again: its own dark glyph", centre(listed) >= 0 && centre(listed) < 0.4);
     }
+    @autoreleasepool {
+        /* Safari's address field: a view that paints its background with
+           NSDrawThreePartImage from light images of its own */
+        NSImage *(^white)(void) = ^NSImage *{ NSImage *i = [[NSImage alloc] initWithSize:NSMakeSize(8, 20)];
+            [i lockFocus]; [[NSColor whiteColor] set]; NSRectFill(NSMakeRect(0, 0, 8, 20)); [i unlockFocus]; return i; };
+        static NSImage *cap, *fill; cap = white(); fill = white();
+        IMP drawit = imp_implementationWithBlock(^(id v, NSRect r) { (void)r;
+            NSDrawThreePartImage([v bounds], cap, fill, cap, NO, NSCompositeSourceOver, 1, NO); });
+        Class tp = objc_allocateClassPair([NSView class], "ITThreePartView", 0);
+        class_addMethod(tp, @selector(drawRect:), drawit, "v48@0:8{CGRect={CGPoint=dd}{CGSize=dd}}16");
+        objc_registerClassPair(tp);
+        Class tq = objc_allocateClassPair([NSView class], "ITThreePartOther", 0);
+        class_addMethod(tq, @selector(drawRect:), drawit, "v48@0:8{CGRect={CGPoint=dd}{CGSize=dd}}16");
+        objc_registerClassPair(tq);
+        NSView *(^inwin)(Class) = ^NSView *(Class k) {
+            NSView *v = [[k alloc] initWithFrame:NSMakeRect(0, 0, 60, 20)];
+            NSWindow *w = [[NSWindow alloc] initWithContentRect:v.frame styleMask:NSBorderlessWindowMask backing:NSBackingStoreBuffered defer:NO];
+            [w setContentView:v]; return v; };
+        NSView *tpv = inwin(tp), *tqv = inwin(tq);
+        CGFloat (^mid)(NSView *) = ^CGFloat(NSView *v) {
+            NSBitmapImageRep *rep = [v bitmapImageRepForCachingDisplayInRect:v.bounds];
+            [v cacheDisplayInRect:v.bounds toBitmapImageRep:rep];
+            return lum([rep colorAtX:rep.pixelsWide / 2 y:rep.pixelsHigh / 2]); };
+        ds_params_reset();
+        it_fixes("it_occurrence", @{ @"dm.occurrence.drawn-images.v1": @[ @{ @"class": @"NoSuchView" }, @{ @"class": @"ITThreePartView" } ] });
+        ds_params_load();
+        ds_occurrence_install();
+        ds_occurrence_install();   /* idempotent */
+        expect("drawn images, inactive: its own white", mid(tpv) > 0.9);
+        ds_set_active(1);
+        expect("drawn images, active: a listed view's light images draw dark", mid(tpv) >= 0 && mid(tpv) < 0.3);
+        expect("drawn images, active: an unlisted view's stay light", mid(tqv) > 0.9);
+        ds_set_active(0);
+        expect("drawn images, inactive again: its own white", mid(tpv) > 0.9);
+    }
     puts(g_fail ? "OCCURRENCE FAIL" : "OCCURRENCE OK");
     return g_fail;
 }

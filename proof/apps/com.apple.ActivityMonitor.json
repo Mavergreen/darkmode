@@ -23,6 +23,10 @@
    {
     "class": "ImageTextCell",
     "getter": "textColor"
+   },
+   {
+    "class": "NSTextFieldCell",
+    "getter": "textColor"
    }
   ]
  },

@@ -1,0 +1,19 @@
+{
+ "schema": 1,
+ "bundle_id": "com.apple.Safari",
+ "name": "Safari",
+ "kind": "app",
+ "proven": null,
+ "analyzer": null,
+ "fixes": {
+  "dm.occurrence.drawn-images.v1": [
+   {
+    "class": "UnifiedField"
+   }
+  ]
+ },
+ "findings": [],
+ "driven": null,
+ "verdict": "unproven",
+ "date": "2026-12-10"
+}

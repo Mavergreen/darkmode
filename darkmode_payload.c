@@ -27,6 +27,7 @@
 #include <dlfcn.h>
 #include <notify.h>
 #include <dispatch/dispatch.h>
+#include <pthread.h>
 #include <CoreFoundation/CoreFoundation.h>
 #include <mach-o/dyld.h>   /* _dyld_get_image_name(0) = main executable path */
 #include <objc/runtime.h>  /* objc_getClass / sel_registerName (GC-neutral runtime) */
@@ -108,10 +109,17 @@ static void app_deactivate(void) {
 /* A bundle loaded later (a System Preferences pane: the Sound pane's
    speakers) brings classes an app's record lists: its rows' hooks go in
    then. Both installs skip what is already hooked. */
-static void bundle_loaded(CFNotificationCenterRef c, void *o, CFStringRef n, const void *obj, CFDictionaryRef info) {
-    (void)c; (void)o; (void)n; (void)obj; (void)info;
+static void install_late(void *unused) {
+    (void)unused;
     ds_appviews_install();
     ds_occurrence_install();
+}
+static void bundle_loaded(CFNotificationCenterRef c, void *o, CFStringRef n, const void *obj, CFDictionaryRef info) {
+    (void)c; (void)o; (void)n; (void)obj; (void)info;
+    /* posted on whatever thread loaded the bundle; the installs swizzle with
+       unlocked "already hooked?" checks, so they run on the main thread */
+    if (pthread_main_np()) install_late(NULL);
+    else dispatch_async_f(dispatch_get_main_queue(), NULL, install_late);
 }
 
 /* the app fixes' hooks, installed once (inert until activated) */

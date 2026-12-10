@@ -203,7 +203,10 @@ ceiling light_area=0.05 low_contrast_text=0.10
 `sh gates/corpus.sh --switching` (our MIP turn, as for the corpus) proves that a switch leaves
 every window right, with everything open at once (the switching design,
 `docs/superpowers/specs/2026-11-29-switching-design.md`). Every corpus app but `crashdialog` is
-opened in its first state, and on the VM (`gates/vm/switching-vm.sh`):
+opened in its first state, and on the VM (`gates/vm/switching-vm.sh`), with App Nap off for
+those apps for the run (each one's own `NSAppSleepDisabled` put back after): with everything
+open a window can be wholly covered, and a napping app applies a switch only once it is seen
+again, which the run would score as the switch's fault (Contacts' did, on a 1024x768 VM):
 
 1. **The budget.** With MIP switched off, so no payload, 10.9's own live appearance change
    (Blue to Graphite and back, `gates/vm/aqua`) is made three times (`TRIES`), and every window is

@@ -1,0 +1,46 @@
+{
+ "schema": 1,
+ "bundle_id": "com.apple.Notes",
+ "name": "Notes",
+ "kind": "app",
+ "proven": null,
+ "analyzer": null,
+ "fixes": {
+  "dm.layerbg.prefix.v2": [
+   {
+    "prefix": "PadContainer",
+    "sentinel": "PadContainerView",
+    "role": "adaptive"
+   },
+   {
+    "prefix": "NoteList",
+    "sentinel": "NoteListView",
+    "role": "adaptive"
+   },
+   {
+    "prefix": "FolderList",
+    "sentinel": "FolderListView",
+    "role": "adaptive"
+   },
+   {
+    "prefix": "MainSplitView",
+    "sentinel": "MainSplitView",
+    "role": "adaptive"
+   }
+  ],
+  "dm.appviews.selection.v1": [
+   {
+    "class": "NotesTableRowView"
+   }
+  ],
+  "dm.webview.listed.v1": [
+   {
+    "class": "NoteWebView"
+   }
+  ]
+ },
+ "findings": [],
+ "driven": null,
+ "verdict": "unproven",
+ "date": "2026-12-10"
+}
