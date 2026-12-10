@@ -284,6 +284,40 @@ int main(void) {
         expect("switched light: the bar shows the app's own", g_bar_steps == 2 && g_bar_shown == g_tile);
         expect("inactive again: the app's own lines", bgget(gridv, @selector(_backgroundColor)) == g_grid);
     }
+    @autoreleasepool {
+        /* System Preferences' speakers: an image view of its own class showing
+           a dark grey glyph on the dark window */
+        NSImage *glyph = [[NSImage alloc] initWithSize:NSMakeSize(16, 16)];
+        [glyph lockFocus];
+        [[NSColor colorWithCalibratedWhite:0.3 alpha:1] set];
+        [[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(2, 2, 12, 12)] fill];
+        [glyph unlockFocus];
+        Class gv = objc_allocateClassPair([NSImageView class], "ITGlyphImageView", 0);
+        objc_registerClassPair(gv);
+        NSImageView *(^make)(Class) = ^NSImageView *(Class k) {
+            NSImageView *v = [[k alloc] initWithFrame:NSMakeRect(0, 0, 16, 16)];
+            [v setImage:glyph]; [v setImageScaling:NSImageScaleNone];
+            NSWindow *w = [[NSWindow alloc] initWithContentRect:v.frame styleMask:NSBorderlessWindowMask backing:NSBackingStoreBuffered defer:NO];
+            [w setContentView:v];
+            return v; };
+        NSImageView *listed = make(gv), *plainv = make([NSImageView class]);
+        CGFloat (^centre)(NSView *) = ^CGFloat(NSView *v) {
+            NSBitmapImageRep *rep = [v bitmapImageRepForCachingDisplayInRect:v.bounds];
+            [v cacheDisplayInRect:v.bounds toBitmapImageRep:rep];
+            return lum([rep colorAtX:rep.pixelsWide / 2 y:rep.pixelsHigh / 2]); };
+        ds_params_reset();
+        it_fixes("it_occurrence", @{ @"dm.occurrence.image-view.v1": @[ @{ @"class": @"NoSuchImageView" }, @{ @"class": @"ITGlyphImageView" } ] });
+        ds_params_load();
+        ds_occurrence_install();
+        ds_occurrence_install();   /* idempotent */
+        expect("image view, inactive: its own dark glyph", centre(listed) >= 0 && centre(listed) < 0.4);
+        ds_set_active(1);
+        expect("image view, active: a listed view's dark glyph draws light", centre(listed) > 0.5);
+        expect("image view, active: ... its image unchanged", [listed image] == glyph);
+        expect("image view, active: an unlisted view's stays dark", centre(plainv) >= 0 && centre(plainv) < 0.4);
+        ds_set_active(0);
+        expect("image view, inactive again: its own dark glyph", centre(listed) >= 0 && centre(listed) < 0.4);
+    }
     puts(g_fail ? "OCCURRENCE FAIL" : "OCCURRENCE OK");
     return g_fail;
 }

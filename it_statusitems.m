@@ -3,7 +3,7 @@
 
 /* Integration test: status items on screen (dm.statusitems.v1), the payload
    loaded into this test app, which counts as a status process (DM_FIXES_APP
-   is Notification Center's id) and is in front, with dm.menubar.v1 on.
+   is Notification Center's id) and is in front, with dm.menubar.v2 on.
    Last line: ITSTATUSITEMS OK / ITSTATUSITEMS FAIL.
    Usage: it_statusitems [dylib]
           it_statusitems --sui   (no payload) one line per on-screen status-bar
@@ -18,15 +18,15 @@ static void expect(const char *label, int ok) {
 }
 static void spin(double s) { [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:s]]; }
 
-typedef struct { long dark, black; double bright, darkest, chroma; } measure;
+typedef struct { long dark, black; double bright, darkest, chroma; long vivid; } measure;
 /* a screen rect in CG's top-left coordinates */
 static measure grab(CGRect r) {
-    measure m = { -1, -1, -1, -1, -1 };
+    measure m = { -1, -1, -1, -1, -1, -1 };
     CGImageRef img = CGWindowListCreateImage(r, kCGWindowListOptionOnScreenOnly, kCGNullWindowID, kCGWindowImageDefault);
     if (!img) return m;
     NSBitmapImageRep *rep = [[[NSBitmapImageRep alloc] initWithCGImage:img] autorelease];
     CGImageRelease(img);
-    m.dark = 0; m.black = 0; m.bright = 0; m.darkest = 1; double chroma = 0; long n = 0;
+    m.dark = 0; m.black = 0; m.bright = 0; m.darkest = 1; m.vivid = 0; double chroma = 0; long n = 0;
     for (NSInteger y = 0; y < rep.pixelsHigh; y++) for (NSInteger x = 0; x < rep.pixelsWide; x++) {
         NSColor *c = [[rep colorAtX:x y:y] colorUsingColorSpaceName:NSDeviceRGBColorSpace];
         CGFloat r0 = [c redComponent], g0 = [c greenComponent], b0 = [c blueComponent];
@@ -35,7 +35,9 @@ static measure grab(CGRect r) {
         if (v < 0.06) m.black++;   /* a black glyph's pixels: darker than the dark bar itself */
         if (v > m.bright) m.bright = v;
         if (v < m.darkest) m.darkest = v;
-        chroma += MAX(MAX(r0, g0), b0) - MIN(MIN(r0, g0), b0); n++;
+        CGFloat ch = MAX(MAX(r0, g0), b0) - MIN(MIN(r0, g0), b0);
+        if (ch > 0.4) m.vivid++;   /* a colour's own pixels, whatever the bar behind */
+        chroma += ch; n++;
     }
     m.chroma = n ? chroma / n : 0;
     return m;
@@ -193,10 +195,13 @@ int main(int argc, char **argv) { @autoreleasepool {
     expect("dark: a stroked item (Time Machine's hands) is light", hd.black == 0 && hd.bright > 0.85);
     expect("a colour status item keeps its colour", c.chroma > 0.3 && lc.chroma > 0.3);
     expect("black text outside a status window stays black", pl.dark > 0);
-    printf("  dark:  outside image black %ld, outside stroke black %ld, accent icon black %ld chroma %.3f\n", pi.black, ps.black, acc.black, acc.chroma);
+    printf("  dark:  outside image black %ld, outside stroke black %ld, accent icon black %ld chroma %.3f vivid %ld\n", pi.black, ps.black, acc.black, acc.chroma, acc.vivid);
     expect("a black image outside a status window stays black", pi.black > 0 && pi.bright < 0.15);
     expect("a black stroke outside a status window stays black", ps.black > 0 && ps.bright < 0.15);
-    expect("a dark icon with a colour accent keeps its own", acc.black > 0 && acc.chroma > 0.05);
+    /* its 4x4 red accent, counted, not averaged over the grab: on a translucent
+       bar the mean took in the desktop's tint, an opaque bar (no Quartz
+       Extreme) has none */
+    expect("a dark icon with a colour accent keeps its own", acc.black > 0 && acc.vivid >= 8);
 
     NSButton *b = item_button(title);
     [b highlight:YES]; spin(0.3);

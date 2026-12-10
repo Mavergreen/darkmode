@@ -5,9 +5,21 @@
  "kind": "app",
  "proven": null,
  "analyzer": null,
- "fixes": {},
+ "fixes": {
+  "dm.appviews.dark-text.v1": [
+   {
+    "class": "NSTextFieldCell",
+    "getter": "textColor"
+   }
+  ],
+  "dm.occurrence.image-view.v1": [
+   {
+    "class": "AppleSound_ClickableImage"
+   }
+  ]
+ },
  "findings": [],
  "driven": null,
  "verdict": "unproven",
- "date": "2026-11-29"
+ "date": "2026-12-10"
 }

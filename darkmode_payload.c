@@ -74,7 +74,7 @@ static int paint_cuidraw(void *renderer, CGRect frame, CGContextRef ctx,
                          CFDictionaryRef options, CFDictionaryRef *result) {
     return ds_paint_cuidraw(g_real, renderer, frame, ctx, options, result);
 }
-/* the menu bar's widgets go through dm.menubar.v1 too (ds_menubar_cuidraw) */
+/* the menu bar's widgets go through dm.menubar.v2 too (ds_menubar_cuidraw) */
 int CUIDraw_ours(void *renderer, CGRect frame, CGContextRef ctx,
                  CFDictionaryRef options, CFDictionaryRef *result) {
     return ds_menubar_cuidraw(paint_cuidraw, __builtin_return_address(0), renderer, frame, ctx, options, result);
@@ -105,6 +105,15 @@ static void app_deactivate(void) {
     ds_webview_apply();
 }
 
+/* A bundle loaded later (a System Preferences pane: the Sound pane's
+   speakers) brings classes an app's record lists: its rows' hooks go in
+   then. Both installs skip what is already hooked. */
+static void bundle_loaded(CFNotificationCenterRef c, void *o, CFStringRef n, const void *obj, CFDictionaryRef info) {
+    (void)c; (void)o; (void)n; (void)obj; (void)info;
+    ds_appviews_install();
+    ds_occurrence_install();
+}
+
 /* the app fixes' hooks, installed once (inert until activated) */
 static void app_install(void) {
     ds_coverage_init();
@@ -124,6 +133,9 @@ static void app_install(void) {
     ds_scroller_install();
     ds_segment_install();
     ds_coverage_install();
+    CFNotificationCenterAddObserver(CFNotificationCenterGetLocalCenter(), NULL, bundle_loaded,
+                                    CFSTR("NSBundleDidLoadNotification"), NULL,
+                                    CFNotificationSuspensionBehaviorDeliverImmediately);
 }
 
 /* The system fixes (proof/CONTRACT.md, scope "system"): every process the

@@ -404,7 +404,7 @@ int gate_catalogue(const gate_entry **out) {
         { "fix.separator", nil, { AT("fill", 0.5, 0.5, 0, 0) }, { { "fill < 0.3", F("separator") } }, "role.separator" },
         { "fix.adaptive", nil, { AT("fill", 0.5, 0.5, 0, 0) }, { { "fill < 0.3", F("adaptive") } }, "role.adaptive" },
         { "button.absent", nil, { AT("x", 0, 0, 0, 0) }, { { "x > 0", NULL } } },   /* proves a missing class is a SKIP */
-        /* the menu bar (VM only, ours only: native's bar is Window Server's; dm.menubar.v1) */
+        /* the menu bar (VM only, ours only: native's bar is Window Server's; dm.menubar.v2) */
         { "menubar.titles", nil,
           { AT("bar", 1, 0.5, -20, 0), RECT("title", GATE_BRIGHTEST, 0, 0, 16, 4, 0, 0, 30, 14) },
           { { "bar < 0.2", "the dark bar: provisional values, not yet measured on the host's bar (plan Task 3 Step 1)" },

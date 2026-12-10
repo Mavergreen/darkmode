@@ -18,6 +18,10 @@ static int table(const char *n, ds_rgba *o) {
     if (strcmp(n, "selectedTextBackgroundColor") == 0 || strcmp(n, "selectedControlColor") == 0) {
         *o = ds_col_selection(); return 1; }
     if (strcmp(n, "disabledControlTextColor") == 0) { ds_rgba c = { 1, 1, 1, 0.247f }; *o = c; return 1; }
+    /* Mojave's: white at 25% (reference/catalogues/macos-10.14.6.dark), a
+       control's face over what it sits on; natively a light grey, which drew
+       Contacts' "All Contacts" label a light box after a switch */
+    if (strcmp(n, "controlColor") == 0)          { ds_rgba c = { 1, 1, 1, 0.247f }; *o = c; return 1; }
     if (strcmp(n, "gridColor") == 0)              { *o = ds_col_grid(); return 1; }
     if (strcmp(n, "secondarySelectedControlColor") == 0) { *o = ds_col_control(); return 1; }
     /* the second stripe of striped tables; native Dark Mode's is 4.7% white

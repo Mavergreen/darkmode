@@ -1,4 +1,4 @@
-/* Unit test of dm.menubar.v1's pure parts (ds_menubar.c): the filter it sends
+/* Unit test of dm.menubar.v2's pure parts (ds_menubar.c): the filter it sends
    Window Server, and which title fills it lightens. Builds on the host and the VM.
    Last line: MENUBAR-UNIT OK / MENUBAR-UNIT FAIL. */
 #include "ds_menubar.h"

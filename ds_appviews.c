@@ -78,7 +78,8 @@ static id darken_as(id color, const char *role) {
 static id stored_native(id color) {
     if (!color || ds_is_active() || !ds_color_is_ours(color)) return color;
     const char *name = color == ds_color(ds_col_field()) ? "controlBackgroundColor"
-                     : color == ds_color(ds_col_window()) ? "windowBackgroundColor" : 0;
+                     : color == ds_color(ds_col_window()) ? "windowBackgroundColor"
+                     : color == ds_color(ds_col_control()) ? "secondarySelectedControlColor" : 0;
     return name ? MSG(id, Class, SEL)(objc_getClass("NSColor"), sel_registerName(name)) : color;
 }
 
@@ -149,6 +150,22 @@ static id lighten(id color) {   /* a dark colour, lightness inverted, hue kept *
     return MSG(id, Class, SEL, CGFloat, CGFloat, CGFloat, CGFloat)(objc_getClass("NSColor"),
         sel_registerName("colorWithCalibratedRed:green:blue:alpha:"), o.r, o.g, o.b, o.a);
 }
+/* Cells that answer a fixed dark text colour from their own getter, drawn
+   on a surface we darkened: fix dm.appviews.dark-text.v1, rows {class,
+   getter} (proof/apps/<bundle-id>.json). Activity Monitor's ImageTextCell
+   overrides -textColor, so the general hook on -[NSTextFieldCell textColor]
+   (imp_cell_text) never runs for it; a pane's labels with a nib's literal
+   black on the window are outside that hook's places (a table row, a listed
+   view, a field's own white). While drawing to the screen dark
+   (ds_syscolor_resolving), a dark colour from the getter comes back
+   lightened (lightness inverted, hue kept: red stays red); the stored
+   colour never changes. */
+#define DARKTEXT_FIX "dm.appviews.dark-text.v1"   /* rows {class, getter} */
+static struct { const char *cls, *getter; IMP orig; } g_darktext[DS_FIX_ROWS];
+static unsigned NDARKTEXT;
+#define DARKTEXT(i) static id darktext_##i(id self, SEL _cmd) { \
+    id c = ((id (*)(id, SEL))g_darktext[i].orig)(self, _cmd); \
+    return ds_syscolor_resolving() ? lighten(c) : c; }
 /* the image sits on the view's layer: while active, its background is that
    layer's (dark) colour exactly, else the getter's darkened */
 static id layer_or_darken(id self, id color, const char *role) {
@@ -163,12 +180,21 @@ static id layer_or_darken(id self, id color, const char *role) {
     static id img_text_##i(id self, SEL _cmd) { return lighten(((id (*)(id, SEL))g_imaged[i].orig_text)(self, _cmd)); }
 REP8(IMG_IMP)
 static const IMP g_img_bgs[] = IMPS8(img_bg_), g_img_texts[] = IMPS8(img_text_);
+REP8(DARKTEXT)
+static const IMP g_darktext_imps[] = IMPS8(darktext_);
 static IMP swap_getter(Class c, const char *name, IMP mine) {
     Method m = class_getInstanceMethod(c, sel_registerName(name));
     if (!m || strcmp(method_getTypeEncoding(m), "@16@0:8") != 0) return 0;
     IMP orig = method_getImplementation(m);
     if (!class_addMethod(c, method_getName(m), mine, "@16@0:8")) method_setImplementation(m, mine);
     return orig;
+}
+static void install_darktext(void) {
+    for (unsigned i = 0; i < NDARKTEXT; i++) {
+        if (g_darktext[i].orig) continue;
+        Class c = objc_getClass(g_darktext[i].cls);
+        if (c) g_darktext[i].orig = swap_getter(c, g_darktext[i].getter, g_darktext_imps[i]);
+    }
 }
 static void install_imaged(void) {
     for (unsigned i = 0; i < NIMAGED; i++) {
@@ -189,6 +215,70 @@ static void install_imaged(void) {
 /* Views whose -drawRect: fills with a literal +[NSColor whiteColor]
    (Keychain Access's item summary, Activity Monitor's box). While one of them draws and dark is on,
    +whiteColor answers the darkened white; everywhere else it is untouched. */
+/* Table row views that draw their own selection in a literal light colour
+   (Contacts' person list: a pale blue, 0.96/0.97/1.00, from AddressBook's
+   +[ABColor lightRowAlternateSelectionColor]): fix dm.appviews.selection.v1,
+   rows {class}. While active, the row fills its selection with the palette's
+   own: the selection blue when emphasized (its table has focus), the
+   control grey when not, as a plain table's selection resolves dark
+   (ds_syscolor). Its own highlight style is AddressBook's (2), which
+   NSTableRowView's drawing doesn't draw dark, so the row paints it itself. */
+#define SELECTION_FIX "dm.appviews.selection.v1"   /* rows {class} */
+static struct { const char *cls; IMP orig; } g_selection[DS_FIX_ROWS];
+static unsigned NSELECTION;
+static void fill_selection(id row, DSRect r) {
+    id gc = MSG(id, Class, SEL)(objc_getClass("NSGraphicsContext"), sel_registerName("currentContext"));
+    CGContextRef cg = gc ? (CGContextRef)MSG(void *, id, SEL)(gc, sel_registerName("graphicsPort")) : 0;
+    if (!cg) return;
+    ds_rgba c = MSG(signed char, id, SEL)(row, sel_registerName("isEmphasized")) ? ds_col_selection() : ds_col_control();
+    CGContextSaveGState(cg);
+    CGContextSetRGBFillColor(cg, c.r, c.g, c.b, 1);
+    CGContextFillRect(cg, CGRectMake(r.x, r.y, r.w, r.h));
+    CGContextRestoreGState(cg);
+}
+#define SEL_DRAW(i) static void seldraw_##i(id self, SEL _cmd, DSRect r) { \
+    if (ds_is_active()) fill_selection(self, r); \
+    else ((void (*)(id, SEL, DSRect))g_selection[i].orig)(self, _cmd, r); }
+REP8(SEL_DRAW)
+static const IMP g_seldraws[] = IMPS8(seldraw_);
+/* ... and, selected while active, it is a dark background to its cells
+   (NSBackgroundStyleDark): they draw their text light on it, as on a
+   native dark selection, not the dark text they chose for the pale one */
+static IMP g_sel_style[DS_FIX_ROWS];
+#define SEL_STYLE(i) static long selstyle_##i(id self, SEL _cmd) { \
+    if (ds_is_active() && MSG(signed char, id, SEL)(self, sel_registerName("isSelected"))) return 1; \
+    return ((long (*)(id, SEL))g_sel_style[i])(self, _cmd); }
+REP8(SEL_STYLE)
+static const IMP g_selstyles[] = IMPS8(selstyle_);
+static void install_selection(void) {
+    for (unsigned i = 0; i < NSELECTION; i++) {
+        if (g_selection[i].orig) continue;
+        Class c = objc_getClass(g_selection[i].cls);
+        Method m = c ? class_getInstanceMethod(c, sel_registerName("drawSelectionInRect:")) : 0;
+        if (!m || strcmp(method_getTypeEncoding(m), DRAWRECT_ENC) != 0) continue;
+        g_selection[i].orig = method_getImplementation(m);
+        if (!class_addMethod(c, method_getName(m), g_seldraws[i], DRAWRECT_ENC))
+            method_setImplementation(m, g_seldraws[i]);
+        Method st = class_getInstanceMethod(c, sel_registerName("interiorBackgroundStyle"));
+        if (st && strcmp(method_getTypeEncoding(st), "q16@0:8") == 0) {
+            g_sel_style[i] = method_getImplementation(st);
+            if (!class_addMethod(c, method_getName(st), g_selstyles[i], "q16@0:8"))
+                method_setImplementation(st, g_selstyles[i]);
+        }
+    }
+}
+
+/* Views that cache an image of what they show for the mode they made it in,
+   and remake it on a message of their own (Contacts' ABFadingImageView, the
+   fade at the foot of a card: -updateMaskingImage draws its superviews into
+   it, so a card launched dark kept a dark fade after a switch to light):
+   fix dm.appviews.switch-refresh.v1, rows {class, selector}. Every switch
+   sends each view of a listed class its selector (no arguments; one it does
+   not answer is skipped), then redraws it. */
+#define REFRESH_FIX "dm.appviews.switch-refresh.v1"   /* rows {class, selector} */
+static struct { const char *cls, *sel; } g_refresh[DS_FIX_ROWS];
+static unsigned NREFRESH;
+
 #define LITERAL_FIX "dm.appviews.literal-draw.v1"   /* rows {class, role} */
 static struct { const char *cls, *role; IMP orig; } g_literal[DS_FIX_ROWS];
 static unsigned NLITERAL;
@@ -282,11 +372,50 @@ static id lighten_attr(id as, id dflt) {
     return copy ? copy : as;
 }
 
+/* Text in a selected row of a listed selection class (dm.appviews.selection.v1),
+   while drawing dark: its runs that are dark or a muted mid tone (Contacts'
+   selected name, 0.45 grey-blue, chosen for its pale selection) draw in the
+   palette's light text, as native draws white on a dark selection. A copy:
+   the stored string never changes. */
+static int in_selected_row(id view) {
+    for (id v = view; v; v = MSG(id, id, SEL)(v, sel_registerName("superview")))
+        for (unsigned i = 0; i < NSELECTION; i++) {
+            Class c = g_selection[i].orig ? objc_getClass(g_selection[i].cls) : 0;
+            if (c && MSG(char, id, SEL, Class)(v, sel_registerName("isKindOfClass:"), c))
+                return MSG(signed char, id, SEL)(v, sel_registerName("isSelected")) != 0;
+        }
+    return 0;
+}
+static id whiten_attr(id as) {
+    id key = (id)CFSTR("NSColor");   /* NSForegroundColorAttributeName */
+    id light = ds_color(ds_col_text());
+    unsigned long len = MSG(unsigned long, id, SEL)(as, sel_registerName("length"));
+    id copy = 0;
+    typedef struct { unsigned long loc, len; } NSRange_;
+    for (unsigned long i = 0; i < len; ) {
+        NSRange_ r = { i, 1 };
+        id c = MSG(id, id, SEL, id, unsigned long, NSRange_ *)(as,
+                   sel_registerName("attribute:atIndex:effectiveRange:"), key, i, &r);
+        if (r.len == 0) r.len = 1;
+        id rgb = c ? MSG(id, id, SEL, id)(c, sel_registerName("colorUsingColorSpaceName:"), (id)CFSTR("NSCalibratedRGBColorSpace")) : (id)0;
+        CGFloat l = rgb ? (MSG(CGFloat, id, SEL)(rgb, sel_registerName("redComponent")) + MSG(CGFloat, id, SEL)(rgb, sel_registerName("greenComponent"))
+                           + MSG(CGFloat, id, SEL)(rgb, sel_registerName("blueComponent"))) / 3 : 0;
+        if (!c || l < 0.7) {
+            if (!copy) copy = MSG(id, id, SEL)(MSG(id, id, SEL)(as, sel_registerName("mutableCopy")), sel_registerName("autorelease"));
+            MSG(void, id, SEL, id, id, NSRange_)(copy, sel_registerName("addAttribute:value:range:"), key, light, r);
+        }
+        i = r.loc + r.len > i ? r.loc + r.len : i + 1;
+    }
+    return copy ? copy : as;
+}
+
 static IMP g_cell_attr;
 static id imp_cell_attr(id self, SEL _cmd) {
     id as = ((id (*)(id, SEL))g_cell_attr)(self, _cmd);
-    if (!as || !ds_syscolor_in_textlayer()
-        || !ds_layerbg_inside(MSG(id, id, SEL)(self, sel_registerName("controlView")))) return as;
+    if (!as) return as;
+    id cv = MSG(id, id, SEL)(self, sel_registerName("controlView"));
+    if (NSELECTION && ds_syscolor_resolving() && in_selected_row(cv)) return whiten_attr(as);
+    if (!ds_syscolor_in_textlayer() || !ds_layerbg_inside(cv)) return as;
     return lighten_attr(as, 0);
 }
 
@@ -310,10 +439,35 @@ static void imp_cell_layerdraw(id self, SEL _cmd, id layer, id gc) {
    nearest layer background above it as ds_layerbg darkens it, so no box
    shows; native dark labels have none. Editable
    fields, and labels with no such layer above, keep theirs. */
+/* a System catalog colour of that name, whatever its instance (a nib's is
+   its own object) */
+static int is_named(id c, const char *name) {
+    id sp = MSG(id, id, SEL)(c, sel_registerName("colorSpaceName"));
+    if (!sp || !CFEqual((CFTypeRef)sp, CFSTR("NSNamedColorSpace"))) return 0;
+    id cat = MSG(id, id, SEL)(c, sel_registerName("catalogNameComponent")), nm = MSG(id, id, SEL)(c, sel_registerName("colorNameComponent"));
+    const char *cs = cat ? MSG(const char *, id, SEL)(cat, sel_registerName("UTF8String")) : 0;
+    const char *ns = nm ? MSG(const char *, id, SEL)(nm, sel_registerName("UTF8String")) : 0;
+    return cs && ns && !strcmp(cs, "System") && !strcmp(ns, name);
+}
 static IMP g_cell_bg;
 static id imp_cell_bg(id self, SEL _cmd) {
     id own = ((id (*)(id, SEL))g_cell_bg)(self, _cmd);
+    /* a colour of ours the app stored on the cell while dark reads native once
+       light again; on a plain label (not editable, no bezel: Contacts' group
+       label, given the selection's ds_col_control launched dark) it is none,
+       as launched light it draws no background */
+    if (own && !ds_is_active() && ds_color_is_ours(own)) {
+        if (!MSG(signed char, id, SEL)(self, sel_registerName("isEditable"))
+            && !MSG(signed char, id, SEL)(self, sel_registerName("isBezeled")))
+            return MSG(id, Class, SEL)(objc_getClass("NSColor"), sel_registerName("clearColor"));
+        return stored_native(own);
+    }
     if (!own || !ds_is_active() || MSG(signed char, id, SEL)(self, sel_registerName("isEditable"))) return own;
+    /* a plain label (no bezel) filling the stock controlColor, a label's own
+       default (Contacts' "All Contacts", after a switch): native dark labels
+       draw no background, so it draws none (clear) */
+    if (!MSG(signed char, id, SEL)(self, sel_registerName("isBezeled")) && is_named(own, "controlColor"))
+        return MSG(id, Class, SEL)(objc_getClass("NSColor"), sel_registerName("clearColor"));
     id cv = MSG(id, id, SEL)(self, sel_registerName("controlView"));
     if (!ds_layerbg_inside(cv)) return own;
     for (id v = cv ? MSG(id, id, SEL)(cv, sel_registerName("superview")) : (id)0; v;
@@ -555,6 +709,19 @@ static void load_other_rows(void) {
         g_imaged[NIMAGED].cls = c; g_imaged[NIMAGED].bg = b; g_imaged[NIMAGED].text = t; g_imaged[NIMAGED].refresh = r;
         g_imaged[NIMAGED++].role = P(IMAGED_FIX, i, "role");
     }
+    for (unsigned i = 0; i < ds_params_rows(DARKTEXT_FIX); i++) {
+        const char *c = P(DARKTEXT_FIX, i, "class"), *g = P(DARKTEXT_FIX, i, "getter");
+        if (!c || !g) continue;
+        g_darktext[NDARKTEXT].cls = c; g_darktext[NDARKTEXT++].getter = g;
+    }
+    for (unsigned i = 0; i < ds_params_rows(REFRESH_FIX); i++) {
+        const char *c = P(REFRESH_FIX, i, "class"), *m = P(REFRESH_FIX, i, "selector");
+        if (c && m) { g_refresh[NREFRESH].cls = c; g_refresh[NREFRESH++].sel = m; }
+    }
+    for (unsigned i = 0; i < ds_params_rows(SELECTION_FIX); i++) {
+        const char *c = P(SELECTION_FIX, i, "class");
+        if (c) g_selection[NSELECTION++].cls = c;
+    }
     for (unsigned i = 0; i < ds_params_rows(LITERAL_FIX); i++) {
         const char *c = P(LITERAL_FIX, i, "class");
         if (!c) continue;
@@ -582,6 +749,8 @@ void ds_appviews_install(void) {
     install_ruler();
     install_marker();
     install_imaged();
+    install_darktext();
+    install_selection();
     install_textlayers();
     install_ivartext();
     install_smoothing();
@@ -642,6 +811,20 @@ static void walk(id v) {
     if (!v) return;
     for (unsigned i = 0; i < NROWS; i++) {
         Class c = g_rows[i].orig ? objc_getClass(g_rows[i].cls) : 0;
+        if (c && MSG(char, id, SEL, Class)(v, sel_registerName("isKindOfClass:"), c))
+            MSG(void, id, SEL, char)(v, sel_registerName("setNeedsDisplay:"), 1);
+    }
+    for (unsigned i = 0; i < NREFRESH; i++) {
+        Class c = objc_getClass(g_refresh[i].cls);
+        SEL s = sel_registerName(g_refresh[i].sel);
+        if (c && MSG(char, id, SEL, Class)(v, sel_registerName("isKindOfClass:"), c)
+            && MSG(char, id, SEL, SEL)(v, sel_registerName("respondsToSelector:"), s)) {
+            MSG(void, id, SEL)(v, s);
+            MSG(void, id, SEL, char)(v, sel_registerName("setNeedsDisplay:"), 1);
+        }
+    }
+    for (unsigned i = 0; i < NSELECTION; i++) {
+        Class c = g_selection[i].orig ? objc_getClass(g_selection[i].cls) : 0;
         if (c && MSG(char, id, SEL, Class)(v, sel_registerName("isKindOfClass:"), c))
             MSG(void, id, SEL, char)(v, sel_registerName("setNeedsDisplay:"), 1);
     }

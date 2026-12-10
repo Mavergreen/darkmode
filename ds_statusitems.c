@@ -152,7 +152,7 @@ static long interior_style(id self, SEL s) { return g_dark ? 1 : ((long (*)(id, 
 int ds_statusitems_enabled(void) { return !ds_params_off(FIX_ID); }
 
 void ds_statusitems_install(void) {
-    /* light items need the dark bar: none where dm.menubar.v1 is not in place */
+    /* light items need the dark bar: none where dm.menubar.v2 is not in place */
     if (g_installed || !ds_statusitems_enabled() || !ds_menubar_active()) return;
     g_installed = 1;
     Class cell = objc_getClass("NSStatusBarButtonCell");

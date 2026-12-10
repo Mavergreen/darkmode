@@ -4,6 +4,8 @@
 #include "ds_params.h"
 #include "ds_palette.h"
 #include <dlfcn.h>
+#include <objc/runtime.h>
+#include <objc/message.h>
 #include <string.h>
 #include <libkern/OSAtomic.h>
 
@@ -13,7 +15,7 @@ const double ds_menubar_white[2] = { 0, 0 };            /* no white veil */
 const double ds_menubar_bar[4] = { 1, 0, 0.1, 0.85 };   /* bottom line kept, no grey, tint 0.1 at 85% */
 const double ds_menubar_black[2] = { 1, 1 };            /* the Apple logo, light */
 
-#define FIX_ID "dm.menubar.v1"
+#define FIX_ID "dm.menubar.v2"
 
 static CFStringRef filter_key(void) {
     CFStringRef *k = (CFStringRef *)dlsym(RTLD_DEFAULT, "kCGMenuBarFilterKey");
@@ -146,12 +148,37 @@ static void setfill(CGContextRef c, CGColorRef col) {
     g_setfill(c, col);
 }
 
+/* With no Quartz Extreme (no OpenGL on the main display: VMware's and
+   VirtualBox's 10.9) Window Server draws no translucent bar, whatever the
+   setting, and ignores the shader we send: the bar would stay light. Then
+   this process asks for no translucency, as the user can, so that the bar
+   is its own drawing, which we fill dark (own_cuidraw, setfill). Only in its
+   argument domain (in memory, this process alone; nothing is written), and
+   at load, before HIToolbox reads the setting (MIP loads us inside
+   -[NSApplication init], before the app's menu bar exists). */
+static void opaque_without_qe(void) {
+    int (*gl)(uint32_t) = (int (*)(uint32_t))dlsym(RTLD_DEFAULT, "CGDisplayUsesOpenGLAcceleration");
+    if (!gl || gl(CGMainDisplayID())) return;
+    id (*msg)(id, SEL) = (id (*)(id, SEL))objc_msgSend;
+    id defaults = msg((id)objc_getClass("NSUserDefaults"), sel_registerName("standardUserDefaults"));
+    CFStringRef argdomain = CFSTR("NSArgumentDomain");
+    if (!defaults) return;
+    id have = ((id (*)(id, SEL, id))objc_msgSend)(defaults, sel_registerName("volatileDomainForName:"), (id)argdomain);
+    CFMutableDictionaryRef d = have ? CFDictionaryCreateMutableCopy(NULL, 0, (CFDictionaryRef)have)
+                                    : CFDictionaryCreateMutable(NULL, 0, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+    if (!d) return;
+    CFDictionarySetValue(d, CFSTR("AppleEnableMenuBarTransparency"), kCFBooleanFalse);
+    ((void (*)(id, SEL, id, id))objc_msgSend)(defaults, sel_registerName("setVolatileDomain:forName:"), (id)d, (id)argdomain);
+    CFRelease(d);
+}
+
 void ds_menubar_install(int own) {
     if (g_installed || ds_params_off(FIX_ID)) return;
     g_setbars = (int (*)(int, CFArrayRef, CFDictionaryRef))dlsym(RTLD_DEFAULT, "CGSSetMenuBars");
     g_setfill = (void (*)(CGContextRef, CGColorRef))dlsym(RTLD_DEFAULT, "CGContextSetFillColorWithColor");
     if (!g_setbars || !g_setfill) return;   /* not 10.9's CoreGraphics: leave the bar alone */
     g_installed = 1;
+    opaque_without_qe();
     ds_rebind_symbol("CGSSetMenuBars", (void *)setbars);
     ds_rebind_symbol("CGContextSetFillColorWithColor", (void *)setfill);
     if (own) {

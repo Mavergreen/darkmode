@@ -1,6 +1,6 @@
 #ifndef DS_MENUBAR_H
 #define DS_MENUBAR_H
-/* dm.menubar.v1, a system fix (proof/CONTRACT.md): in dark, the menu bar is
+/* dm.menubar.v2, a system fix (proof/CONTRACT.md): in dark, the menu bar is
    dark and translucent with light titles, whatever app is in front.
    - The translucent bar is Window Server's shader. The frontmost app's
      HIToolbox sends its parameters with CGSSetMenuBars(cid, bars, global):
@@ -9,6 +9,9 @@
      dark we send ours.
    - With translucency off the bar is the app's own kCUIWidgetMenuBar drawing:
      in dark it is filled dark (it shows only then).
+   - With no Quartz Extreme (a VM's 10.9) Window Server draws no translucent
+     bar and ignores the shader: at install the process asks for translucency
+     off in its own argument domain, so the bar is its own drawing, dark.
    - The titles are HIToolbox's: a black fill, then CTLineDraw, into the
      context that drew a menu-bar widget. In dark those fills are lightened.
    Pure C over CoreFoundation and CoreGraphics, GC-neutral. */
@@ -38,7 +41,7 @@ typedef int (*ds_menubar_cuidraw_fn)(void *renderer, CGRect frame, CGContextRef 
 int ds_menubar_cuidraw(ds_menubar_cuidraw_fn real, const void *caller, void *renderer, CGRect frame,
                        CGContextRef ctx, CFDictionaryRef options, CFDictionaryRef *result);
 
-/* Installs the hooks, unless fixes.plist switches dm.menubar.v1 off. With
+/* Installs the hooks, unless fixes.plist switches dm.menubar.v2 off. With
    own_cuidraw (an unproven app: no app fixes) it rebinds CUIDraw itself;
    otherwise the app fixes' CUIDraw replacement calls ds_menubar_cuidraw. */
 void ds_menubar_install(int own_cuidraw);

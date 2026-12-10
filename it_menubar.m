@@ -1,10 +1,11 @@
 #import <Cocoa/Cocoa.h>
 #include <dlfcn.h>
+#include <objc/runtime.h>
 #include <spawn.h>
 #include <sys/wait.h>
 #include <mach-o/dyld.h>
 
-/* Integration test: the menu bar on screen (dm.menubar.v1), with the whole
+/* Integration test: the menu bar on screen (dm.menubar.v2), with the whole
    payload, this test's own app in front. On 10.9 the translucent bar shows
    the desktop picture, not the windows under it: over the VM's default
    desktop (10.9's green "Wave") a translucent bar is tinted green, an opaque
@@ -87,6 +88,27 @@ static CGFloat fill_after(void *h, NSArray *widgets) {
     return px[0] / 255.0;
 }
 
+/* No Quartz Extreme (a VM's 10.9): Window Server draws no translucent bar,
+   and the payload asks for none in its own process at load, before HIToolbox
+   reads the setting. So there the payload is loaded where MIP loads it,
+   right after -[NSApplication init], and the bar expected dark and opaque. */
+static int g_qe = 1;
+static const char *g_early;
+static id (*o_app_init)(id, SEL);
+static id app_init_then_load(id self, SEL _cmd) {
+    self = o_app_init(self, _cmd);
+    if (g_early) dlopen(g_early, RTLD_NOW);
+    return self;
+}
+static void write_fixes(int proven);
+static void load_early(const char *lib, int proven) {
+    if (g_qe) return;
+    write_fixes(proven);
+    g_early = lib;
+    Method m = class_getInstanceMethod([NSApplication class], @selector(init));
+    o_app_init = (id (*)(id, SEL))method_setImplementation(m, (IMP)app_init_then_load);
+}
+
 static void app_with_menu(void) {
     [NSApplication sharedApplication];
     [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
@@ -112,13 +134,16 @@ static void app_with_menu(void) {
 
 /* proven: no `proven` key, so this app gets the app fixes too (CUIDraw goes
    through CUIDraw_ours); unproven: a `proven` list without this app, so only
-   the system fixes (dm.menubar.v1 rebinds CUIDraw itself). No `off` key: on. */
-static void *load(const char *lib, int proven, void (**act)(void), void (**deact)(void)) {
+   the system fixes (dm.menubar.v2 rebinds CUIDraw itself). No `off` key: on. */
+static void write_fixes(int proven) {
     NSString *p = @"/tmp/it_menubar.plist";
     NSDictionary *plist = proven ? @{} : @{ @"proven": @[ @"com.example.other" ] };
     [plist writeToFile:p atomically:YES];
     setenv("DM_FIXES_PLIST", [p fileSystemRepresentation], 1);
     setenv("DM_FIXES_APP", "com.example.itmenubar", 1);
+}
+static void *load(const char *lib, int proven, void (**act)(void), void (**deact)(void)) {
+    write_fixes(proven);
     void *h = dlopen(lib, RTLD_NOW);
     g_payload = h;
     if (!h) { printf("dlopen %s: %s\n", lib, dlerror()); return NULL; }
@@ -132,6 +157,7 @@ static void *load(const char *lib, int proven, void (**act)(void), void (**deact
    list is read at load): dark, then prints "measure <over white> <over black>
    <chroma> <titles' brightest>" */
 static int child(const char *lib, int proven) {
+    load_early(lib, proven);
     app_with_menu();
     void (*act)(void), (*deact)(void);
     if (!load(lib, proven, &act, &deact)) return 1;
@@ -169,10 +195,12 @@ static void translucency(int on) {
 static void restore_translucency(void) { translucency(1); }
 
 int main(int argc, char **argv) { @autoreleasepool {
+    g_qe = CGDisplayUsesOpenGLAcceleration(CGMainDisplayID());
     if (argc == 4 && !strcmp(argv[1], "--child")) return child(argv[2], !strcmp(argv[3], "proven"));
     const char *lib = argc > 1 ? argv[1] : "./darkmode.dylib";
     char self[PATH_MAX]; uint32_t sz = sizeof self;
     _NSGetExecutablePath(self, &sz);
+    load_early(lib, 1);
     app_with_menu();
     void (*act)(void), (*deact)(void);
     if (!load(lib, 1, &act, &deact)) { puts("ITMENUBAR FAIL"); return 1; }
@@ -188,7 +216,8 @@ int main(int argc, char **argv) { @autoreleasepool {
     CGFloat chroma = g_chroma;
     printf("  dark:  bar %.3f over white, %.3f over black, chroma %.3f, titles %.3f..%.3f\n", w, b, chroma, lo, hi);
     expect("switch to dark: the bar is dark", w >= 0 && w < 0.35);
-    expect("switch to dark: the bar is translucent (the desktop's tint)", chroma > 0.03);
+    if (g_qe) expect("switch to dark: the bar is translucent (the desktop's tint)", chroma > 0.03);
+    else expect("switch to dark, no Quartz Extreme: the bar is opaque", chroma >= 0 && chroma < 0.02 && b < 0.3);
     expect("switch to dark: titles are light on the bar", hi > 0.8 && hi > w + 0.4);
     /* tinted by the desktop: meaningful with the bar dark (a stock bar is tinted too) */
 
@@ -225,7 +254,8 @@ int main(int argc, char **argv) { @autoreleasepool {
     measure m = { -1, -1, -1, -1 };
     int ok = run_child(self, lib, 0, &m);
     printf("  unproven: bar %.3f, chroma %.3f, titles up to %.3f\n", m.w, m.chroma, m.hi);
-    expect("an unproven app: the bar is dark and translucent", ok && m.w >= 0 && m.w < 0.35 && m.chroma > 0.03);
+    if (g_qe) expect("an unproven app: the bar is dark and translucent", ok && m.w >= 0 && m.w < 0.35 && m.chroma > 0.03);
+    else expect("an unproven app, no Quartz Extreme: the bar is dark and opaque", ok && m.w >= 0 && m.w < 0.35 && m.b < 0.3 && m.chroma < 0.02);
     expect("an unproven app: titles are light on the bar", ok && m.hi > 0.8 && m.hi > m.w + 0.4);
 
     atexit(restore_translucency);

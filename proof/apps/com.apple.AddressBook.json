@@ -17,10 +17,21 @@
     "getter": "dividerColor",
     "role": "separator"
    }
+  ],
+  "dm.appviews.selection.v1": [
+   {
+    "class": "ABCleanPersonListRowView"
+   }
+  ],
+  "dm.appviews.switch-refresh.v1": [
+   {
+    "class": "ABFadingImageView",
+    "selector": "updateMaskingImage"
+   }
   ]
  },
  "findings": [],
  "driven": null,
  "verdict": "unproven",
- "date": "2026-12-09"
+ "date": "2026-12-10"
 }

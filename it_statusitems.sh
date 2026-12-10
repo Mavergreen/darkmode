@@ -5,7 +5,7 @@
 # exits 3 untouched. Installs a DarkMode.bundle with SystemUIServer unblocked and
 # every system fix on, restarts SystemUIServer, Notification Center and Finder
 # (in front, for the dark bar), grabs every status-bar window in dark and in
-# light (./it_statusitems --sui), then in dark with dm.menubar.v1 switched off
+# light (./it_statusitems --sui), then in dark with dm.menubar.v2 switched off
 # (the bar stays light, so must they), and restores everything on every exit path:
 # the installed bundle, the switch file, light, the processes restarted.
 # Last line: ITSTATUSITEMS-SUI OK / ITSTATUSITEMS-SUI FAIL.
@@ -61,7 +61,7 @@ stock=$(awk '$9 >= 0.3' "$T/light.txt" | wc -l | tr -d ' ')
 expect "light: stock (every item has its dark glyph)" "$([ "$stock" = 0 ] && echo 1 || echo 0)"
 # the bar switched off: it stays light, so the status items must stay stock too
 /usr/libexec/PlistBuddy -c 'Delete :off' "$T/DarkMode.bundle/Contents/Resources/fixes.plist" 2>/dev/null
-/usr/libexec/PlistBuddy -c 'Add :off array' -c 'Add :off:0 string dm.menubar.v1' "$T/DarkMode.bundle/Contents/Resources/fixes.plist"
+/usr/libexec/PlistBuddy -c 'Add :off array' -c 'Add :off:0 string dm.menubar.v2' "$T/DarkMode.bundle/Contents/Resources/fixes.plist"
 sudo -n rm -rf "$MIP/Bundles/DarkMode.bundle" && sudo -n cp -R "$T/DarkMode.bundle" "$MIP/Bundles/"
 restart
 ./darkmode dark >/dev/null; sleep 3
@@ -70,7 +70,7 @@ restart
 sed 's/^/  dark, the bar off: /' "$T/baroff.txt"
 n=$(grep -c '^window' "$T/baroff.txt")
 stock=$(awk '$9 >= 0.3' "$T/baroff.txt" | wc -l | tr -d ' ')
-expect "dark with dm.menubar.v1 off: stock (the bar is light)" "$([ "$n" -ge 2 ] && [ "$stock" = 0 ] && echo 1 || echo 0)"
+expect "dark with dm.menubar.v2 off: stock (the bar is light)" "$([ "$n" -ge 2 ] && [ "$stock" = 0 ] && echo 1 || echo 0)"
 crashed=0
 for f in /Library/Logs/DiagnosticReports/SystemUIServer_*.crash /Library/Logs/DiagnosticReports/NotificationCenter_*.crash; do
     [ -f "$f" ] && [ "$(stat -f %m "$f")" -ge "$start" ] && { echo "    $f"; crashed=1; }

@@ -41,3 +41,5 @@ it_statusitems
 test_dock
 test_dock-host
 it_dock
+it_titletext
+it_webview

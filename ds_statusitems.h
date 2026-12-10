@@ -31,7 +31,7 @@ int ds_statusitems_fill(CGContextRef c, CGColorRef col);
 
 /* 1 unless fixes.plist switches dm.statusitems.v1 off. */
 int ds_statusitems_enabled(void);
-/* Installs the hooks (unless switched off, or dm.menubar.v1 is not in place
+/* Installs the hooks (unless switched off, or dm.menubar.v2 is not in place
    here: the bar would stay light): the cell's style everywhere, the image
    and stroke hooks in status processes. After ds_menubar_install. */
 void ds_statusitems_install(void);

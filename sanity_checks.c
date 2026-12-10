@@ -84,6 +84,25 @@ static double red_after_frame(int borders_only) {
     return r;
 }
 
+/* a content border's draw for the window's mask alone (kCUIMaskOnlyKey),
+   with the whole window as its frame: what the window drew stays */
+static double red_after_mask(void) {
+    CFStringRef k[] = { CFSTR("widget"), CFSTR("kCUIMaskOnlyKey") };
+    const void *v[] = { CFSTR("kCUIWidgetWindowBottomBar"), kCFBooleanTrue };
+    CFDictionaryRef o = CFDictionaryCreate(NULL, (const void **)k, v, 2,
+        &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+    CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
+    unsigned char px[40 * 30 * 4];
+    CGContextRef c = CGBitmapContextCreate(px, 40, 30, 8, 160, cs, kCGImageAlphaPremultipliedLast);
+    CGContextSetRGBFillColor(c, 1, 0, 0, 1); CGContextFillRect(c, CGRectMake(0, 0, 40, 30));
+    ds_set_active(1);
+    ds_paint_cuidraw(fake_cuidraw, NULL, CGRectMake(0, 0, 40, 30), c, o, NULL);
+    ds_set_active(0);
+    double r = px[(15 * 40 + 20) * 4] / 255.0;
+    CGContextRelease(c); CGColorSpaceRelease(cs); CFRelease(o);
+    return r;
+}
+
 int main(void) {
     /* mode parsing (one free line) */
     setenv("DARKSPIKE_MODE", "paint", 1); assert(ds_mode_from_env() == DS_MODE_PAINT);
@@ -189,6 +208,7 @@ int main(void) {
 
     if (red_after_frame(0) > 0.5) { printf("a window frame's background is not dark\n"); return 1; }
     if (red_after_frame(1) < 0.9) { printf("a frame's \"borders only\" pass paints over the title and content\n"); return 1; }
+    if (red_after_mask() < 0.9) { printf("a draw for the window's mask alone paints over the window\n"); return 1; }
 
     if (!coverage_art_threads()) { printf("coverage artwork table not safe across threads\n"); return 1; }
 

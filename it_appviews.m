@@ -184,6 +184,52 @@ int main(void) {
         NSWindow *cardwin = [[NSWindow alloc] initWithContentRect:card.frame styleMask:NSBorderlessWindowMask
                                                           backing:NSBackingStoreBuffered defer:NO];
         [cardwin setContentView:card];
+        /* Activity Monitor's ImageTextCell, a pane's label: a cell that answers
+           black from its own -textColor, on a plain window (no listed view) */
+        Class dtc = objc_allocateClassPair([NSTextFieldCell class], "ITDarkTextCell", 0);
+        class_addMethod(dtc, @selector(textColor), imp_implementationWithBlock(^id(id x) { (void)x;
+            return [NSColor colorWithCalibratedWhite:0 alpha:1]; }), "@16@0:8");
+        objc_registerClassPair(dtc);
+        NSView *dtplain = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 120, 30)];
+        NSTextField *dtlabel = black_label(@"MMMM");
+        NSTextFieldCell *dtcell = [[dtc alloc] initTextCell:@"MMMM"];
+        dtcell.font = dtlabel.font;
+        [dtlabel setCell:dtcell];
+        [dtplain addSubview:dtlabel];
+        NSWindow *dtwin = [[NSWindow alloc] initWithContentRect:dtplain.frame styleMask:NSBorderlessWindowMask
+                                                        backing:NSBackingStoreBuffered defer:NO];
+        [dtwin setContentView:dtplain];
+        CGFloat dt_light = brightest(dtplain);
+        /* Contacts' person list: a row view that fills its own selection in a
+           literal pale blue */
+        Class srv = objc_allocateClassPair([NSTableRowView class], "ITSelRowView", 0);
+        class_addMethod(srv, @selector(drawSelectionInRect:), imp_implementationWithBlock(^(id x, NSRect r) { (void)x;
+            [[NSColor colorWithCalibratedRed:0.96 green:0.97 blue:1 alpha:1] set]; NSRectFill(r); }), "v48@0:8{CGRect={CGPoint=dd}{CGSize=dd}}16");
+        objc_registerClassPair(srv);
+        NSTableRowView *selrow = [[srv alloc] initWithFrame:NSMakeRect(0, 0, 120, 24)];
+        [selrow setSelected:YES];
+        NSTextField *selname = black_label(@"MMMM");   /* its name, a muted grey-blue chosen for the pale selection */
+        [selname setAttributedStringValue:[[NSAttributedString alloc] initWithString:@"MMMM"
+            attributes:@{ NSForegroundColorAttributeName: [NSColor colorWithCalibratedRed:0.40 green:0.45 blue:0.55 alpha:1],
+                          NSFontAttributeName: [NSFont boldSystemFontOfSize:13] }]];
+        [selname setFrame:NSMakeRect(2, 2, 52, 20)];   /* clear of the row's centre, where the selection is read */
+        [selrow addSubview:selname];
+        NSWindow *selwin = [[NSWindow alloc] initWithContentRect:selrow.frame styleMask:NSBorderlessWindowMask
+                                                         backing:NSBackingStoreBuffered defer:NO];
+        [selwin setContentView:selrow];
+        CGFloat sel_light = drawn_lum(selrow);
+        /* a label filling the stock controlColor (Contacts' "All Contacts") */
+        NSTextField *cclabel = black_label(@"MMMM");
+        [cclabel setDrawsBackground:YES];   /* a nib's own instance of controlColor, as Contacts' is */
+        [cclabel setBackgroundColor:[NSKeyedUnarchiver unarchiveObjectWithData:[NSKeyedArchiver archivedDataWithRootObject:[NSColor controlColor]]]];
+        /* Contacts' fading image view: it remakes its cached image on a message of its own */
+        static int refreshed; refreshed = 0;
+        Class rfv = objc_allocateClassPair([NSView class], "ITRefreshView", 0);
+        class_addMethod(rfv, @selector(itRefresh), imp_implementationWithBlock(^(id x) { (void)x; refreshed++; }), "v16@0:8");
+        objc_registerClassPair(rfv);
+        NSWindow *rfwin = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 40, 20) styleMask:NSBorderlessWindowMask
+                                                        backing:NSBackingStoreBuffered defer:NO];
+        [[rfwin contentView] addSubview:[[rfv alloc] initWithFrame:NSMakeRect(0, 0, 10, 10)]];
         /* the same label elsewhere (not on a listed view) */
         NSView *plain = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 120, 30)];
         [plain addSubview:black_label(@"MMMM")];
@@ -255,6 +301,11 @@ int main(void) {
             @"dm.appviews.imaged-text.v1": @[
                 @{ @"class": @"NoSuchView", @"bg": @"backgroundColor", @"text": @"dateStringColor", @"refresh": @"updateDateFieldAnimated:", @"role": @"adaptive" },
                 @{ @"class": @"ITMonthDayView", @"bg": @"backgroundColor", @"text": @"dateStringColor", @"refresh": @"updateDateFieldAnimated:", @"role": @"adaptive" } ],
+            @"dm.appviews.switch-refresh.v1": @[ @{ @"class": @"NoSuchView", @"selector": @"x" },
+                @{ @"class": @"ITRefreshView", @"selector": @"itRefresh" } ],
+            @"dm.appviews.selection.v1": @[ @{ @"class": @"NoSuchRow" }, @{ @"class": @"ITSelRowView" } ],
+            @"dm.appviews.dark-text.v1": @[ @{ @"class": @"NoSuchCell", @"getter": @"textColor" },
+                @{ @"class": @"ITDarkTextCell", @"getter": @"textColor" } ],
             @"dm.appviews.literal-draw.v1": @[ @{ @"class": @"NoSuchView", @"role": @"adaptive" },
                 @{ @"class": @"KeyPreview", @"role": @"adaptive" }, @{ @"class": @"PasswordPreview", @"role": @"adaptive" },
                 @{ @"class": @"ITBoxView", @"role": @"adaptive" } ],
@@ -307,6 +358,18 @@ int main(void) {
         expect("active: black text in a cell-based table draws light", brightest(ctable) > 0.7);
         [header updateLayer];
         expect("active: Finder's list header bar is painted dark", layer_lum(header) >= 0 && layer_lum(header) < 0.2);
+        expect("active: a label's stock controlColor background is clear",
+               [[[cclabel cell] backgroundColor] alphaComponent] == 0);
+        expect("inactive: a listed row's own selection draws as it does (pale)", sel_light > 0.9);
+        CGFloat sel_active = drawn_lum(selrow);
+        printf("  selection: inactive %.3f, active %.3f\n", sel_light, sel_active);
+        expect("active: a listed row's selection is the palette's, dark", sel_active >= 0 && sel_active < 0.35);
+        expect("active: ... and a dark background to its cells", [selrow interiorBackgroundStyle] == NSBackgroundStyleDark);
+        printf("  selected row's text: brightest %.3f\n", brightest(selrow));
+        expect("active: ... its text draws light on it", brightest(selrow) > 0.8);
+        expect("inactive: a listed cell's own black draws dark", dt_light < 0.5);
+        expect("active: a listed cell's own black draws light", brightest(dtplain) > 0.7);
+        expect("active: ... its stored colour unchanged", lum([dtcell textColor]) < 0.1);
         expect("active: black text elsewhere is left alone (window bg only)",
                lum(value.textColor) < 0.1 && brightest(plain) < 0.99);
         [v setWantsLayer:YES];
@@ -340,7 +403,9 @@ int main(void) {
           printf("  tab stop: brightest %.3f in %s\n", hi, NSStringFromRect(at).UTF8String);
           expect("active: the ruler's tab stops draw light", hi > 0.7);
           expect("active: ... the marker keeps its own image", [mk image] == tri); }
-        ds_appviews_apply();     /* no windows: must not crash */
+        refreshed = 0;
+        ds_appviews_apply();
+        expect("a switch sends a listed view its own refresh, once", refreshed == 1);
         expect("active: the ruler's label cell (made once) draws light",
                lum([[NSRulerView performSelector:@selector(_labelCell)] textColor]) > 0.8);
         /* made while dark: the list background it copies is ours (ds_listbg's) */
@@ -348,6 +413,10 @@ int main(void) {
         expect("active: a stored colour of ours stays dark", lum([stored backgroundColor]) < 0.2);
         ds_set_active(0);
         expect("inactive: a colour of ours stored while dark reads native (light)", lum([stored backgroundColor]) > 0.9);
+        { NSTextField *gl = black_label(@"MMMM");   /* Contacts' group label: the selection's colour, stored while dark */
+          [gl setDrawsBackground:YES]; [gl setBackgroundColor:ds_color(ds_col_control())];
+          expect("inactive: a label's colour of ours stored while dark draws none",
+                 [[[gl cell] backgroundColor] alphaComponent] == 0); }
         /* Calendar's own title: "March" in a colour, "2025" in none (on 10.9 neither has one) */
         NSMutableAttributedString *mt = [[NSMutableAttributedString alloc] initWithString:@"March" attributes:@{
             NSForegroundColorAttributeName: [NSColor colorWithSRGBRed:0.15 green:0.15 blue:0.15 alpha:1] }];

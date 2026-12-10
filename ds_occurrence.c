@@ -121,12 +121,15 @@ typedef char rows_match[(sizeof g_imps / sizeof g_imps[0]) == NROWS ? 1 : -1];
 
 static void install_faders(void);
 static void install_so(void);
+static void install_imageviews(void);
+#define IMGVIEW_FIX "dm.occurrence.image-view.v1"   /* rows {class} */
 /* Each installed only in an app whose record lists it: Messages' light
    static images (dm.occurrence.static-image.v1), and Calendar's own drawing,
    CalendarDraw's tiles, its grid, its fades (dm.occurrence.calendar.v1). */
 void ds_occurrence_install(void) {
     ds_params_load();
     if (ds_params_has("dm.occurrence.static-image.v1")) install_so();
+    if (ds_params_rows(IMGVIEW_FIX)) install_imageviews();
     if (!ds_params_has("dm.occurrence.calendar.v1")) return;
     install_faders();
     Class gc = g_grid_orig ? 0 : objc_getClass("CalUIDayLayerGridlineView");
@@ -276,6 +279,77 @@ static void install_so(void) {
     g_so_orig = method_getImplementation(m);
     if (!class_addMethod(c, method_getName(m), (IMP)imp_so_update, "v16@0:8"))
         method_setImplementation(m, (IMP)imp_so_update);
+}
+
+/* Image views that show a dark glyph of their own (System Preferences' Sound
+   pane: its speakers, AppleSound_ClickableImage, dark grey on the dark
+   window; Mojave's are light): fix dm.occurrence.image-view.v1, rows
+   {class}. While active, a listed view whose image is mostly dark
+   (alpha-weighted lightness under 0.45) draws its lightness-inverted copy
+   (darkened(): hue and alpha kept), where its cell would draw the image.
+   Anything else draws as it does. */
+typedef struct { CGFloat x, y, w, h; } DSRect_;
+static struct { const char *cls; IMP orig; } g_iv[DS_FIX_ROWS];
+static unsigned NIV;
+static char k_darkglyph;   /* on the image: kCFBooleanTrue or False, once measured */
+static int mostly_dark(id img) {
+    id seen = objc_getAssociatedObject(img, &k_darkglyph);
+    if (seen) return seen == (id)kCFBooleanTrue;
+    void *cg = MSG(void *, id, SEL, void *, id, id)(img, sel_registerName("CGImageForProposedRect:context:hints:"), 0, (id)0, (id)0);
+    int dark = 0;
+    unsigned char px[16 * 16 * 4] = { 0 };
+    CGColorSpaceRef sp = cg ? CGColorSpaceCreateDeviceRGB() : 0;
+    CGContextRef bc = sp ? CGBitmapContextCreate(px, 16, 16, 8, 64, sp, (CGBitmapInfo)kCGImageAlphaPremultipliedLast) : 0;
+    if (sp) CGColorSpaceRelease(sp);
+    if (bc) {
+        CGContextDrawImage(bc, CGRectMake(0, 0, 16, 16), (CGImageRef)cg);
+        CGContextRelease(bc);
+        double sum = 0, wsum = 0;
+        for (int i = 0; i < 16 * 16; i++) { sum += (px[4*i] + px[4*i+1] + px[4*i+2]) / 3.0; wsum += px[4*i+3]; }
+        dark = wsum > 0 && sum / wsum < 0.45;
+    }
+    objc_setAssociatedObject(img, &k_darkglyph, dark ? (id)kCFBooleanTrue : (id)kCFBooleanFalse, OBJC_ASSOCIATION_ASSIGN);
+    return dark;
+}
+static void imp_iv_draw(id self, SEL _cmd, DSRect_ r) {
+    IMP orig = 0;
+    for (unsigned i = 0; i < NIV && !orig; i++) {
+        Class c = g_iv[i].orig ? objc_getClass(g_iv[i].cls) : 0;
+        if (c && MSG(signed char, id, SEL, Class)(self, sel_registerName("isKindOfClass:"), c)) orig = g_iv[i].orig;
+    }
+    if (!orig) return;
+    id img = ds_is_active() ? MSG(id, id, SEL)(self, sel_registerName("image")) : (id)0;
+    id cell = img ? MSG(id, id, SEL)(self, sel_registerName("cell")) : (id)0;
+    if (cell && mostly_dark(img)) {
+        id light = darkened(img);   /* lightness inverted: a dark glyph comes out light */
+        if (light && light != img) {
+            DSRect_ b = { 0, 0, 0, 0 }, ir = { 0, 0, 0, 0 };
+            ((void (*)(DSRect_ *, id, SEL))objc_msgSend_stret)(&b, self, sel_registerName("bounds"));
+            ((void (*)(DSRect_ *, id, SEL, DSRect_))objc_msgSend_stret)(&ir, cell, sel_registerName("imageRectForBounds:"), b);
+            DSRect_ zero = { 0, 0, 0, 0 };
+            MSG(void, id, SEL, DSRect_, DSRect_, unsigned long, CGFloat, signed char, id)(light,
+                sel_registerName("drawInRect:fromRect:operation:fraction:respectFlipped:hints:"), ir, zero, 2 /* source over */, 1.0, 1, (id)0);
+            return;
+        }
+    }
+    ((void (*)(id, SEL, DSRect_))orig)(self, _cmd, r);
+}
+static void install_imageviews(void) {
+    for (unsigned i = 0; i < ds_params_rows(IMGVIEW_FIX) && NIV < DS_FIX_ROWS; i++) {
+        const char *c = ds_params_get(IMGVIEW_FIX, i, "class");
+        unsigned k;
+        for (k = 0; k < NIV && strcmp(g_iv[k].cls, c ? c : ""); k++) {}
+        if (c && k == NIV) g_iv[NIV++].cls = c;
+    }
+    for (unsigned i = 0; i < NIV; i++) {
+        if (g_iv[i].orig) continue;
+        Class c = objc_getClass(g_iv[i].cls);
+        Method m = c ? class_getInstanceMethod(c, sel_registerName("drawRect:")) : 0;
+        if (!m || strcmp(method_getTypeEncoding(m), "v48@0:8{CGRect={CGPoint=dd}{CGSize=dd}}16") != 0) continue;
+        g_iv[i].orig = method_getImplementation(m);
+        if (!class_addMethod(c, method_getName(m), (IMP)imp_iv_draw, method_getTypeEncoding(m)))
+            method_setImplementation(m, (IMP)imp_iv_draw);
+    }
 }
 
 static id fader_image(id view) {   /* its _image, if one of the faders */

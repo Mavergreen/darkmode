@@ -18,10 +18,16 @@
     "getter": "backgroundColor",
     "role": "adaptive"
    }
+  ],
+  "dm.appviews.dark-text.v1": [
+   {
+    "class": "ImageTextCell",
+    "getter": "textColor"
+   }
   ]
  },
  "findings": [],
  "driven": null,
  "verdict": "unproven",
- "date": "2026-12-09"
+ "date": "2026-12-10"
 }

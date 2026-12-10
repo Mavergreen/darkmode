@@ -68,6 +68,11 @@ void ds_paint_widget(CFDictionaryRef options, CGContextRef ctx, CGRect frame) {
     /* a textured window's frame again, once its title and content are drawn
        over the background: only the edges, which a fill would paint over */
     if (options && CFDictionaryGetValue(options, CFSTR("borders only")) == kCFBooleanTrue) return;
+    /* a draw for the window's shape alone (its mask: a content border's
+       rounded bottom corners), with the whole window as its frame: nothing
+       is painted (a fill there covered Dictionary's title, toolbar and scope
+       bar, launched dark, until anything redrew them) */
+    if (options && CFDictionaryGetValue(options, CFSTR("kCUIMaskOnlyKey")) == kCFBooleanTrue) return;
     CGContextSaveGState(ctx);
     switch (t) {
         case DS_TREAT_SURFACE: ds_fill(ctx, frame, ds_col_window()); break;

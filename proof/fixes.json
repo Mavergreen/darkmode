@@ -2,7 +2,7 @@
  "schema": 1,
  "fixes": [
   {
-   "id": "dm.cuidraw.v1",
+   "id": "dm.cuidraw.v2",
    "kinds": [],
    "scope": "general",
    "params": [],
@@ -35,7 +35,7 @@
    "module": "ds_segment.c"
   },
   {
-   "id": "dm.fieldcell.v1",
+   "id": "dm.fieldcell.v2",
    "kinds": [],
    "scope": "general",
    "params": [],
@@ -67,7 +67,7 @@
    "module": "ds_scroller.c"
   },
   {
-   "id": "dm.syscolor.v1",
+   "id": "dm.syscolor.v2",
    "kinds": [],
    "scope": "general",
    "params": [],
@@ -169,6 +169,47 @@
    "module": "ds_appviews.c"
   },
   {
+   "id": "dm.appviews.dark-text.v1",
+   "kinds": [
+    "draw.custom",
+    "color.literal",
+    "color.fixed-named"
+   ],
+   "scope": "app",
+   "params": [
+    "class",
+    "getter"
+   ],
+   "catalogue": [],
+   "module": "ds_appviews.c"
+  },
+  {
+   "id": "dm.appviews.selection.v1",
+   "kinds": [
+    "draw.custom",
+    "color.literal"
+   ],
+   "scope": "app",
+   "params": [
+    "class"
+   ],
+   "catalogue": [],
+   "module": "ds_appviews.c"
+  },
+  {
+   "id": "dm.appviews.switch-refresh.v1",
+   "kinds": [
+    "draw.custom"
+   ],
+   "scope": "app",
+   "params": [
+    "class",
+    "selector"
+   ],
+   "catalogue": [],
+   "module": "ds_appviews.c"
+  },
+  {
    "id": "dm.appviews.smoothing.v1",
    "kinds": [
     "draw.custom"
@@ -257,7 +298,17 @@
    "module": "ds_occurrence.c"
   },
   {
-   "id": "dm.menubar.v1",
+   "id": "dm.occurrence.image-view.v1",
+   "kinds": [],
+   "scope": "app",
+   "params": [
+    "class"
+   ],
+   "catalogue": [],
+   "module": "ds_occurrence.c"
+  },
+  {
+   "id": "dm.menubar.v2",
    "kinds": [],
    "scope": "system",
    "params": [],

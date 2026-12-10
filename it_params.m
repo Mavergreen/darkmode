@@ -119,15 +119,15 @@ int main(void) { @autoreleasepool {
     expect("an app is not a system process", ds_params_system_process() == 0 && ds_params_proven() == 1);
 
     /* off: fixes switched off in every process */
-    write_plist(@{ @"off": @[ @"dm.menubar.v1" ], @"com.example.a": @{} });
+    write_plist(@{ @"off": @[ @"dm.menubar.v2" ], @"com.example.a": @{} });
     load_as("com.example.a");
-    expect("off lists the fix", ds_params_off("dm.menubar.v1") == 1);
+    expect("off lists the fix", ds_params_off("dm.menubar.v2") == 1);
     expect("off: another fix is on", ds_params_off("dm.dock.v1") == 0);
     write_plist(@{ @"com.example.a": @{} });
     load_as("com.example.a");
-    expect("off absent: on", ds_params_off("dm.menubar.v1") == 0);
-    write_plist(@{ @"off": @[ @"dm.menubar.v1" ] });
+    expect("off absent: on", ds_params_off("dm.menubar.v2") == 0);
+    write_plist(@{ @"off": @[ @"dm.menubar.v2" ] });
     load_as(NULL);
-    expect("off with no app id", ds_params_off("dm.menubar.v1") == 1);
+    expect("off with no app id", ds_params_off("dm.menubar.v2") == 1);
     unlink(P);
 } printf("%s\n", g_fail ? "PARAMS FAIL" : "PARAMS OK"); return g_fail; }

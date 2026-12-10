@@ -76,6 +76,8 @@ int main(void) { @autoreleasepool {
     expect("lookup: textBackgroundColor is 0.118 grey",
            ds_syscolor_lookup("textBackgroundColor", &t) && fabs(t.r - 0.118) < 0.001 && t.a == 1);
     expect("lookup: unknown name not found", !ds_syscolor_lookup("alternateSelectedControlColor", &t));
+    expect("lookup: controlColor is Mojave's, white at 25%",
+           ds_syscolor_lookup("controlColor", &t) && t.r == 1 && fabs(t.a - 0.247) < 0.001);
 
     NSColor *tbg = [NSColor textBackgroundColor], *tc = [NSColor textColor],
             *acc = [NSColor alternateSelectedControlColor], *dis = [NSColor disabledControlTextColor];
