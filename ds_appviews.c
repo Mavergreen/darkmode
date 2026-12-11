@@ -593,6 +593,51 @@ static void install_ivartext(void) {
     }
 }
 
+/* Cells that draw their text with an attributes dictionary held in an ivar,
+   read directly in their own -drawInteriorWithFrame:inView: (VoiceOver
+   Utility's pane list, DecoratedTableCell: a literal +blackColor foreground
+   set at init; its -textColor is never asked): fix dm.appviews.attr-ivar.v1,
+   rows {class, ivar}. While one draws and dark is on, the ivar holds a copy
+   with a dark foreground lightened (lightness inverted, hue kept), the app's
+   own restored after; the app's dictionary never changes. What the cell
+   makes while drawing (its etched shadow, black at 40%) is its own. */
+#define ATTRIVAR_FIX "dm.appviews.attr-ivar.v1"   /* rows {class, ivar} */
+static struct { const char *cls, *ivar; IMP orig; Ivar iv; } g_attrivar[DS_FIX_ROWS];
+static unsigned NATTRIVAR;
+static id lighten_attrs(id attrs) {
+    id key = (id)CFSTR("NSColor");   /* NSForegroundColorAttributeName */
+    id fg = MSG(id, id, SEL, id)(attrs, sel_registerName("objectForKey:"), key);
+    id l = fg ? lighten(fg) : (id)0;
+    if (!l || l == fg) return attrs;
+    id copy = MSG(id, id, SEL)(MSG(id, id, SEL)(attrs, sel_registerName("mutableCopy")), sel_registerName("autorelease"));
+    MSG(void, id, SEL, id, id)(copy, sel_registerName("setObject:forKey:"), l, key);
+    return copy;
+}
+#define AIV_IMP(i) \
+    static void aiv_draw_##i(id self, SEL _cmd, DSRect_ r, id view) { \
+        id own = ds_is_active() ? object_getIvar(self, g_attrivar[i].iv) : (id)0; \
+        id light = own ? lighten_attrs(own) : (id)0; \
+        if (light && light != own) object_setIvar(self, g_attrivar[i].iv, light); \
+        ((void (*)(id, SEL, DSRect_, id))g_attrivar[i].orig)(self, _cmd, r, view); \
+        if (light && light != own) object_setIvar(self, g_attrivar[i].iv, own); }
+REP8(AIV_IMP)
+static const IMP g_aiv_imps[] = IMPS8(aiv_draw_);
+static void install_attrivar(void) {
+    for (unsigned i = 0; i < NATTRIVAR; i++) {
+        if (g_attrivar[i].orig) continue;
+        Class c = objc_getClass(g_attrivar[i].cls);
+        Ivar iv = c ? class_getInstanceVariable(c, g_attrivar[i].ivar) : 0;
+        Method d = c ? class_getInstanceMethod(c, sel_registerName("drawInteriorWithFrame:inView:")) : 0;
+        const char *enc = iv ? ivar_getTypeEncoding(iv) : "";
+        if (!iv || !d || (strcmp(enc, "@\"NSMutableDictionary\"") != 0 && strcmp(enc, "@\"NSDictionary\"") != 0)
+            || strcmp(method_getTypeEncoding(d), CELL_DRAW_ENC) != 0) continue;
+        g_attrivar[i].iv = iv;
+        g_attrivar[i].orig = method_getImplementation(d);
+        if (!class_addMethod(c, method_getName(d), g_aiv_imps[i], CELL_DRAW_ENC))
+            method_setImplementation(d, g_aiv_imps[i]);
+    }
+}
+
 /* a view's own sublayers of a listed class (the walk visits every view:
    a window's content view need not be layer-backed for a view inside it) */
 static void redisplay_textlayers(id view) {
@@ -737,6 +782,11 @@ static void load_other_rows(void) {
         if (!c || !g) continue;
         g_textlayers[NTEXTLAYERS].cls = c; g_textlayers[NTEXTLAYERS++].getter = g;
     }
+    for (unsigned i = 0; i < ds_params_rows(ATTRIVAR_FIX); i++) {
+        const char *c = P(ATTRIVAR_FIX, i, "class"), *iv = P(ATTRIVAR_FIX, i, "ivar");
+        if (!c || !iv) continue;
+        g_attrivar[NATTRIVAR].cls = c; g_attrivar[NATTRIVAR++].ivar = iv;
+    }
     for (unsigned i = 0; i < ds_params_rows(IVARTEXT_FIX); i++) {
         const char *c = P(IVARTEXT_FIX, i, "cell"), *v = P(IVARTEXT_FIX, i, "control"), *iv = P(IVARTEXT_FIX, i, "ivar");
         if (!c || !v || !iv) continue;
@@ -753,6 +803,7 @@ void ds_appviews_install(void) {
     install_selection();
     install_textlayers();
     install_ivartext();
+    install_attrivar();
     install_smoothing();
     Class tfc0 = objc_getClass("NSTextFieldCell");
     Method am = tfc0 ? class_getInstanceMethod(tfc0, sel_registerName("attributedStringValue")) : 0;

@@ -91,7 +91,7 @@
    "module": "ds_textview.c"
   },
   {
-   "id": "dm.listbg.v1",
+   "id": "dm.listbg.v2",
    "kinds": [],
    "scope": "general",
    "params": [],
@@ -244,6 +244,20 @@
    "params": [
     "cell",
     "control",
+    "ivar"
+   ],
+   "catalogue": [],
+   "module": "ds_appviews.c"
+  },
+  {
+   "id": "dm.appviews.attr-ivar.v1",
+   "kinds": [
+    "draw.custom",
+    "color.literal"
+   ],
+   "scope": "app",
+   "params": [
+    "class",
     "ivar"
    ],
    "catalogue": [],

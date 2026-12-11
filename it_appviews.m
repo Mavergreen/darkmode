@@ -104,6 +104,23 @@ static void draw_today(id s, SEL c, NSRect r, NSView *v) {
     g_today_seen = object_getIvar(s, class_getInstanceVariable(object_getClass(s), "_today"));
     g_drawn_today = run_colour(g_today_seen, 0);
 }
+/* like VoiceOver Utility's DecoratedTableCell: its drawInteriorWithFrame:inView:
+   draws its text with the attributes in its _textAttributes ivar (a literal
+   +blackColor foreground), read directly */
+static NSColor *g_drawn_attr;
+static id g_attr_seen;
+static void draw_attr(id s, SEL c, NSRect r, NSView *v) {
+    (void)c; (void)r; (void)v;
+    g_attr_seen = object_getIvar(s, class_getInstanceVariable(object_getClass(s), "_textAttributes"));
+    g_drawn_attr = [g_attr_seen objectForKey:NSForegroundColorAttributeName];
+}
+static Class attr_cell_class(const char *name) {
+    Class k = objc_allocateClassPair([NSCell class], name, 0);
+    class_addIvar(k, "_textAttributes", sizeof(id), 3, "@\"NSMutableDictionary\"");
+    class_addMethod(k, @selector(drawInteriorWithFrame:inView:), (IMP)draw_attr, "v56@0:8{CGRect={CGPoint=dd}{CGSize=dd}}16@48");
+    objc_registerClassPair(k);
+    return k;
+}
 static int g_nav_marked;
 static void nav_mark(id s, SEL c, BOOL f) {
     if (f) g_nav_marked++;
@@ -312,7 +329,9 @@ int main(void) {
             @"dm.appviews.text-layer.v1": @[ @{ @"class": @"NoSuchLayer", @"getter": @"attrTitle" },
                 @{ @"class": @"ITTextLayer", @"getter": @"attrTitle" } ],
             @"dm.appviews.datepicker.v1": @[ @{ @"cell": @"NoSuchCell", @"control": @"NoSuchControl", @"ivar": @"_today" },
-                @{ @"cell": @"ITDateCell", @"control": @"ITDateControl", @"ivar": @"_today" } ] } }
+                @{ @"cell": @"ITDateCell", @"control": @"ITDateControl", @"ivar": @"_today" } ],
+            @"dm.appviews.attr-ivar.v1": @[ @{ @"class": @"NoSuchCell", @"ivar": @"_textAttributes" },
+                @{ @"class": @"ITAttrCell", @"ivar": @"_textAttributes" } ] } }
             writeToFile:plist atomically:YES];
         setenv("DM_FIXES_PLIST", [plist fileSystemRepresentation], 1);
         setenv("DM_FIXES_APP", "it_appviews", 1);
@@ -476,6 +495,29 @@ int main(void) {
         expect("a switch redisplays the control", g_nav_marked > 0);
         [navcell drawWithFrame:[nav bounds] inView:nav];
         expect("inactive again: \"Today\" dark", g_today_seen == today);
+        {   /* a cell drawing from its own attributes dictionary (dm.appviews.attr-ivar.v1) */
+            Class ac = attr_cell_class("ITAttrCell"), uc = attr_cell_class("ITUnlistedAttrCell");
+            ds_appviews_install();
+            NSView *host = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 100, 20)];
+            id cell = [[ac alloc] init], other = [[uc alloc] init];
+            NSMutableDictionary *attrs = [NSMutableDictionary dictionaryWithObject:[NSColor blackColor] forKey:NSForegroundColorAttributeName];
+            NSMutableDictionary *light = [NSMutableDictionary dictionaryWithObject:[NSColor colorWithCalibratedWhite:0.9 alpha:1] forKey:NSForegroundColorAttributeName];
+            object_setIvar(cell, class_getInstanceVariable(ac, "_textAttributes"), attrs);
+            object_setIvar(other, class_getInstanceVariable(uc, "_textAttributes"), attrs);
+            [cell drawInteriorWithFrame:[host bounds] inView:host];
+            expect("attr-ivar, inactive: its black draws black", lum(g_drawn_attr) < 0.05 && g_attr_seen == attrs);
+            ds_set_active(1);
+            [cell drawInteriorWithFrame:[host bounds] inView:host];
+            expect("attr-ivar, active: its black draws light", lum(g_drawn_attr) > 0.8);
+            expect("attr-ivar, active: its ivar is the app's own again after", object_getIvar(cell, class_getInstanceVariable(ac, "_textAttributes")) == attrs);
+            expect("attr-ivar, active: the app's dictionary is unchanged", lum([attrs objectForKey:NSForegroundColorAttributeName]) < 0.05);
+            [other drawInteriorWithFrame:[host bounds] inView:host];
+            expect("attr-ivar, active: an unlisted cell's black stays", lum(g_drawn_attr) < 0.05);
+            object_setIvar(cell, class_getInstanceVariable(ac, "_textAttributes"), light);
+            [cell drawInteriorWithFrame:[host bounds] inView:host];
+            expect("attr-ivar, active: a light foreground is drawn as it is", g_attr_seen == light);
+            ds_set_active(0);
+        }
         g_date_dark = [NSColor colorWithSRGBRed:0.15 green:0.15 blue:0.15 alpha:1];
         Class dv = objc_allocateClassPair([NSView class], "ITMonthDayView", 0);
         class_addMethod(dv, @selector(backgroundColor), (IMP)bg_white, "@16@0:8");

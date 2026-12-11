@@ -13,7 +13,7 @@ ds_treatment_t ds_treatment_for_widget(const char *widget) {
     if (!widget) return DS_TREAT_PASS;
     static const char *surface[] = {
         "kCUIWidgetWindowFrame", "kCUIWidgetWindowBottomBar", "tabpane",
-        "kCUIWidgetToolbarBaselineSeparator", "gradient", "group", (void *)0 };
+        "kCUIWidgetToolbarBaselineSeparator", "group", (void *)0 };
     static const char *control[] = {
         "bevelbuttoninset", "tab", (void *)0 };
     static const char *relight[] = { "pushbutton", "kCUIWidgetButtonRoundHelp", "popupbutton",
@@ -30,6 +30,7 @@ ds_treatment_t ds_treatment_for_widget(const char *widget) {
     if (strcmp(widget, "textfield") == 0) return DS_TREAT_TEXTFIELD;
     for (const char **p = relight; *p; ++p) if (strcmp(widget, *p) == 0) return DS_TREAT_RELIGHT;
     if (strcmp(widget, "kCUIWidgetScrollBarTrackCorner") == 0) return DS_TREAT_CORNER;
+    if (strcmp(widget, "gradient") == 0) return DS_TREAT_SELECTION;
     return DS_TREAT_PASS;
 }
 
@@ -225,6 +226,23 @@ static int flatten_grey_button(unsigned char *px, size_t n) {
     return 1;
 }
 
+/* A source list's selection (CoreUI's "gradient", 10.9's blue bar): blue in
+   a focused list (0.25 0.56 0.84), blue-grey in one that is not (0.64 0.70
+   0.84). Painted as a plain table's selection resolves dark (ds_syscolor):
+   Mojave's selection blue focused, the control grey not; the window colour
+   it had before hid it (VoiceOver Utility's panes). Focused: its opaque
+   pixels' mean chroma over 0.35. */
+static int saturated(const unsigned char *p, size_t n) {
+    double sum = 0; size_t opaque = 0;
+    for (size_t i = 0; i < n; i++, p += 4) {
+        if (p[3] < 128) continue;
+        int mx = p[0] > p[1] ? (p[0] > p[2] ? p[0] : p[2]) : (p[1] > p[2] ? p[1] : p[2]),
+            mn = p[0] < p[1] ? (p[0] < p[2] ? p[0] : p[2]) : (p[1] < p[2] ? p[1] : p[2]);
+        sum += (mx - mn) / (double)p[3]; opaque++;
+    }
+    return opaque && sum / opaque > 0.35;
+}
+
 int ds_paint_relight(ds_cuidraw_fn real, void *renderer, CGRect frame, CGContextRef ctx,
                      CFDictionaryRef options, CFDictionaryRef *result, int *status) {
     if (!real || !ctx || !g_ds_active) return 0;
@@ -245,6 +263,19 @@ int ds_paint_relight(ds_cuidraw_fn real, void *renderer, CGRect frame, CGContext
         CGContextDrawImage(ctx, dr, img);
         CGContextRestoreGState(ctx);
         CGImageRelease(img);
+        return 1;
+    }
+    if (ds_treatment_for_widget(widget) == DS_TREAT_SELECTION) {
+        CGRect dr; CGAffineTransform t;
+        CGContextRef off = offscreen_for(ctx, frame, &dr, &t);
+        if (!off) return 0;
+        int st = real(renderer, frame, off, options, result);
+        int sat = saturated((unsigned char *)CGBitmapContextGetData(off), (size_t)dr.size.width * (size_t)dr.size.height);
+        CGContextRelease(off);
+        if (status) *status = st;
+        CGContextSaveGState(ctx);
+        ds_fill(ctx, frame, sat ? ds_col_selection() : ds_col_control());
+        CGContextRestoreGState(ctx);
         return 1;
     }
     if (ds_treatment_for_widget(widget) != DS_TREAT_RELIGHT) return 0;

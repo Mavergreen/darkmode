@@ -115,6 +115,31 @@ static void relit_disc(double r, double g, double b, double out[3]) {
     CGContextRelease(c); CGColorSpaceRelease(cs); CFRelease(o);
 }
 
+/* a source list's selection (CoreUI's "gradient"): a gradient bar, blue in a
+   focused list (0.25 0.56 0.84, VoiceOver Utility's panes) or blue-grey
+   where the list is not focused (0.64 0.70 0.84, Safari's Open panel);
+   painted, the bar's middle */
+static int fake_gradient(void *r, CGRect f, CGContextRef c, CFDictionaryRef o, CFDictionaryRef *res) {
+    (void)r; (void)o; (void)res;
+    CGContextSetRGBFillColor(c, g_disc[0], g_disc[1], g_disc[2], 1); CGContextFillRect(c, f);
+    return 0;
+}
+static void painted_gradient(int active, double r, double g, double b, double out[3]) {
+    CFStringRef k[] = { CFSTR("widget") };
+    const void *v[] = { CFSTR("gradient") };
+    CFDictionaryRef o = CFDictionaryCreate(NULL, (const void **)k, v, 1,
+        &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+    CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
+    unsigned char px[60 * 20 * 4] = { 0 };
+    CGContextRef c = CGBitmapContextCreate(px, 60, 20, 8, 240, cs, kCGImageAlphaPremultipliedLast);
+    g_disc[0] = r; g_disc[1] = g; g_disc[2] = b;
+    ds_set_active(active);
+    ds_paint_cuidraw(fake_gradient, NULL, CGRectMake(0, 0, 60, 20), c, o, NULL);
+    ds_set_active(0);
+    for (int i = 0; i < 3; i++) out[i] = px[(10 * 60 + 30) * 4 + i] / 255.0;
+    CGContextRelease(c); CGColorSpaceRelease(cs); CFRelease(o);
+}
+
 /* A textured window's frame: CoreUI draws its background first, then, once
    the title and content are drawn over it, again with "borders only". What
    the window drew in between stays: the red middle pixel's red, after. */
@@ -211,6 +236,7 @@ int main(void) {
     assert(ds_treatment_for_widget("slider") == DS_TREAT_RELIGHT);
     assert(ds_treatment_for_widget("kCUIWidgetButtonSegmentedTextured") == DS_TREAT_RELIGHT);
     assert(ds_treatment_for_widget("kCUIWidgetScrollBarTrackCorner") == DS_TREAT_CORNER);
+    assert(ds_treatment_for_widget("gradient") == DS_TREAT_SELECTION);   /* a source list's selection */
     assert(ds_treatment_for_widget("radiobutton") == DS_TREAT_RELIGHT);
     assert(ds_treatment_for_widget("splitter") == DS_TREAT_PASS);
     assert(ds_treatment_for_widget(NULL) == DS_TREAT_PASS);
@@ -278,6 +304,16 @@ int main(void) {
         relit_disc(0.99, 0.33, 0.30, r);
         if (!(g[0] > 0.26 && g[0] < 0.36)) { printf("a grey window button %.3f: not Mojave's 0.31\n", g[0]); return 1; }
         if (!(r[0] > 0.9 && r[1] < 0.45)) { printf("a red window button %.3f %.3f: not kept\n", r[0], r[1]); return 1; }
+    }
+    {   /* a source list's selection: Mojave's selection blue focused, the control grey not; light: CoreUI's own */
+        double f[3], u[3], l[3];
+        painted_gradient(1, 0.25, 0.56, 0.84, f);
+        painted_gradient(1, 0.64, 0.70, 0.84, u);
+        painted_gradient(0, 0.25, 0.56, 0.84, l);
+        printf("  selection gradient: focused %.3f %.3f %.3f, not focused %.3f %.3f %.3f, light %.3f\n", f[0], f[1], f[2], u[0], u[1], u[2], l[2]);
+        if (fabs(f[0] - ds_col_selection().r) > 0.02 || fabs(f[2] - ds_col_selection().b) > 0.02) { printf("a focused selection is not the selection colour\n"); return 1; }
+        if (fabs(u[0] - ds_col_control().r) > 0.02 || fabs(u[2] - ds_col_control().b) > 0.02) { printf("a selection not focused is not the control grey\n"); return 1; }
+        if (fabs(l[2] - 0.84) > 0.02) { printf("light: a selection is not CoreUI's own\n"); return 1; }
     }
 
     if (!coverage_art_threads()) { printf("coverage artwork table not safe across threads\n"); return 1; }

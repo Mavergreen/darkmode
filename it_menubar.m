@@ -205,11 +205,22 @@ int main(int argc, char **argv) { @autoreleasepool {
     void (*act)(void), (*deact)(void);
     if (!load(lib, 1, &act, &deact)) { puts("ITMENUBAR FAIL"); return 1; }
     CGFloat w, b, lo, hi;
+    /* The stock light bar's mean over white. With QE it is translucent and
+       light. Without QE (a VM's 10.9) it is an opaque grey gradient whose
+       shade follows AppleEnableMenuBarTransparency, read once per process:
+       0.965 -> 0.765 top to bottom with it NO (the payload sets that in its
+       own process, so its light bar after a switch is this one, mean 0.86),
+       0.898 -> 0.627 at the default (a process without the payload, mean
+       0.773). The dark bar is 0.20. A killed run can leave the global key NO
+       (its atexit never ran), which lightens every fresh app's stock bar:
+       start from the default. */
+    const CGFloat stock = g_qe ? 0.8 : 0.7;
+    translucency(1);
 
     deact(); spin(0.8);
     w = over(1); titles(&lo, &hi);
     printf("  light: bar %.3f over white, titles %.3f..%.3f\n", w, lo, hi);
-    expect("light: the stock bar", w > 0.8 && lo < 0.3);
+    expect("light: the stock bar", w > stock && lo < 0.3);
 
     act(); spin(0.8);
     w = over(1); b = over(0); titles(&lo, &hi);
@@ -231,7 +242,7 @@ int main(int argc, char **argv) { @autoreleasepool {
     deact(); spin(0.8);
     w = over(1); titles(&lo, &hi);
     printf("  light again: bar %.3f, titles %.3f..%.3f\n", w, lo, hi);
-    expect("switch to light: the stock bar", w > 0.8 && lo < 0.3);
+    expect("switch to light: the stock bar", w > stock && lo < 0.3);
 
     /* another app, with no payload, in front: its own stock bar, also when
        the mode switches while it is in front (we, behind it, resend ours) */
@@ -240,11 +251,11 @@ int main(int argc, char **argv) { @autoreleasepool {
     spin(1.5);
     w = over(1);
     printf("  Stickies in front: bar %.3f\n", w);
-    expect("another app in front: the stock bar", w > 0.8);
+    expect("another app in front: the stock bar", w > stock);
     deact(); spin(0.8); act(); spin(0.8);
     w = over(1); titles(&lo, &hi);
     printf("  Stickies in front, switched to light and dark behind it: bar %.3f, titles %.3f..%.3f\n", w, lo, hi);
-    expect("a switch behind another app: its stock bar and dark titles", w > 0.8 && lo < 0.3);
+    expect("a switch behind another app: its stock bar and dark titles", w > stock && lo < 0.3);
     system("osascript -e 'tell application \"Stickies\" to quit'");
     [NSApp activateIgnoringOtherApps:YES];
     spin(1.0);

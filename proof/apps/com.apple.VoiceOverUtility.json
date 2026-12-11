@@ -1,0 +1,26 @@
+{
+ "schema": 1,
+ "bundle_id": "com.apple.VoiceOverUtility",
+ "name": "VoiceOver Utility",
+ "kind": "app",
+ "proven": null,
+ "analyzer": null,
+ "fixes": {
+  "dm.appviews.dark-text.v1": [
+   {
+    "class": "NSTextFieldCell",
+    "getter": "textColor"
+   }
+  ],
+  "dm.appviews.attr-ivar.v1": [
+   {
+    "class": "DecoratedTableCell",
+    "ivar": "_textAttributes"
+   }
+  ]
+ },
+ "findings": [],
+ "driven": null,
+ "verdict": "unproven",
+ "date": "2026-12-11"
+}
