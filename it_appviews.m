@@ -38,6 +38,20 @@ static CGFloat drawn_lum(NSView *v) {
     [v cacheDisplayInRect:v.bounds toBitmapImageRep:rep];
     return lum([rep colorAtX:rep.pixelsWide / 2 y:rep.pixelsHigh / 2]);
 }
+/* like Dictionary's DSIndexTableView: -drawBackgroundInClipRect: fills from
+   +colorWithSRGBRed: (0.97); drawRect: then draws a row's white (a selected
+   row's text) outside it, in the middle */
+static void fill_bg_srgb(id s, SEL c, NSRect r) { (void)s; (void)c; [[NSColor colorWithSRGBRed:0.97 green:0.97 blue:0.97 alpha:1] setFill]; NSRectFill(r); }
+static void draw_fill_then_white(id s, SEL c, NSRect r) {
+    (void)c; (void)r;
+    ((void (*)(id, SEL, NSRect))objc_msgSend)(s, @selector(drawBackgroundInClipRect:), [s bounds]);
+    [[NSColor whiteColor] set]; NSRectFill(NSMakeRect(8, 8, 4, 4));
+}
+static CGFloat drawn_lum_corner(NSView *v) {
+    NSBitmapImageRep *rep = [v bitmapImageRepForCachingDisplayInRect:v.bounds];
+    [v cacheDisplayInRect:v.bounds toBitmapImageRep:rep];
+    return lum([rep colorAtX:1 y:1]);
+}
 /* brightest pixel of a view as drawn (text on a background) */
 static CGFloat brightest(NSView *v) {
     NSBitmapImageRep *rep = [v bitmapImageRepForCachingDisplayInRect:v.bounds];
@@ -163,6 +177,14 @@ int main(void) {
         class_addMethod(bx, @selector(drawRect:), (IMP)draw_literal_white, "v48@0:8{CGRect={CGPoint=dd}{CGSize=dd}}16");
         objc_registerClassPair(bx);
         NSView *box = [[bx alloc] initWithFrame:NSMakeRect(0, 0, 20, 20)];
+        Class fv = objc_allocateClassPair([NSView class], "ITFillView", 0);
+        class_addMethod(fv, @selector(drawBackgroundInClipRect:), (IMP)fill_bg_srgb, "v48@0:8{CGRect={CGPoint=dd}{CGSize=dd}}16");
+        class_addMethod(fv, @selector(drawRect:), (IMP)draw_fill_then_white, "v48@0:8{CGRect={CGPoint=dd}{CGSize=dd}}16");
+        objc_registerClassPair(fv);
+        NSView *fillv = [[fv alloc] initWithFrame:NSMakeRect(0, 0, 20, 20)];
+        NSWindow *fvwin = [[NSWindow alloc] initWithContentRect:fillv.frame styleMask:NSBorderlessWindowMask
+                                                        backing:NSBackingStoreBuffered defer:NO];
+        [fvwin setContentView:fillv];
         NSWindow *bxwin = [[NSWindow alloc] initWithContentRect:box.frame styleMask:NSBorderlessWindowMask
                                                         backing:NSBackingStoreBuffered defer:NO];
         [bxwin setContentView:box];
@@ -326,6 +348,9 @@ int main(void) {
             @"dm.appviews.literal-draw.v1": @[ @{ @"class": @"NoSuchView", @"role": @"adaptive" },
                 @{ @"class": @"KeyPreview", @"role": @"adaptive" }, @{ @"class": @"PasswordPreview", @"role": @"adaptive" },
                 @{ @"class": @"ITBoxView", @"role": @"adaptive" } ],
+            @"dm.appviews.literal-fill.v1": @[ @{ @"class": @"NoSuchView", @"selector": @"drawBackgroundInClipRect:", @"role": @"adaptive" },
+                @{ @"class": @"ITFillView", @"selector": @"noSuchSelector:", @"role": @"adaptive" },
+                @{ @"class": @"ITFillView", @"selector": @"drawBackgroundInClipRect:", @"role": @"adaptive" } ],
             @"dm.appviews.text-layer.v1": @[ @{ @"class": @"NoSuchLayer", @"getter": @"attrTitle" },
                 @{ @"class": @"ITTextLayer", @"getter": @"attrTitle" } ],
             @"dm.appviews.datepicker.v1": @[ @{ @"cell": @"NoSuchCell", @"control": @"NoSuchControl", @"ivar": @"_today" },
@@ -340,6 +365,7 @@ int main(void) {
         ds_appviews_install();   /* idempotent */
         expect("inactive: drawn native", drawn_lum(drawn) > 0.95);
         expect("inactive: literal white drawn white", drawn_lum(preview) > 0.95);
+        expect("inactive: a listed method's sRGB fill drawn light", drawn_lum_corner(fillv) > 0.95);
         expect("inactive: native colour", lum([v backgroundColor]) > 0.95);
         id ruler_bg = [NSRulerView performSelector:@selector(backgroundColor)];
         [NSRulerView performSelector:@selector(_labelCell)];   /* made light, as a ruler on screen makes it */
@@ -354,6 +380,10 @@ int main(void) {
         expect("active: a listed view's literal white draws dark", drawn_lum(preview) >= 0 && drawn_lum(preview) < 0.2);
         expect("active: a sibling preview's literal white draws dark", drawn_lum(ppreview) >= 0 && drawn_lum(ppreview) < 0.2);
         expect("active: Activity Monitor's box's literal white draws dark", drawn_lum(box) >= 0 && drawn_lum(box) < 0.2);
+        expect("active: a listed method's sRGB fill draws dark", drawn_lum_corner(fillv) >= 0 && drawn_lum_corner(fillv) < 0.25);
+        expect("active: white drawn outside that method stays white", drawn_lum(fillv) > 0.95);
+        expect("active: an sRGB colour made outside it stays light",
+               lum([NSColor colorWithSRGBRed:0.97 green:0.97 blue:0.97 alpha:1]) > 0.95);
         /* the text ruler (TextEdit's): its colours are NSRulerView's own
            class getters */
         { CGFloat l = lum([NSRulerView performSelector:@selector(backgroundColor)]);
@@ -560,6 +590,7 @@ int main(void) {
         expect("inactive again: the header bar's layer native", layer_lum(header) > 0.95);
         expect("inactive again: drawn native", drawn_lum(drawn) > 0.95);
         expect("inactive again: literal white drawn white", drawn_lum(preview) > 0.95);
+        expect("inactive again: a listed method's sRGB fill drawn light", drawn_lum_corner(fillv) > 0.95);
         expect("inactive again: the box's white drawn white", drawn_lum(box) > 0.95);
         expect("inactive again: Font Book's preview white", drawn_lum(fberr) > 0.95);
         expect("inactive again: the ruler's background is its own",

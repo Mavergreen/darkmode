@@ -1,5 +1,10 @@
-# Dictionary: an entry
+# Dictionary: an entry, with its index sidebar. The URL alone shows the
+# sidebar from the GUI session but not over ssh (2026-12-11); a typed
+# search shows it either way.
 app com.apple.Dictionary
 state entry
   open dict://dark
+  wait 3
+  osa tell application "System Events" to keystroke "dark"
+  osa tell application "System Events" to key code 36
   wait 3

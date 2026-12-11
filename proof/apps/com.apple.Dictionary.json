@@ -10,10 +10,17 @@
    {
     "class": "DictionaryWebView"
    }
+  ],
+  "dm.appviews.literal-fill.v1": [
+   {
+    "class": "DSIndexTableView",
+    "selector": "drawBackgroundInClipRect:",
+    "role": "adaptive"
+   }
   ]
  },
  "findings": [],
  "driven": null,
  "verdict": "unproven",
- "date": "2026-11-29"
+ "date": "2026-12-11"
 }

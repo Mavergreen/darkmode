@@ -169,6 +169,21 @@
    "module": "ds_appviews.c"
   },
   {
+   "id": "dm.appviews.literal-fill.v1",
+   "kinds": [
+    "draw.custom",
+    "color.literal"
+   ],
+   "scope": "app",
+   "params": [
+    "class",
+    "selector",
+    "role"
+   ],
+   "catalogue": [],
+   "module": "ds_appviews.c"
+  },
+  {
    "id": "dm.appviews.dark-text.v1",
    "kinds": [
     "draw.custom",

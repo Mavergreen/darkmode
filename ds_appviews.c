@@ -283,6 +283,7 @@ static unsigned NREFRESH;
 static struct { const char *cls, *role; IMP orig; } g_literal[DS_FIX_ROWS];
 static unsigned NLITERAL;
 static int g_in_literal;   /* main thread only, as drawing is */
+static int g_darkening;    /* inside darken_as for a literal (dm.appviews.literal-fill.v1) */
 static const char *g_literal_role;   /* the drawing row's */
 #define LIT_DRAW(i) static void lit_##i(id self, SEL _cmd, DSRect r) { \
     const char *was = g_literal_role; g_literal_role = g_literal[i].role; \
@@ -294,7 +295,72 @@ static const IMP g_lit_draws[] = IMPS8(lit_);
 static IMP g_white;
 static id imp_white(id self, SEL _cmd) {
     id c = ((id (*)(id, SEL))g_white)(self, _cmd);
-    return g_in_literal ? darken_as(c, g_literal_role) : c;
+    if (!g_in_literal) return c;
+    g_darkening++;   /* its colour-space read may meet a hooked constructor */
+    id o = darken_as(c, g_literal_role);
+    g_darkening--;
+    return o;
+}
+
+/* A view that fills its own background from a literal colour made by one
+   of NSColor's component constructors (Dictionary's index sidebar,
+   DSIndexTableView's -drawBackgroundInClipRect:, an sRGB near-white and
+   a gradient), in a method of its own beside the rows it draws: fix
+   dm.appviews.literal-fill.v1, rows {class, selector, role}. While the
+   listed method runs (its type a drawRect:'s), a light colour from
+   +whiteColor or a component constructor comes back dark, as the
+   row's role says. Only that method: the table's rows (its selection's
+   white text) draw as before. */
+#define FILL_FIX "dm.appviews.literal-fill.v1"   /* rows {class, selector, role} */
+static struct { const char *cls, *sel, *role; IMP orig; } g_fill[DS_FIX_ROWS];
+static unsigned NFILL;
+static int g_in_fill;   /* main thread only, as drawing is */
+#define FILL_DRAW(i) static void fill_##i(id self, SEL _cmd, DSRect r) { \
+    const char *was = g_literal_role; g_literal_role = g_fill[i].role; \
+    g_in_literal++; g_in_fill++; ((void (*)(id, SEL, DSRect))g_fill[i].orig)(self, _cmd, r); \
+    g_in_fill--; g_in_literal--; g_literal_role = was; }
+REP8(FILL_DRAW)
+static const IMP g_fill_draws[] = IMPS8(fill_);
+typedef char fill_tables_match[(sizeof g_fill_draws / sizeof g_fill_draws[0]) == DS_FIX_ROWS ? 1 : -1];
+
+/* the component constructors, each IMP kept by its selector's name. Not
+   while darkening: darken_as reads the colour through
+   -colorUsingColorSpaceName:, which makes one with a constructor hooked here;
+   darkened there, it would read as dark and come back light. */
+static id fill_darken(id c) {
+    if (!g_in_fill || g_darkening) return c;
+    g_darkening++;
+    id o = darken_as(c, g_literal_role);
+    g_darkening--;
+    return o;
+}
+static IMP g_rgba_orig[4], g_wa_orig[2];
+static const char *const g_rgba_sels[4] = { "colorWithSRGBRed:green:blue:alpha:",
+    "colorWithCalibratedRed:green:blue:alpha:", "colorWithDeviceRed:green:blue:alpha:",
+    "colorWithRed:green:blue:alpha:" };
+static const char *const g_wa_sels[2] = { "colorWithCalibratedWhite:alpha:", "colorWithDeviceWhite:alpha:" };
+#define RGBA_CTOR(i) static id rgba_##i(id self, SEL _cmd, CGFloat r, CGFloat g, CGFloat b, CGFloat a) { \
+    id c = ((id (*)(id, SEL, CGFloat, CGFloat, CGFloat, CGFloat))g_rgba_orig[i])(self, _cmd, r, g, b, a); \
+    return fill_darken(c); }
+RGBA_CTOR(0) RGBA_CTOR(1) RGBA_CTOR(2) RGBA_CTOR(3)
+static const IMP g_rgba_imps[4] = { (IMP)rgba_0, (IMP)rgba_1, (IMP)rgba_2, (IMP)rgba_3 };
+#define WA_CTOR(i) static id wa_##i(id self, SEL _cmd, CGFloat w, CGFloat a) { \
+    id c = ((id (*)(id, SEL, CGFloat, CGFloat))g_wa_orig[i])(self, _cmd, w, a); \
+    return fill_darken(c); }
+WA_CTOR(0) WA_CTOR(1)
+static const IMP g_wa_imps[2] = { (IMP)wa_0, (IMP)wa_1 };
+static void install_ctors(void) {
+    Class meta = object_getClass((id)objc_getClass("NSColor"));
+    for (unsigned i = 0; meta && i < 4; i++) {
+        Method m = g_rgba_orig[i] ? 0 : class_getInstanceMethod(meta, sel_registerName(g_rgba_sels[i]));
+        if (m && strcmp(method_getTypeEncoding(m), "@48@0:8d16d24d32d40") == 0)
+            g_rgba_orig[i] = method_setImplementation(m, g_rgba_imps[i]);
+    }
+    for (unsigned i = 0; meta && i < 2; i++) {
+        Method m = g_wa_orig[i] ? 0 : class_getInstanceMethod(meta, sel_registerName(g_wa_sels[i]));
+        if (m && strcmp(method_getTypeEncoding(m), "@32@0:8d16d24") == 0)
+            g_wa_orig[i] = method_setImplementation(m, g_wa_imps[i]);
+    }
 }
 
 /* Text drawn on a white we darkened: apps that paint their own white also
@@ -772,6 +838,11 @@ static void load_other_rows(void) {
         if (!c) continue;
         g_literal[NLITERAL].cls = c; g_literal[NLITERAL++].role = P(LITERAL_FIX, i, "role");
     }
+    for (unsigned i = 0; i < ds_params_rows(FILL_FIX); i++) {
+        const char *c = P(FILL_FIX, i, "class"), *s = P(FILL_FIX, i, "selector");
+        if (!c || !s) continue;
+        g_fill[NFILL].cls = c; g_fill[NFILL].sel = s; g_fill[NFILL++].role = P(FILL_FIX, i, "role");
+    }
     for (unsigned i = 0; i < ds_params_rows(SMOOTH_FIX); i++) {
         const char *c = P(SMOOTH_FIX, i, "class");
         if (!c) continue;
@@ -834,6 +905,22 @@ void ds_appviews_install(void) {
         if (!class_addMethod(c, method_getName(d), g_lit_draws[i], DRAWRECT_ENC))
             method_setImplementation(d, g_lit_draws[i]);
     }
+    for (unsigned i = 0; i < NFILL; i++) {
+        if (g_fill[i].orig) continue;
+        Class c = objc_getClass(g_fill[i].cls);
+        Method d = c ? class_getInstanceMethod(c, sel_registerName(g_fill[i].sel)) : 0;
+        if (!d || strcmp(method_getTypeEncoding(d), DRAWRECT_ENC) != 0) continue;
+        if (!g_white) {
+            Method w = class_getClassMethod(objc_getClass("NSColor"), sel_registerName("whiteColor"));
+            if (!w) continue;
+            g_white = method_getImplementation(w);
+            method_setImplementation(w, (IMP)imp_white);
+        }
+        install_ctors();
+        g_fill[i].orig = method_getImplementation(d);
+        if (!class_addMethod(c, method_getName(d), g_fill_draws[i], DRAWRECT_ENC))
+            method_setImplementation(d, g_fill_draws[i]);
+    }
     for (unsigned i = 0; i < NROWS; i++) {
         if (g_rows[i].orig) continue;
         Class c = objc_getClass(g_rows[i].cls);
@@ -881,6 +968,11 @@ static void walk(id v) {
     }
     for (unsigned i = 0; i < NLITERAL; i++) {
         Class c = g_literal[i].orig ? objc_getClass(g_literal[i].cls) : 0;
+        if (c && MSG(char, id, SEL, Class)(v, sel_registerName("isKindOfClass:"), c))
+            MSG(void, id, SEL, char)(v, sel_registerName("setNeedsDisplay:"), 1);
+    }
+    for (unsigned i = 0; i < NFILL; i++) {
+        Class c = g_fill[i].orig ? objc_getClass(g_fill[i].cls) : 0;
         if (c && MSG(char, id, SEL, Class)(v, sel_registerName("isKindOfClass:"), c))
             MSG(void, id, SEL, char)(v, sel_registerName("setNeedsDisplay:"), 1);
     }
