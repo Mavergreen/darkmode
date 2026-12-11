@@ -47,7 +47,7 @@ while [ $# -gt 0 ]; do
         --switching) switching=1 ;;
         --report) [ $# -ge 2 ] || usage; report=$2; shift ;;
         --generic) [ $# -ge 2 ] || usage
-                   case $2 in ''|*[!A-Za-z0-9.-]*) usage ;; esac
+                   case $2 in ''|*[!A-Za-z0-9._-]*) usage ;; esac
                    generic="$generic $2"; apps="$apps generic-$2"; shift ;;
         --all) for f in "$CORPUS_DIR"/*.corpus; do [ -f "$f" ] && apps="$apps $(basename "$f" .corpus)"; done ;;
         -*) usage ;;

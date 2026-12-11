@@ -1,0 +1,20 @@
+{
+ "schema": 1,
+ "bundle_id": "com.apple.audio.AudioMIDISetup",
+ "name": "Audio MIDI Setup",
+ "kind": "app",
+ "proven": null,
+ "analyzer": null,
+ "fixes": {
+  "dm.appviews.literal-draw.v1": [
+   {
+    "class": "AudioDeviceChannelPropertiesTable",
+    "role": "adaptive"
+   }
+  ]
+ },
+ "findings": [],
+ "driven": null,
+ "verdict": "unproven",
+ "date": "2026-12-10"
+}
