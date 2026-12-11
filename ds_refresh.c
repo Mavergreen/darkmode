@@ -60,18 +60,29 @@ static void invalidate_tree(id v, Class textlayer) {
     for (unsigned long i = 0, n = COUNT(subs); i < n; i++) invalidate_tree(AT(subs, i), textlayer);
 }
 
+/* A layer-backed frame's document title (Preview's): its own text field
+   and the "Locked"/"Edited" button beside it, each with its layer's
+   contents. Launched dark and switched light, they kept their dark drawing
+   (the title light in a dark box, "Locked" white on the light bar). */
+static int frame_title_part(id v) {
+    const char *n = class_getName(object_getClass(v));
+    return strcmp(n, "NSThemeFrameTitleTextField") == 0 || strcmp(n, "NSThemeAutosaveButton") == 0
+        || strcmp(n, "NSThemeDocumentButton") == 0;
+}
+
 static void refresh_window(id w, Class textlayer, Class toolbarview) {
     id cv = MSG0(w, "contentView");
     invalidate_tree(cv, textlayer);
     /* and the toolbar's: it lives in the frame view, beside the content
        view, and a layer-backed one keeps its cached drawing. Only the
-       toolbar: invalidating all of Finder's frame view leaves its window
+       toolbar, and a document title's parts (frame_title_part):
+       invalidating all of Finder's frame view leaves its window
        unrepainted after the switch back. */
     id fv = cv ? MSG0(cv, "superview") : (id)0;
     id fsubs = fv ? MSG0(fv, "subviews") : (id)0;
-    for (unsigned long j = 0, nf = COUNT(fsubs); toolbarview && j < nf; j++) {
+    for (unsigned long j = 0, nf = COUNT(fsubs); j < nf; j++) {
         id sv = AT(fsubs, j);
-        if (kind_of(sv, toolbarview)) invalidate_tree(sv, textlayer);
+        if ((toolbarview && kind_of(sv, toolbarview)) || frame_title_part(sv)) invalidate_tree(sv, textlayer);
     }
     /* marked only: the run loop draws each window once, with what every
        fix's apply marked too (a display here and another in an apply drew

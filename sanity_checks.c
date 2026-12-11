@@ -64,6 +64,57 @@ static int cuidraw_status(const char *widget, int active) {
     return st;
 }
 
+/* a textured square button's artwork: a grey face (normal 0.85, pressed
+   0.70, 10.9's), opaque, with a dark grey outline (0.35) round it; relit,
+   the face's lightness at the middle and the outline's at the edge */
+static double g_face_grey;
+static int fake_textured(void *r, CGRect f, CGContextRef c, CFDictionaryRef o, CFDictionaryRef *res) {
+    (void)r; (void)o; (void)res;
+    CGContextSetRGBFillColor(c, 0.35, 0.35, 0.35, 1); CGContextFillRect(c, f);
+    CGContextSetRGBFillColor(c, g_face_grey, g_face_grey, g_face_grey, 1); CGContextFillRect(c, CGRectInset(f, 2, 2));
+    return 0;
+}
+static void relit_textured(const char *state, double grey, double *face, double *edge) {
+    CFStringRef k[] = { CFSTR("widget"), CFSTR("state") };
+    CFStringRef st = CFStringCreateWithCString(NULL, state, kCFStringEncodingUTF8);
+    const void *v[] = { CFSTR("kCUIWidgetButtonPushTextured"), st };
+    CFDictionaryRef o = CFDictionaryCreate(NULL, (const void **)k, v, 2,
+        &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+    CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
+    unsigned char px[40 * 30 * 4] = { 0 };
+    CGContextRef c = CGBitmapContextCreate(px, 40, 30, 8, 160, cs, kCGImageAlphaPremultipliedLast);
+    g_face_grey = grey;
+    ds_set_active(1);
+    ds_paint_cuidraw(fake_textured, NULL, CGRectMake(0, 0, 40, 30), c, o, NULL);
+    ds_set_active(0);
+    *face = px[(15 * 40 + 20) * 4] / 255.0; *edge = px[(15 * 40 + 0) * 4] / 255.0;
+    CGContextRelease(c); CGColorSpaceRelease(cs); CFRelease(o); CFRelease(st);
+}
+
+/* a window button's artwork: a disc, near-white (a window that is not key)
+   or red (a key window's close); relit, the disc's middle */
+static double g_disc[3];
+static int fake_disc(void *r, CGRect f, CGContextRef c, CFDictionaryRef o, CFDictionaryRef *res) {
+    (void)r; (void)o; (void)res;
+    CGContextSetRGBFillColor(c, g_disc[0], g_disc[1], g_disc[2], 1); CGContextFillEllipseInRect(c, f);
+    return 0;
+}
+static void relit_disc(double r, double g, double b, double out[3]) {
+    CFStringRef k[] = { CFSTR("widget") };
+    const void *v[] = { CFSTR("titlebarclose") };
+    CFDictionaryRef o = CFDictionaryCreate(NULL, (const void **)k, v, 1,
+        &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+    CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
+    unsigned char px[14 * 14 * 4] = { 0 };
+    CGContextRef c = CGBitmapContextCreate(px, 14, 14, 8, 56, cs, kCGImageAlphaPremultipliedLast);
+    g_disc[0] = r; g_disc[1] = g; g_disc[2] = b;
+    ds_set_active(1);
+    ds_paint_cuidraw(fake_disc, NULL, CGRectMake(0, 0, 14, 14), c, o, NULL);
+    ds_set_active(0);
+    for (int i = 0; i < 3; i++) out[i] = px[(7 * 14 + 7) * 4 + i] / 255.0;
+    CGContextRelease(c); CGColorSpaceRelease(cs); CFRelease(o);
+}
+
 /* A textured window's frame: CoreUI draws its background first, then, once
    the title and content are drawn over it, again with "borders only". What
    the window drew in between stays: the red middle pixel's red, after. */
@@ -209,6 +260,25 @@ int main(void) {
     if (red_after_frame(0) > 0.5) { printf("a window frame's background is not dark\n"); return 1; }
     if (red_after_frame(1) < 0.9) { printf("a frame's \"borders only\" pass paints over the title and content\n"); return 1; }
     if (red_after_mask() < 0.9) { printf("a draw for the window's mask alone paints over the window\n"); return 1; }
+
+    {   /* a textured square button (Calculator's keys): a face a step above
+           the window, its dark outline not turned into a bright ring, and a
+           press that shows (light's step is 0.15) */
+        double nf, ne, pf, pe;
+        relit_textured("normal", 0.85, &nf, &ne);
+        relit_textured("pressed", 0.70, &pf, &pe);
+        if (!(nf > 0.35 && nf < 0.5)) { printf("textured face %.3f: not a step above the window\n", nf); return 1; }
+        if (ne > nf + 0.2) { printf("textured outline %.3f over a %.3f face: a bright ring\n", ne, nf); return 1; }
+        if (pf < nf + 0.1) { printf("textured press %.3f -> %.3f: does not show\n", nf, pf); return 1; }
+    }
+
+    {   /* a window's buttons: grey (not key) flat at Mojave's 0.31, red kept */
+        double g[3], r[3];
+        relit_disc(0.93, 0.93, 0.93, g);
+        relit_disc(0.99, 0.33, 0.30, r);
+        if (!(g[0] > 0.26 && g[0] < 0.36)) { printf("a grey window button %.3f: not Mojave's 0.31\n", g[0]); return 1; }
+        if (!(r[0] > 0.9 && r[1] < 0.45)) { printf("a red window button %.3f %.3f: not kept\n", r[0], r[1]); return 1; }
+    }
 
     if (!coverage_art_threads()) { printf("coverage artwork table not safe across threads\n"); return 1; }
 

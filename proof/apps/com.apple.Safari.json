@@ -6,7 +6,7 @@
  "proven": null,
  "analyzer": null,
  "fixes": {
-  "dm.occurrence.drawn-images.v1": [
+  "dm.occurrence.drawn-images.v2": [
    {
     "class": "UnifiedField"
    }

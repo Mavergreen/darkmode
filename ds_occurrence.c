@@ -125,7 +125,15 @@ static void install_faders(void);
 static void install_so(void);
 static void install_imageviews(void);
 static void install_drawn(void);
-#define DRAWN_FIX "dm.occurrence.drawn-images.v1"   /* rows {class} */
+static void install_layerimg(void);
+static void install_letterpress(void);
+static void lp_apply_all(void);
+static void install_twin(void);
+static void twin_apply_all(void);
+#define TWIN_FIX "dm.occurrence.dark-twin.v1"   /* rows {class} */
+#define LETTERPRESS_FIX "dm.occurrence.letterpress.v1" /* rows {class} */
+#define DRAWN_FIX "dm.occurrence.drawn-images.v2"   /* rows {class} */
+#define LAYERIMG_FIX "dm.occurrence.layer-image.v1" /* rows {class} */
 #define IMGVIEW_FIX "dm.occurrence.image-view.v1"   /* rows {class} */
 /* Each installed only in an app whose record lists it: Messages' light
    static images (dm.occurrence.static-image.v1), and Calendar's own drawing,
@@ -135,6 +143,9 @@ void ds_occurrence_install(void) {
     if (ds_params_has("dm.occurrence.static-image.v1")) install_so();
     if (ds_params_rows(IMGVIEW_FIX)) install_imageviews();
     if (ds_params_rows(DRAWN_FIX)) install_drawn();
+    if (ds_params_rows(LAYERIMG_FIX)) install_layerimg();
+    if (ds_params_rows(LETTERPRESS_FIX)) install_letterpress();
+    if (ds_params_rows(TWIN_FIX)) install_twin();
     if (!ds_params_has("dm.occurrence.calendar.v1")) return;
     install_faders();
     Class gc = g_grid_orig ? 0 : objc_getClass("CalUIDayLayerGridlineView");
@@ -359,14 +370,18 @@ static void install_imageviews(void) {
 
 /* Views that paint their background from images of their own, light, with
    NSDrawThreePartImage (Safari's address field, UnifiedField: its PNG caps and
-   fill, white with a grey edge): fix dm.occurrence.drawn-images.v1, rows
-   {class}. While a listed view's -drawRect: runs active, the three images it
-   hands NSDrawThreePartImage are their lightness-inverted copies (darkened():
+   fill, white with a grey edge) or NSDrawNinePartImage (Calculator's display,
+   LCDBackgroundView: nine pale yellow TIFFs): fix
+   dm.occurrence.drawn-images.v2, rows {class}. While a listed view's
+   -drawRect: runs active, the images it hands either function are their
+   lightness-inverted copies (darkened():
    hue and alpha kept), a dark field with a light edge; its own images never
-   change. Its -drawLayer:inContext:, if it is layer-backed, likewise. NSDrawThreePartImage is AppKit's, called through the app's stubs:
-   rebound (ds_rebind). */
+   change. Its -drawLayer:inContext:, if it is layer-backed, likewise. Both
+   functions are AppKit's, called through the app's stubs: rebound (ds_rebind). */
 typedef void (*three_part_fn)(DSRect_, id, id, id, signed char, unsigned long, CGFloat, signed char);
 static three_part_fn g_three_part;
+typedef void (*nine_part_fn)(DSRect_, id, id, id, id, id, id, id, id, id, unsigned long, CGFloat, signed char);
+static nine_part_fn g_nine_part;
 static struct { const char *cls; IMP orig; } g_drawn[DS_FIX_ROWS];
 static unsigned NDRAWN;
 static int g_in_drawn;   /* main thread only, as drawing is */
@@ -398,6 +413,14 @@ static void my_three_part(DSRect_ f, id a, id b, id c, signed char vert, unsigne
     if (g_in_drawn && ds_is_active()) { a = darkened(a); b = darkened(b); c = darkened(c); }
     g_three_part(f, a, b, c, vert, op, frac, flip);
 }
+static void my_nine_part(DSRect_ f, id tl, id t, id tr, id l, id c, id r, id bl, id b, id br,
+                         unsigned long op, CGFloat frac, signed char flip) {
+    if (g_in_drawn && ds_is_active()) {
+        tl = darkened(tl); t = darkened(t); tr = darkened(tr); l = darkened(l); c = darkened(c);
+        r = darkened(r); bl = darkened(bl); b = darkened(b); br = darkened(br);
+    }
+    g_nine_part(f, tl, t, tr, l, c, r, bl, b, br, op, frac, flip);
+}
 static void install_drawn(void) {
     for (unsigned i = 0; i < ds_params_rows(DRAWN_FIX) && NDRAWN < DS_FIX_ROWS; i++) {
         const char *c = ds_params_get(DRAWN_FIX, i, "class");
@@ -409,6 +432,10 @@ static void install_drawn(void) {
         g_three_part = (three_part_fn)dlsym(RTLD_DEFAULT, "NSDrawThreePartImage");
         if (!g_three_part) return;
         ds_rebind_symbol("NSDrawThreePartImage", (void *)my_three_part);
+    }
+    if (!g_nine_part) {
+        g_nine_part = (nine_part_fn)dlsym(RTLD_DEFAULT, "NSDrawNinePartImage");
+        if (g_nine_part) ds_rebind_symbol("NSDrawNinePartImage", (void *)my_nine_part);
     }
     for (unsigned i = 0; i < NDRAWN; i++) {
         if (g_drawn[i].orig) continue;
@@ -424,6 +451,328 @@ static void install_drawn(void) {
             if (!class_addMethod(c, method_getName(l), (IMP)imp_drawn_layer, method_getTypeEncoding(l)))
                 method_setImplementation(l, (IMP)imp_drawn_layer);
         }
+    }
+}
+
+/* Views whose layer shows an image of their own, light, as its contents
+   (Reminders' paper card, RemindersLayerView): fix
+   dm.occurrence.layer-image.v1, rows {class}. AppKit wraps an NSImage set as
+   a layer's contents in an _NSImageLayerContents (its _image and _scale),
+   which hands Core Animation a CGImage from -CA_copyRenderValue. When a
+   listed view's layer is given one (-[CALayer setContents:], the layer's
+   delegate being the view), its image is marked; while active a marked
+   image renders as its lightness-inverted copy (darkened(), made once and
+   kept on the image). The app's image never changes. A switch sets each
+   listed view's contents again (ds_occurrence_apply), so Core Animation
+   asks for the render value anew. */
+static struct { const char *cls; } g_li[DS_FIX_ROWS];
+static unsigned NLI;
+static IMP g_li_set, g_li_render;
+static Ivar g_li_image, g_li_scale;
+static char k_li_mark, k_li_dark;
+static int li_listed(id v) {
+    for (unsigned i = 0; v && i < NLI; i++) {
+        Class c = objc_getClass(g_li[i].cls);
+        if (c && MSG(signed char, id, SEL, Class)(v, sel_registerName("isKindOfClass:"), c)) return 1;
+    }
+    return 0;
+}
+static void imp_li_set(id self, SEL _cmd, id contents) {
+    Class k = objc_getClass("_NSImageLayerContents");
+    if (contents && k && object_getClass(contents) == k) {
+        id d = MSG(id, id, SEL)(self, sel_registerName("delegate"));
+        id img = object_getIvar(contents, g_li_image);
+        if (img && li_listed(d)) objc_setAssociatedObject(img, &k_li_mark, (id)kCFBooleanTrue, OBJC_ASSOCIATION_ASSIGN);
+    }
+    ((void (*)(id, SEL, id))g_li_set)(self, _cmd, contents);
+}
+static void *imp_li_render(id self, SEL _cmd) {
+    id img = ds_is_active() ? object_getIvar(self, g_li_image) : (id)0;
+    if (img && objc_getAssociatedObject(img, &k_li_mark)) {
+        id twin = objc_getAssociatedObject(self, &k_li_dark);
+        if (!twin) {
+            id dark = darkened(img);
+            double scale = *(double *)((char *)self + ivar_getOffset(g_li_scale));
+            twin = dark != img ? MSG(id, id, SEL, id, double)(MSG(id, Class, SEL)(object_getClass(self), sel_registerName("alloc")),
+                                                          sel_registerName("initWithImage:scaleFactor:"), dark, scale) : (id)0;
+            if (twin) {
+                objc_setAssociatedObject(self, &k_li_dark, twin, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                MSG(void, id, SEL)(twin, sel_registerName("release"));
+            }
+        }
+        if (twin) return ((void *(*)(id, SEL))g_li_render)(twin, _cmd);
+    }
+    return ((void *(*)(id, SEL))g_li_render)(self, _cmd);
+}
+static void install_layerimg(void) {
+    for (unsigned i = 0; i < ds_params_rows(LAYERIMG_FIX) && NLI < DS_FIX_ROWS; i++) {
+        const char *c = ds_params_get(LAYERIMG_FIX, i, "class");
+        unsigned k;
+        for (k = 0; k < NLI && strcmp(g_li[k].cls, c ? c : ""); k++) {}
+        if (c && k == NLI) g_li[NLI++].cls = c;
+    }
+    if (g_li_set) return;
+    Class k = objc_getClass("_NSImageLayerContents"), l = objc_getClass("CALayer");
+    Method r = k ? class_getInstanceMethod(k, sel_registerName("CA_copyRenderValue")) : 0,
+           s = l ? class_getInstanceMethod(l, sel_registerName("setContents:")) : 0;
+    g_li_image = k ? class_getInstanceVariable(k, "_image") : 0;
+    g_li_scale = k ? class_getInstanceVariable(k, "_scale") : 0;
+    if (!r || !s || !g_li_image || !g_li_scale || strcmp(method_getTypeEncoding(r), "^v16@0:8") != 0
+        || strcmp(method_getTypeEncoding(s), "v24@0:8@16") != 0 || strcmp(ivar_getTypeEncoding(g_li_scale), "d") != 0) return;
+    g_li_render = method_setImplementation(r, (IMP)imp_li_render);
+    g_li_set = method_setImplementation(s, (IMP)imp_li_set);
+}
+/* a switch: each listed view's layer contents set again (marked anew) */
+static void li_reset(id v) {
+    if (!v) return;
+    if (li_listed(v)) {
+        id layer = MSG(id, id, SEL)(v, sel_registerName("layer"));
+        id c = layer ? MSG(id, id, SEL)(layer, sel_registerName("contents")) : (id)0;
+        if (c) {
+            MSG(id, id, SEL)(c, sel_registerName("retain"));
+            MSG(void, id, SEL, id)(layer, sel_registerName("setContents:"), (id)0);
+            MSG(void, id, SEL, id)(layer, sel_registerName("setContents:"), c);
+            MSG(void, id, SEL)(c, sel_registerName("release"));
+        }
+    }
+    id subs = MSG(id, id, SEL)(v, sel_registerName("subviews"));
+    unsigned long n = subs ? MSG(unsigned long, id, SEL)(subs, sel_registerName("count")) : 0;
+    for (unsigned long i = 0; i < n; i++) li_reset(MSG(id, id, SEL, unsigned long)(subs, sel_registerName("objectAtIndex:"), i));
+}
+
+/* Text embossed for light paper (Reminders' card headings,
+   LetterpressTextField): its layer's sublayers are the same text several
+   times, white highlights and dark offsets round one that masks the
+   colour's gradient. On the dark card the white ones are a halo: fix
+   dm.occurrence.letterpress.v1, rows {class}. While active, a listed
+   view's text sublayers but the one holding a CAGradientLayer are hidden
+   (each it hid is marked, and shown again when inactive). Applied when the
+   view joins a window and on each switch. */
+static struct { const char *cls; IMP orig; } g_lp[DS_FIX_ROWS];
+static unsigned NLP;
+static int g_lp_on;   /* any row installed */
+static char k_lp_hid;
+static int lp_listed(id v) {
+    for (unsigned i = 0; v && i < NLP; i++) {
+        Class c = objc_getClass(g_lp[i].cls);
+        if (c && MSG(signed char, id, SEL, Class)(v, sel_registerName("isKindOfClass:"), c)) return 1;
+    }
+    return 0;
+}
+static id gradient_in(id layer) {
+    Class g = objc_getClass("CAGradientLayer");
+    id subs = MSG(id, id, SEL)(layer, sel_registerName("sublayers"));
+    unsigned long n = subs ? MSG(unsigned long, id, SEL)(subs, sel_registerName("count")) : 0;
+    for (unsigned long i = 0; i < n; i++) {
+        id l = MSG(id, id, SEL, unsigned long)(subs, sel_registerName("objectAtIndex:"), i);
+        if (g && MSG(signed char, id, SEL, Class)(l, sel_registerName("isKindOfClass:"), g)) return l;
+    }
+    return (id)0;
+}
+/* the gradient's colours (Reminders' dark reds, 0.3 on the dark card)
+   through the remap while active: lighter, hue kept; its own kept on it */
+static char k_lp_colors;
+static void lp_gradient(id g, int on) {
+    id own = objc_getAssociatedObject(g, &k_lp_colors);
+    if (!on) {
+        if (own) { MSG(void, id, SEL, id)(g, sel_registerName("setColors:"), own); objc_setAssociatedObject(g, &k_lp_colors, (id)0, OBJC_ASSOCIATION_RETAIN_NONATOMIC); }
+        return;
+    }
+    if (own) return;
+    id cs = MSG(id, id, SEL)(g, sel_registerName("colors"));
+    CFIndex n = cs ? CFArrayGetCount((CFArrayRef)cs) : 0;
+    if (!n) return;
+    CFMutableArrayRef out = CFArrayCreateMutable(NULL, n, &kCFTypeArrayCallBacks);
+    CGColorSpaceRef rgb = CGColorSpaceCreateDeviceRGB();
+    for (CFIndex i = 0; i < n; i++) {
+        CGColorRef c = (CGColorRef)CFArrayGetValueAtIndex((CFArrayRef)cs, i);
+        const CGFloat *v = CGColorGetComponents(c);
+        size_t k = CGColorGetNumberOfComponents(c);
+        ds_rgba in = k >= 4 ? (ds_rgba){ v[0], v[1], v[2], v[3] } : k == 2 ? (ds_rgba){ v[0], v[0], v[0], v[1] } : (ds_rgba){ 0, 0, 0, 1 };
+        ds_rgba o = ds_adaptive_remap(in);
+        CGFloat comp[4] = { o.r, o.g, o.b, in.a };
+        CGColorRef d = CGColorCreate(rgb, comp);
+        CFArrayAppendValue(out, d);
+        CGColorRelease(d);
+    }
+    CGColorSpaceRelease(rgb);
+    objc_setAssociatedObject(g, &k_lp_colors, cs, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    MSG(void, id, SEL, id)(g, sel_registerName("setColors:"), (id)out);
+    CFRelease(out);
+}
+static void lp_apply(id v) {
+    id root = MSG(id, id, SEL)(v, sel_registerName("layer"));
+    id subs = root ? MSG(id, id, SEL)(root, sel_registerName("sublayers")) : (id)0;
+    unsigned long n = subs ? MSG(unsigned long, id, SEL)(subs, sel_registerName("count")) : 0;
+    Class t = objc_getClass("CATextLayer"), ct = objc_getClass("CATransaction");
+    if (!n || !t || !ct) return;
+    int on = ds_is_active();
+    MSG(void, Class, SEL)(ct, sel_registerName("begin"));
+    MSG(void, Class, SEL, signed char)(ct, sel_registerName("setDisableActions:"), 1);
+    for (unsigned long i = 0; i < n; i++) {
+        id l = MSG(id, id, SEL, unsigned long)(subs, sel_registerName("objectAtIndex:"), i);
+        if (!MSG(signed char, id, SEL, Class)(l, sel_registerName("isKindOfClass:"), t)) continue;
+        id g = gradient_in(l);
+        if (g) { lp_gradient(g, on); continue; }
+        if (on && !MSG(signed char, id, SEL)(l, sel_registerName("isHidden"))) {
+            MSG(void, id, SEL, signed char)(l, sel_registerName("setHidden:"), 1);
+            objc_setAssociatedObject(l, &k_lp_hid, (id)kCFBooleanTrue, OBJC_ASSOCIATION_ASSIGN);
+        } else if (!on && objc_getAssociatedObject(l, &k_lp_hid)) {
+            MSG(void, id, SEL, signed char)(l, sel_registerName("setHidden:"), 0);
+            objc_setAssociatedObject(l, &k_lp_hid, (id)0, OBJC_ASSOCIATION_ASSIGN);
+        }
+    }
+    MSG(void, Class, SEL)(ct, sel_registerName("commit"));
+}
+static void imp_lp_move(id self, SEL _cmd) {
+    IMP orig = 0;   /* the nearest listed class's own */
+    for (Class c = object_getClass(self); c && !orig; c = class_getSuperclass(c))
+        for (unsigned i = 0; i < NLP && !orig; i++)
+            if (g_lp[i].orig && strcmp(class_getName(c), g_lp[i].cls) == 0) orig = g_lp[i].orig;
+    if (orig) ((void (*)(id, SEL))orig)(self, _cmd);
+    lp_apply(self);
+}
+static void lp_walk(id v) {
+    if (!v) return;
+    if (lp_listed(v)) lp_apply(v);
+    id subs = MSG(id, id, SEL)(v, sel_registerName("subviews"));
+    unsigned long n = subs ? MSG(unsigned long, id, SEL)(subs, sel_registerName("count")) : 0;
+    for (unsigned long i = 0; i < n; i++) lp_walk(MSG(id, id, SEL, unsigned long)(subs, sel_registerName("objectAtIndex:"), i));
+}
+static void lp_apply_all(void) {
+    if (!g_lp_on) return;
+    Class ac = objc_getClass("NSApplication");
+    id app = ac ? MSG(id, Class, SEL)(ac, sel_registerName("sharedApplication")) : (id)0;
+    id ws = app ? MSG(id, id, SEL)(app, sel_registerName("windows")) : (id)0;
+    unsigned long nw = ws ? MSG(unsigned long, id, SEL)(ws, sel_registerName("count")) : 0;
+    for (unsigned long i = 0; i < nw; i++)
+        lp_walk(MSG(id, id, SEL)(MSG(id, id, SEL, unsigned long)(ws, sel_registerName("objectAtIndex:"), i), sel_registerName("contentView")));
+}
+/* each listed class's own -viewDidMoveToWindow, or NSView's added to it */
+static void install_letterpress(void) {
+    for (unsigned i = 0; i < ds_params_rows(LETTERPRESS_FIX) && NLP < DS_FIX_ROWS; i++) {
+        const char *c = ds_params_get(LETTERPRESS_FIX, i, "class");
+        unsigned k;
+        for (k = 0; k < NLP && strcmp(g_lp[k].cls, c ? c : ""); k++) {}
+        if (c && k == NLP) g_lp[NLP++].cls = c;
+    }
+    for (unsigned i = 0; i < NLP; i++) {
+        if (g_lp[i].orig) continue;
+        Class c = objc_getClass(g_lp[i].cls);
+        Method m = c ? class_getInstanceMethod(c, sel_registerName("viewDidMoveToWindow")) : 0;
+        if (!m || strcmp(method_getTypeEncoding(m), "v16@0:8") != 0) continue;
+        g_lp[i].orig = method_getImplementation(m);   /* its own, or the one it inherits */
+        if (!class_addMethod(c, method_getName(m), (IMP)imp_lp_move, "v16@0:8"))
+            method_setImplementation(m, (IMP)imp_lp_move);
+        g_lp_on = 1;
+    }
+}
+
+/* A view with a dark style of its own, chosen once (Reminders' scrollers,
+   RemindersLegacyScroller -initIsDark:, its art from seven image
+   properties: the card's light, the sidebar's dark): fix
+   dm.occurrence.dark-twin.v1, rows {class}. While active, a listed view
+   made light takes a dark twin's images (one twin per class, made by
+   -initIsDark:YES), its own kept on it and given back when inactive.
+   Applied when one is made and on each switch. */
+static const char *g_twin_props[] = { "trackImage", "knobTop", "knobMid", "knobBot",
+                                      "knobTopRollover", "knobMidRollover", "knobBotRollover" };
+#define NTWINP (sizeof g_twin_props / sizeof g_twin_props[0])
+static struct { const char *cls; IMP orig; id twin; } g_tw[DS_FIX_ROWS];
+static unsigned NTW;
+static char k_tw_own;
+static SEL setter_for(const char *prop) {
+    char b[64];
+    snprintf(b, sizeof b, "set%c%s:", prop[0] - 32, prop + 1);
+    return sel_registerName(b);
+}
+static int tw_row(id v) {
+    for (unsigned i = 0; v && i < NTW; i++) {
+        Class c = objc_getClass(g_tw[i].cls);
+        if (g_tw[i].orig && c && MSG(signed char, id, SEL, Class)(v, sel_registerName("isKindOfClass:"), c)) return (int)i;
+    }
+    return -1;
+}
+static void tw_apply(id v, int row) {
+    id own = objc_getAssociatedObject(v, &k_tw_own);
+    if (!ds_is_active()) {
+        if (!own) return;
+        for (unsigned k = 0; k < NTWINP; k++) {
+            id img = MSG(id, id, SEL, unsigned long)(own, sel_registerName("objectAtIndex:"), k);
+            MSG(void, id, SEL, id)(v, setter_for(g_twin_props[k]), img == (id)kCFNull ? (id)0 : img);
+        }
+        objc_setAssociatedObject(v, &k_tw_own, (id)0, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    } else {
+        if (own || MSG(signed char, id, SEL)(v, sel_registerName("isDark"))) return;
+        if (!g_tw[row].twin) {
+            id t = MSG(id, id, SEL)((id)object_getClass(v), sel_registerName("alloc"));
+            g_tw[row].twin = ((id (*)(id, SEL, signed char))g_tw[row].orig)(t, sel_registerName("initIsDark:"), 1);   /* kept */
+            if (!g_tw[row].twin) return;
+        }
+        CFMutableArrayRef keep = CFArrayCreateMutable(NULL, NTWINP, &kCFTypeArrayCallBacks);
+        for (unsigned k = 0; k < NTWINP; k++) {
+            id img = MSG(id, id, SEL)(v, sel_registerName(g_twin_props[k]));
+            CFArrayAppendValue(keep, img ? (const void *)img : (const void *)kCFNull);
+            MSG(void, id, SEL, id)(v, setter_for(g_twin_props[k]), MSG(id, id, SEL)(g_tw[row].twin, sel_registerName(g_twin_props[k])));
+        }
+        objc_setAssociatedObject(v, &k_tw_own, (id)keep, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        CFRelease(keep);
+    }
+    MSG(void, id, SEL, signed char)(v, sel_registerName("setNeedsDisplay:"), 1);
+}
+static id imp_tw_init(id self, SEL _cmd, signed char dark) {
+    int row = -1;
+    for (unsigned i = 0; i < NTW && row < 0; i++) {
+        Class c = objc_getClass(g_tw[i].cls);
+        if (c && MSG(signed char, id, SEL, Class)(self, sel_registerName("isKindOfClass:"), c)) row = (int)i;
+    }
+    IMP orig = row >= 0 ? g_tw[row].orig : 0;
+    for (unsigned i = 0; i < NTW && !orig; i++) orig = g_tw[i].orig;   /* the hook is only where a row put it */
+    id v = ((id (*)(id, SEL, signed char))orig)(self, _cmd, dark);
+    if (row < 0) return v;
+    if (v && !dark && ds_is_active()) tw_apply(v, row);
+    return v;
+}
+static void tw_walk(id v) {
+    if (!v) return;
+    int row = tw_row(v);
+    if (row >= 0) tw_apply(v, row);
+    id subs = MSG(id, id, SEL)(v, sel_registerName("subviews"));
+    unsigned long n = subs ? MSG(unsigned long, id, SEL)(subs, sel_registerName("count")) : 0;
+    for (unsigned long i = 0; i < n; i++) tw_walk(MSG(id, id, SEL, unsigned long)(subs, sel_registerName("objectAtIndex:"), i));
+}
+static void twin_apply_all(void) {
+    if (!NTW) return;
+    Class ac = objc_getClass("NSApplication");
+    id app = ac ? MSG(id, Class, SEL)(ac, sel_registerName("sharedApplication")) : (id)0;
+    id ws = app ? MSG(id, id, SEL)(app, sel_registerName("windows")) : (id)0;
+    unsigned long nw = ws ? MSG(unsigned long, id, SEL)(ws, sel_registerName("count")) : 0;
+    for (unsigned long i = 0; i < nw; i++) {
+        id cv = MSG(id, id, SEL)(MSG(id, id, SEL, unsigned long)(ws, sel_registerName("objectAtIndex:"), i), sel_registerName("contentView"));
+        tw_walk(cv ? MSG(id, id, SEL)(cv, sel_registerName("superview")) : (id)0);
+    }
+}
+/* only a class that has the shape: -initIsDark:, -isDark, each property's getter and setter */
+static void install_twin(void) {
+    for (unsigned i = 0; i < ds_params_rows(TWIN_FIX) && NTW < DS_FIX_ROWS; i++) {
+        const char *c = ds_params_get(TWIN_FIX, i, "class");
+        unsigned k;
+        for (k = 0; k < NTW && strcmp(g_tw[k].cls, c ? c : ""); k++) {}
+        if (c && k == NTW) g_tw[NTW++].cls = c;
+    }
+    for (unsigned i = 0; i < NTW; i++) {
+        if (g_tw[i].orig) continue;
+        Class c = objc_getClass(g_tw[i].cls);
+        Method m = c ? class_getInstanceMethod(c, sel_registerName("initIsDark:")) : 0;
+        if (!m || strcmp(method_getTypeEncoding(m), "@20@0:8c16") != 0
+            || !class_respondsToSelector(c, sel_registerName("isDark"))) continue;
+        int ok = 1;
+        for (unsigned k = 0; k < NTWINP && ok; k++)
+            ok = class_respondsToSelector(c, sel_registerName(g_twin_props[k])) && class_respondsToSelector(c, setter_for(g_twin_props[k]));
+        if (!ok) continue;
+        g_tw[i].orig = method_getImplementation(m);
+        if (!class_addMethod(c, method_getName(m), (IMP)imp_tw_init, "@20@0:8c16"))
+            method_setImplementation(m, (IMP)imp_tw_init);
     }
 }
 
@@ -479,6 +828,16 @@ static void mark_views(id v, Class grid, Class faded) {
 
 void ds_occurrence_apply(void) {
     ds_occurrence_install();
+    lp_apply_all();
+    twin_apply_all();
+    if (g_li_set && NLI) {
+        Class ac = objc_getClass("NSApplication");
+        id app = ac ? MSG(id, Class, SEL)(ac, sel_registerName("sharedApplication")) : (id)0;
+        id ws = app ? MSG(id, id, SEL)(app, sel_registerName("windows")) : (id)0;
+        unsigned long nw = ws ? MSG(unsigned long, id, SEL)(ws, sel_registerName("count")) : 0;
+        for (unsigned long i = 0; i < nw; i++)
+            li_reset(MSG(id, id, SEL)(MSG(id, id, SEL, unsigned long)(ws, sel_registerName("objectAtIndex:"), i), sel_registerName("contentView")));
+    }
     Class c = g_grid_orig ? objc_getClass("CalUIDayLayerGridlineView") : 0;
     Class f = g_fader_orig ? objc_getClass("CalUILayerBackedView") : 0;
     Class appc = objc_getClass("NSApplication");

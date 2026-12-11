@@ -31,6 +31,17 @@ BID=$(echo "$plan" | sed -n 's/^APP //p' | head -1)
 APPPATH=$(mdfind "kMDItemCFBundleIdentifier == '$BID'" | head -1)
 [ -n "$APPPATH" ] || { echo "run-app: no app with bundle id $BID" >&2; exit 1; }
 EXE=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$APPPATH/Contents/Info.plist")
+# Never quit the app a claude session runs in (Terminal, on the VM): quitting
+# it ends the session driving this run, and the run with it.
+hosts_claude() {
+    ps -axo pid=,ppid=,comm= | awk -v exe="$EXE" '
+        { par[$1] = $2; full[$1] = $3; n = $3; sub(/.*\//, "", n); name[$1] = n }
+        END { for (p in name) if (name[p] == "claude" || full[p] ~ /\/claude\/versions\//) {
+                  q = par[p]; while (q > 1) { if (name[q] == exe) { print p; exit } q = par[q] } } }'
+}
+if [ -n "$(hosts_claude)" ]; then
+    echo "run-app: $BID hosts a claude session; not quitting it" >&2; exit 2
+fi
 TMPD=${ART_TMPDIR:-$(getconf DARWIN_USER_TEMP_DIR)}
 art_dirs() { for d in "$TMPD/dm-widgets" "$TMPD/$BID/dm-widgets"; do [ -d "$d" ] && echo "$d"; done; }
 mkdir -p "$O/widgets"

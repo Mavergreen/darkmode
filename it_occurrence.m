@@ -7,6 +7,7 @@
 #include "ds_paint.h"
 #include "ds_params.h"
 #include "it_fixes.h"
+#include "it_grab.h"
 
 /* Integration test for ds_occurrence. Stands in for CalendarDraw's
    +[CalDrawImageRendering cachedImageForOccurrenceColor:options:], which
@@ -15,6 +16,34 @@
    Last line: OCCURRENCE OK / OCCURRENCE FAIL. */
 
 static int g_fail = 0;
+@interface NSObject (ITTwinScroller)
+- (id)initIsDark:(BOOL)dark;
+@end
+/* a scroller with a dark style of its own, chosen at init (Reminders'):
+   seven image properties kept in a dictionary */
+static NSImage *g_light_art, *g_dark_art;
+static char k_twprops;
+static NSMutableDictionary *twprops(id self) {
+    NSMutableDictionary *d = objc_getAssociatedObject(self, &k_twprops);
+    if (!d) { d = [NSMutableDictionary dictionary]; objc_setAssociatedObject(self, &k_twprops, d, OBJC_ASSOCIATION_RETAIN_NONATOMIC); }
+    return d;
+}
+static const char *g_twp[] = { "trackImage", "knobTop", "knobMid", "knobBot", "knobTopRollover", "knobMidRollover", "knobBotRollover" };
+static id tw_get(id self, SEL _cmd) { return twprops(self)[NSStringFromSelector(_cmd)]; }
+static void tw_set(id self, SEL _cmd, id v) {
+    NSString *n = NSStringFromSelector(_cmd);
+    n = [[[n substringWithRange:NSMakeRange(3, 1)] lowercaseString] stringByAppendingString:[n substringWithRange:NSMakeRange(4, n.length - 5)]];
+    if (v) twprops(self)[n] = v; else [twprops(self) removeObjectForKey:n];
+}
+static signed char tw_isdark(id self, SEL _cmd) { (void)_cmd; return [twprops(self)[@"_dark"] boolValue]; }
+static id tw_init(id self, SEL _cmd, signed char dark) {
+    (void)_cmd;
+    struct objc_super sup = { self, [NSView class] };
+    self = ((id (*)(struct objc_super *, SEL, NSRect))objc_msgSendSuper)(&sup, @selector(initWithFrame:), NSMakeRect(0, 0, 15, 60));
+    twprops(self)[@"_dark"] = @(dark != 0);
+    for (unsigned i = 0; i < 7; i++) twprops(self)[[NSString stringWithUTF8String:g_twp[i]]] = dark ? g_dark_art : g_light_art;
+    return self;
+}
 static void expect(const char *label, int ok) {
     printf("%-60s %s\n", label, ok ? "ok" : "FAIL");
     if (!ok) g_fail = 1;
@@ -229,11 +258,15 @@ int main(void) {
         NSImage *ink = [NSImage imageWithSize:NSMakeSize(4, 4) flipped:NO drawingHandler:^BOOL(NSRect rr) {
             [[NSColor colorWithCalibratedWhite:0.1 alpha:1] set]; NSRectFill(rr); return YES; }];
         NSView *sov = [[so alloc] initWithFrame:NSMakeRect(0, 0, 4, 20)], *sdark = [[so alloc] initWithFrame:NSMakeRect(0, 0, 4, 4)];
+        /* object_setIvar does not retain: the views outlive this pool (their
+           window stays in the app's list, and a later case's switch walks it) */
+        [backdrop retain]; [ink retain];
         object_setIvar(sov, iv_so, backdrop); object_setIvar(sdark, iv_so, ink);
         [[gw contentView] addSubview:sov];
         Ivar imv = class_getInstanceVariable(lb2, "_image");
         NSImage *fade = white_fade(@"timeLineFaderWhiteTop"), *other = white_fade(@"SomethingElse");
         NSView *fv = [[lb2 alloc] initWithFrame:NSMakeRect(0, 0, 4, 20)], *ov = [[lb2 alloc] initWithFrame:NSMakeRect(0, 0, 4, 20)];
+        [fade retain]; [other retain];
         object_setIvar(fv, imv, fade); object_setIvar(ov, imv, other);
         [[gw contentView] addSubview:fv]; [[gw contentView] addSubview:ov];
         /* Messages' fader is its own fix: Calendar's listing doesn't bring it */
@@ -332,17 +365,23 @@ int main(void) {
         Class tq = objc_allocateClassPair([NSView class], "ITThreePartOther", 0);
         class_addMethod(tq, @selector(drawRect:), drawit, "v48@0:8{CGRect={CGPoint=dd}{CGSize=dd}}16");
         objc_registerClassPair(tq);
+        /* Calculator's display: the same, with NSDrawNinePartImage */
+        IMP drawnine = imp_implementationWithBlock(^(id v, NSRect r) { (void)r;
+            NSDrawNinePartImage([v bounds], cap, fill, cap, fill, fill, fill, cap, fill, cap, NSCompositeSourceOver, 1, NO); });
+        Class np = objc_allocateClassPair([NSView class], "ITNinePartView", 0);
+        class_addMethod(np, @selector(drawRect:), drawnine, "v48@0:8{CGRect={CGPoint=dd}{CGSize=dd}}16");
+        objc_registerClassPair(np);
         NSView *(^inwin)(Class) = ^NSView *(Class k) {
             NSView *v = [[k alloc] initWithFrame:NSMakeRect(0, 0, 60, 20)];
             NSWindow *w = [[NSWindow alloc] initWithContentRect:v.frame styleMask:NSBorderlessWindowMask backing:NSBackingStoreBuffered defer:NO];
             [w setContentView:v]; return v; };
-        NSView *tpv = inwin(tp), *tqv = inwin(tq);
+        NSView *tpv = inwin(tp), *tqv = inwin(tq), *npv = inwin(np);
         CGFloat (^mid)(NSView *) = ^CGFloat(NSView *v) {
             NSBitmapImageRep *rep = [v bitmapImageRepForCachingDisplayInRect:v.bounds];
             [v cacheDisplayInRect:v.bounds toBitmapImageRep:rep];
             return lum([rep colorAtX:rep.pixelsWide / 2 y:rep.pixelsHigh / 2]); };
         ds_params_reset();
-        it_fixes("it_occurrence", @{ @"dm.occurrence.drawn-images.v1": @[ @{ @"class": @"NoSuchView" }, @{ @"class": @"ITThreePartView" } ] });
+        it_fixes("it_occurrence", @{ @"dm.occurrence.drawn-images.v2": @[ @{ @"class": @"NoSuchView" }, @{ @"class": @"ITThreePartView" }, @{ @"class": @"ITNinePartView" } ] });
         ds_params_load();
         ds_occurrence_install();
         ds_occurrence_install();   /* idempotent */
@@ -350,8 +389,124 @@ int main(void) {
         ds_set_active(1);
         expect("drawn images, active: a listed view's light images draw dark", mid(tpv) >= 0 && mid(tpv) < 0.3);
         expect("drawn images, active: an unlisted view's stay light", mid(tqv) > 0.9);
+        expect("drawn images, active: a listed view's nine-part images draw dark", mid(npv) >= 0 && mid(npv) < 0.3);
         ds_set_active(0);
         expect("drawn images, inactive again: its own white", mid(tpv) > 0.9);
+        expect("drawn images, inactive again: nine-part, its own white", mid(npv) > 0.9);
+    }
+    @autoreleasepool {
+        /* Reminders' paper card: a view whose layer shows a light image of
+           its own as its contents (AppKit's _NSImageLayerContents) */
+        NSImage *paper = [[NSImage alloc] initWithSize:NSMakeSize(40, 40)];
+        [paper lockFocus]; [[NSColor colorWithCalibratedRed:0.96 green:0.95 blue:0.90 alpha:1] set];
+        NSRectFill(NSMakeRect(0, 0, 40, 40)); [paper unlockFocus];
+        Class lv = objc_allocateClassPair([NSView class], "ITLayerImageView", 0);
+        objc_registerClassPair(lv);
+        ds_params_reset();
+        it_fixes("it_occurrence", @{ @"dm.occurrence.layer-image.v1": @[ @{ @"class": @"NoSuchView" }, @{ @"class": @"ITLayerImageView" } ] });
+        ds_params_load();
+        ds_occurrence_install();
+        NSWindow *w = [[NSWindow alloc] initWithContentRect:NSMakeRect(300, 300, 180, 60) styleMask:NSBorderlessWindowMask
+                                                    backing:NSBackingStoreBuffered defer:NO];
+        [w setReleasedWhenClosed:NO];
+        [[w contentView] setWantsLayer:YES];
+        NSView *listed = [[lv alloc] initWithFrame:NSMakeRect(0, 0, 60, 60)], *other = [[NSView alloc] initWithFrame:NSMakeRect(60, 0, 60, 60)];
+        for (NSView *v in @[ listed, other ]) { [v setWantsLayer:YES]; [[w contentView] addSubview:v]; [[v layer] setContents:[paper layerContentsForContentsScale:[[v layer] contentsScale]]]; }   /* as AppKit wraps it */
+        [w orderFront:nil];
+        CGFloat (^at)(CGFloat) = ^CGFloat(CGFloat x) {
+            [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.4]];
+            NSBitmapImageRep *r = it_grab(w);
+            if (!r) return -1;
+            return lum([r colorAtX:(NSInteger)(x / 180 * r.pixelsWide) y:r.pixelsHigh / 2]); };
+        expect("layer image, inactive: its own light paper", at(30) > 0.85);
+        ds_set_active(1); ds_occurrence_apply();
+        expect("layer image, active: a listed view's paper is dark", at(30) >= 0 && at(30) < 0.3);
+        expect("layer image, active: an unlisted view's stays light", at(90) > 0.85);
+        expect("layer image, active: ... the layer keeps the app's image", [[listed layer] contents] != nil);
+        /* launched dark: the app gives its view the image while active */
+        NSView *late = [[lv alloc] initWithFrame:NSMakeRect(120, 0, 60, 60)];
+        [late setWantsLayer:YES]; [[w contentView] addSubview:late];
+        [[late layer] setContents:[paper layerContentsForContentsScale:[[late layer] contentsScale]]];
+        expect("layer image, active: one given its image while active is dark", at(150) >= 0 && at(150) < 0.3);
+        ds_set_active(0); ds_occurrence_apply();
+        expect("layer image, inactive again: its own light paper", at(30) > 0.85 && at(150) > 0.85);
+        [w close];
+    }
+    @autoreleasepool {
+        /* Reminders' headings: the same text several times, white highlights
+           round one that masks the colour's gradient */
+        Class lpc = objc_allocateClassPair([NSView class], "ITLetterpressView", 0);
+        objc_registerClassPair(lpc);
+        NSView *(^heading)(void) = ^NSView *{
+            NSView *v = [[lpc alloc] initWithFrame:NSMakeRect(0, 0, 100, 30)];
+            [v setLayer:[CALayer layer]]; [v setWantsLayer:YES];
+            CATextLayer *hi = [CATextLayer layer], *fill = [CATextLayer layer];
+            hi.string = @"Heading"; fill.string = @"Heading";
+            CAGradientLayer *g = [CAGradientLayer layer];
+            CGColorRef red = CGColorCreateGenericRGB(0.55, 0.05, 0.10, 1);
+            g.colors = @[ (id)red, (id)red ]; CGColorRelease(red);
+            [fill addSublayer:g];
+            [v.layer addSublayer:hi]; [v.layer addSublayer:fill];
+            return v; };
+        ds_params_reset();
+        it_fixes("it_occurrence", @{ @"dm.occurrence.letterpress.v1": @[ @{ @"class": @"NoSuchView" }, @{ @"class": @"ITLetterpressView" } ] });
+        ds_params_load();
+        ds_occurrence_install();
+        NSWindow *w = [[NSWindow alloc] initWithContentRect:NSMakeRect(300, 300, 200, 60) styleMask:NSBorderlessWindowMask
+                                                    backing:NSBackingStoreBuffered defer:NO];
+        [w setReleasedWhenClosed:NO];
+        NSView *h = heading();
+        [[w contentView] addSubview:h];
+        CALayer *hi = h.layer.sublayers[0], *fill = h.layer.sublayers[1];
+        expect("letterpress, inactive: all its text shows", !hi.hidden && !fill.hidden);
+        ds_set_active(1); ds_occurrence_apply();
+        expect("letterpress, active: the highlight is hidden", hi.hidden);
+        expect("letterpress, active: ... the gradient's text shows", !fill.hidden);
+        CGFloat (^red0)(CALayer *) = ^CGFloat(CALayer *f) {
+            CGColorRef c = (CGColorRef)[[(CAGradientLayer *)f.sublayers[0] colors] objectAtIndex:0];
+            return CGColorGetComponents(c)[0]; };
+        expect("letterpress, active: ... its dark red lighter", red0(fill) > 0.7);
+        NSView *late = heading();
+        [[w contentView] addSubview:late];   /* made while active: hidden as it joins the window */
+        expect("letterpress, active: one joining the window is done too", [late.layer.sublayers[0] isHidden] && ![late.layer.sublayers[1] isHidden]);
+        ds_set_active(0); ds_occurrence_apply();
+        expect("letterpress, inactive again: all its text shows", !hi.hidden && !fill.hidden && ![late.layer.sublayers[0] isHidden]);
+        expect("letterpress, inactive again: ... its own red", fabs(red0(fill) - 0.55) < 0.01);
+        [w close];
+    }
+    @autoreleasepool {
+        g_light_art = [[NSImage alloc] initWithSize:NSMakeSize(1, 1)]; g_dark_art = [[NSImage alloc] initWithSize:NSMakeSize(1, 1)];
+        Class tc = objc_allocateClassPair([NSView class], "ITTwinScroller", 0);
+        class_addMethod(tc, @selector(initIsDark:), (IMP)tw_init, "@20@0:8c16");
+        class_addMethod(tc, @selector(isDark), (IMP)tw_isdark, "c16@0:8");
+        for (unsigned i = 0; i < 7; i++) {
+            NSString *n = [NSString stringWithUTF8String:g_twp[i]];
+            class_addMethod(tc, NSSelectorFromString(n), (IMP)tw_get, "@16@0:8");
+            NSString *set = [NSString stringWithFormat:@"set%@%@:", [[n substringToIndex:1] uppercaseString], [n substringFromIndex:1]];
+            class_addMethod(tc, NSSelectorFromString(set), (IMP)tw_set, "v24@0:8@16");
+        }
+        objc_registerClassPair(tc);
+        ds_params_reset();
+        it_fixes("it_occurrence", @{ @"dm.occurrence.dark-twin.v1": @[ @{ @"class": @"ITTwinScroller" } ] });
+        ds_params_load();
+        ds_occurrence_install();
+        NSWindow *w = [[NSWindow alloc] initWithContentRect:NSMakeRect(300, 300, 60, 60) styleMask:NSBorderlessWindowMask
+                                                    backing:NSBackingStoreBuffered defer:NO];
+        [w setReleasedWhenClosed:NO];
+        id light = [[tc alloc] initIsDark:NO], dark = [[tc alloc] initIsDark:YES];
+        [[w contentView] addSubview:light]; [[w contentView] addSubview:dark];
+        expect("dark twin, inactive: a light one's own art", [light performSelector:@selector(knobMid)] == g_light_art);
+        ds_set_active(1); ds_occurrence_apply();
+        expect("dark twin, active: a light one takes the dark art", [light performSelector:@selector(trackImage)] == g_dark_art
+               && [light performSelector:@selector(knobBotRollover)] == g_dark_art);
+        expect("dark twin, active: ... still itself (not dark)", ![[light valueForKey:@"isDark"] boolValue]);
+        id late = [[tc alloc] initIsDark:NO];
+        expect("dark twin, active: one made light while active takes it too", [late performSelector:@selector(knobTop)] == g_dark_art);
+        ds_set_active(0); ds_occurrence_apply();
+        expect("dark twin, inactive again: its own light art", [light performSelector:@selector(trackImage)] == g_light_art
+               && [light performSelector:@selector(knobBotRollover)] == g_light_art);
+        expect("dark twin, inactive again: a dark one's untouched", [dark performSelector:@selector(knobMid)] == g_dark_art);
+        [w close];
     }
     puts(g_fail ? "OCCURRENCE FAIL" : "OCCURRENCE OK");
     return g_fail;

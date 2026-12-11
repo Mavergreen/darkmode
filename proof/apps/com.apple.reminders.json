@@ -13,10 +13,25 @@
     "role": "adaptive"
    }
   ],
-  "dm.occurrence.calendar.v1": []
+  "dm.occurrence.calendar.v1": [],
+  "dm.occurrence.layer-image.v1": [
+   {
+    "class": "RemindersLayerView"
+   }
+  ],
+  "dm.occurrence.letterpress.v1": [
+   {
+    "class": "LetterpressTextField"
+   }
+  ],
+  "dm.occurrence.dark-twin.v1": [
+   {
+    "class": "RemindersLegacyScroller"
+   }
+  ]
  },
  "findings": [],
  "driven": null,
  "verdict": "unproven",
- "date": "2026-11-29"
+ "date": "2026-12-10"
 }

@@ -27,9 +27,27 @@ static long h_style(id self, SEL _cmd, long segment) {
 typedef struct { CGFloat x, y, w, h; } DSRect;
 static IMP o_btn_style, o_btn_title;
 static id g_titling;   /* the cell inside its title draw, main thread only */
+static id g_imaging;   /* the cell inside its image draw, main thread only */
 static long h_btn_style(id self, SEL _cmd) {
     long s = ((long (*)(id, SEL))o_btn_style)(self, _cmd);
+    if (self == g_imaging && (s == BG_RAISED || s == BG_LIGHT)) return BG_DARK;
     return self == g_titling && s == BG_RAISED ? BG_LIGHT : s;
+}
+
+/* A button's template image (Font Book's and Keychain's +, Finder's gear)
+   is drawn for its cell's style: "raised" or "light", a dark grey glyph
+   embossed; on the dark faces we draw, barely there. Mojave draws them
+   light (0.85), a disabled one dimmer (0.5). While active, the cell answers
+   "dark" inside its own image draw, and AppKit draws the template white (a
+   disabled one at its own lesser alpha); an image that is not a template
+   ignores the style. As for titles, only inside the draw. */
+static IMP o_btn_image;
+static void h_btn_image(id self, SEL _cmd, id image, DSRect frame, id view) {
+    typedef void (*fn)(id, SEL, id, DSRect, id);
+    if (!ds_is_active() || g_imaging || !image) { ((fn)o_btn_image)(self, _cmd, image, frame, view); return; }
+    g_imaging = self;
+    ((fn)o_btn_image)(self, _cmd, image, frame, view);
+    g_imaging = 0;
 }
 static int is_dark_colour(id c) {
     if (!c) return 1;
@@ -80,17 +98,37 @@ static void h_mi_title(id self, SEL _cmd, DSRect frame, id view) {
     g_titling = 0;
 }
 
+/* A pop-up's image (Finder's arrange and action menus) is drawn by
+   NSMenuItemCell's -drawImageWithFrame:inView:: the same "dark inside the
+   image draw" there. */
+static IMP o_mi_image;
+static void h_mi_image(id self, SEL _cmd, DSRect frame, id view) {
+    if (!ds_is_active() || g_imaging || !o_btn_style) {
+        ((void (*)(id, SEL, DSRect, id))o_mi_image)(self, _cmd, frame, view);
+        return;
+    }
+    g_imaging = self;
+    ((void (*)(id, SEL, DSRect, id))o_mi_image)(self, _cmd, frame, view);
+    g_imaging = 0;
+}
+
 void ds_segment_install(void) {
     Class mi = objc_getClass("NSMenuItemCell");
     Method mm = mi ? class_getInstanceMethod(mi, sel_registerName("drawTitleWithFrame:inView:")) : 0;
     if (mm && !o_mi_title && strcmp(method_getTypeEncoding(mm), "v56@0:8{CGRect={CGPoint=dd}{CGSize=dd}}16@48") == 0)
         o_mi_title = method_setImplementation(mm, (IMP)h_mi_title);
+    Method mg2 = mi ? class_getInstanceMethod(mi, sel_registerName("drawImageWithFrame:inView:")) : 0;
+    if (mg2 && !o_mi_image && strcmp(method_getTypeEncoding(mg2), "v56@0:8{CGRect={CGPoint=dd}{CGSize=dd}}16@48") == 0)
+        o_mi_image = method_setImplementation(mg2, (IMP)h_mi_image);
     Class b = objc_getClass("NSButtonCell");
     Method ms = b ? class_getInstanceMethod(b, sel_registerName("interiorBackgroundStyle")) : 0,
-           mt = b ? class_getInstanceMethod(b, sel_registerName("drawTitle:withFrame:inView:")) : 0;
+           mt = b ? class_getInstanceMethod(b, sel_registerName("drawTitle:withFrame:inView:")) : 0,
+           mg = b ? class_getInstanceMethod(b, sel_registerName("drawImage:withFrame:inView:")) : 0;
     if (ms && mt && !o_btn_style && strcmp(method_getTypeEncoding(ms), "q16@0:8") == 0) {
         o_btn_style = method_setImplementation(ms, (IMP)h_btn_style);
         o_btn_title = method_setImplementation(mt, (IMP)h_btn_title);
+        if (mg && strcmp(method_getTypeEncoding(mg), "v64@0:8@16{CGRect={CGPoint=dd}{CGSize=dd}}24@56") == 0)
+            o_btn_image = method_setImplementation(mg, (IMP)h_btn_image);
     }
     Class k = objc_getClass("NSSegmentedCell");
     SEL sel = sel_registerName("interiorBackgroundStyleForSegment:");

@@ -20,7 +20,7 @@ ds_treatment_t ds_treatment_for_widget(const char *widget) {
         "combobox", "segmentedbutton", "kCUIWidgetFrameColorWell", "kCUIWidgetButtonSegmentedSCurve",
         "kCUIWidgetButtonComboBoxTextured", "kCUIWidgetButtonPopUpTextured",
         "kCUIWidgetButtonPopDownTextured", "kCUIWidgetButtonSegmentedTextured", "checkbox", "radiobutton",
-        "slider", (void *)0 };
+        "slider", "kCUIWidgetButtonPushTextured", (void *)0 };
     static const char *field[] = {
         "textfieldround", "well", (void *)0 };   /* buttonsearchfieldfind: native glyph */
     for (const char **p = surface; *p; ++p) if (strcmp(widget, *p) == 0) return DS_TREAT_SURFACE;
@@ -96,8 +96,12 @@ void ds_paint_widget(CFDictionaryRef options, CGContextRef ctx, CGRect frame) {
    radio button's box 21% (0.369), checked or not; a colour well's frame 10%
    (0.278); a textured combo box's field 8% (0.259); a slider's groove 14%
    (System Preferences' Sound pane). */
-static double face_alpha(const char *widget, int selected, int mark) {
+/* pressed: a textured square button held down (Calculator's keys), 40%:
+   its art's own press (0.85 -> 0.70) through the face rule moves it 0.03;
+   this is light's step, 0.15. */
+static double face_alpha(const char *widget, int selected, int mark, int pressed) {
     if (mark) return 0.21;
+    if (pressed && strcmp(widget, "kCUIWidgetButtonPushTextured") == 0) return 0.40;
     if (strcmp(widget, "kCUIWidgetFrameColorWell") == 0) return 0.10;
     if (strcmp(widget, "kCUIWidgetButtonComboBoxTextured") == 0) return 0.08;
     if (strcmp(widget, "slider") == 0) return 0.14;   /* a slider's groove: 0.33 over 0.22 */
@@ -130,7 +134,12 @@ static double face_cover(const unsigned char *px, size_t n, double knee) {
    white, the button a grey gradient under it. The field is the well (Mojave's
    0.235, as a search field's), where the cell's own background, drawn inside
    it, does not reach. well < 0: no field. */
-static void relight_pixels(unsigned char *px, size_t n, double alpha, double well, int selected, int mark) {
+/* glyphless: artwork with no glyph in it, only a face and its outline (a
+   textured square button, Calculator's keys: its title and image are drawn
+   apart). Its outline is a dark grey at full alpha (L 0.3-0.4), which the
+   glyph rule would turn into a bright ring: here it is outline, a little
+   lighter than the face. */
+static void relight_pixels(unsigned char *px, size_t n, double alpha, double well, int selected, int mark, int glyphless) {
     const double face = ds_col_window().r + alpha * (1 - ds_col_window().r),
                  glyph = mark ? 0.92 : 0.85, knee = 0.5, full = 0.25;
     const int flat = selected && !mark;
@@ -149,7 +158,7 @@ static void relight_pixels(unsigned char *px, size_t n, double alpha, double wel
         }
         if (L < 0.35 && a < 0.7) { px[0] = px[1] = px[2] = px[3] = 0; continue; }   /* 10.9's drop shadow */
         double o = well >= 0 && L >= 0.995 ? well                   /* a combo box's field */
-                 : L >= knee ? face + (1 - L) * 0.2                  /* face and outline */
+                 : L >= knee || glyphless ? face + (1 - L) * 0.2     /* face and outline */
                              : face + 0.1 + (L <= full ? 1 : (knee - L) / (knee - full)) * (glyph - face - 0.1);   /* glyph */
         if (L >= knee && cover > 1) { a = a * cover > 1 ? 1 : a * cover; px[3] = (unsigned char)(a * 255 + 0.5); }
         unsigned char v = (unsigned char)(o * a * 255 + 0.5);
@@ -191,11 +200,54 @@ static void record_art(ds_cuidraw_fn real, void *renderer, CGRect frame, CGConte
     if (img) CGImageRelease(img);
 }
 
+/* A window's close, minimise and zoom buttons where they are colourless (a
+   window that is not key, a disabled zoom): 10.9's are glossy near-white
+   balls (0.93), Mojave's flat grey dots, white at 15% over the bar (0.312 on
+   0.180, TextEdit's back window). Coloured art (a key window's red, yellow
+   and green, a hovered glyph) is drawn as it is. */
+static int is_traffic_light(const char *w) {
+    return strcmp(w, "titlebarclose") == 0 || strcmp(w, "titlebarcollapse") == 0 || strcmp(w, "titlebarzoom") == 0;
+}
+static int flatten_grey_button(unsigned char *px, size_t n) {
+    size_t opaque = 0, coloured = 0;
+    unsigned char *p = px;
+    for (size_t i = 0; i < n; i++, p += 4) {
+        if (p[3] < 26) continue;
+        opaque++;
+        int mx = p[0] > p[1] ? (p[0] > p[2] ? p[0] : p[2]) : (p[1] > p[2] ? p[1] : p[2]),
+            mn = p[0] < p[1] ? (p[0] < p[2] ? p[0] : p[2]) : (p[1] < p[2] ? p[1] : p[2]);
+        if ((mx - mn) / (double)p[3] > 0.15) coloured++;
+    }
+    if (!opaque || coloured * 50 > opaque) return 0;   /* over 2% coloured: a live button */
+    const double face = ds_col_window().r + 0.15 * (1 - ds_col_window().r);
+    for (size_t i = 0; i < n; i++, px += 4)
+        px[0] = px[1] = px[2] = (unsigned char)(face * px[3] + 0.5);
+    return 1;
+}
+
 int ds_paint_relight(ds_cuidraw_fn real, void *renderer, CGRect frame, CGContextRef ctx,
                      CFDictionaryRef options, CFDictionaryRef *result, int *status) {
     if (!real || !ctx || !g_ds_active) return 0;
     char widget[128];
-    if (!ds_widget_name(options, widget, sizeof widget) || ds_treatment_for_widget(widget) != DS_TREAT_RELIGHT) return 0;
+    if (!ds_widget_name(options, widget, sizeof widget)) return 0;
+    if (is_traffic_light(widget)) {
+        CGRect dr; CGAffineTransform t;
+        CGContextRef off = offscreen_for(ctx, frame, &dr, &t);
+        if (!off) return 0;
+        int st = real(renderer, frame, off, options, result);
+        flatten_grey_button((unsigned char *)CGBitmapContextGetData(off), (size_t)dr.size.width * (size_t)dr.size.height);
+        CGImageRef img = CGBitmapContextCreateImage(off);
+        CGContextRelease(off);
+        if (status) *status = st;
+        if (!img) return 1;
+        CGContextSaveGState(ctx);
+        CGContextConcatCTM(ctx, CGAffineTransformInvert(t));
+        CGContextDrawImage(ctx, dr, img);
+        CGContextRestoreGState(ctx);
+        CGImageRelease(img);
+        return 1;
+    }
+    if (ds_treatment_for_widget(widget) != DS_TREAT_RELIGHT) return 0;
     CGRect dr; CGAffineTransform t;
     CGContextRef off = offscreen_for(ctx, frame, &dr, &t);
     if (!off) return 0;
@@ -208,8 +260,12 @@ int ds_paint_relight(ds_cuidraw_fn real, void *renderer, CGRect frame, CGContext
         if (v && CFGetTypeID(v) == CFNumberGetTypeID()) CFNumberGetValue(v, kCFNumberLongType, &on);
         selected = on != 0;
     }
+    char state[32] = "";
+    CFStringRef sv = (CFStringRef)CFDictionaryGetValue(options, CFSTR("state"));
+    if (sv && CFGetTypeID(sv) == CFStringGetTypeID()) CFStringGetCString(sv, state, sizeof state, kCFStringEncodingUTF8);
     relight_pixels((unsigned char *)CGBitmapContextGetData(off), (size_t)dr.size.width * (size_t)dr.size.height,
-                   face_alpha(widget, selected, mark), strcmp(widget, "combobox") == 0 ? ds_col_well().r : -1, selected, mark);
+                   face_alpha(widget, selected, mark, strcmp(state, "pressed") == 0), strcmp(widget, "combobox") == 0 ? ds_col_well().r : -1, selected, mark,
+                   strcmp(widget, "kCUIWidgetButtonPushTextured") == 0);
     CGImageRef img = CGBitmapContextCreateImage(off);
     CGContextRelease(off);
     if (status) *status = st;

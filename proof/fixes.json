@@ -2,7 +2,7 @@
  "schema": 1,
  "fixes": [
   {
-   "id": "dm.cuidraw.v2",
+   "id": "dm.cuidraw.v3",
    "kinds": [],
    "scope": "general",
    "params": [],
@@ -23,7 +23,7 @@
    "module": "ds_paint.c"
   },
   {
-   "id": "dm.segment.v1",
+   "id": "dm.segment.v2",
    "kinds": [],
    "scope": "general",
    "params": [],
@@ -308,7 +308,43 @@
    "module": "ds_occurrence.c"
   },
   {
-   "id": "dm.occurrence.drawn-images.v1",
+   "id": "dm.occurrence.drawn-images.v2",
+   "kinds": [
+    "draw.custom"
+   ],
+   "scope": "app",
+   "params": [
+    "class"
+   ],
+   "catalogue": [],
+   "module": "ds_occurrence.c"
+  },
+  {
+   "id": "dm.occurrence.layer-image.v1",
+   "kinds": [
+    "draw.custom"
+   ],
+   "scope": "app",
+   "params": [
+    "class"
+   ],
+   "catalogue": [],
+   "module": "ds_occurrence.c"
+  },
+  {
+   "id": "dm.occurrence.letterpress.v1",
+   "kinds": [
+    "draw.custom"
+   ],
+   "scope": "app",
+   "params": [
+    "class"
+   ],
+   "catalogue": [],
+   "module": "ds_occurrence.c"
+  },
+  {
+   "id": "dm.occurrence.dark-twin.v1",
    "kinds": [
     "draw.custom"
    ],
