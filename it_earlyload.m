@@ -5,8 +5,12 @@
 
 /* Early load (MIP's load point): MIP loads bundles on the main thread inside
    -[NSApplication init], before any window exists and before the run loop
-   turns. In dark mode, the first frame an app draws must already be dark;
-   a payload that waits for the main queue lets that frame draw light.
+   turns. In some apps (iTunes 11) it loads them sooner, from its own
+   initializer, before NSApp exists: `it_earlyload <dylib> before-nsapp`
+   loads the payload there, and the payload must wait for -[NSApplication
+   init] and still be dark by the first frame.
+   In dark mode, the first frame an app draws must already be dark; a
+   payload that waits for the main queue lets that frame draw light.
 
    Simulated by loading darkmode.dylib right after -[NSApplication init]
    returns. The mode file is written directly (no notification, so other
@@ -52,10 +56,17 @@ int main(int argc, char **argv) {
             return 1;
         }
 
-        Method m = class_getInstanceMethod([NSApplication class], @selector(init));
-        orig_init = (id (*)(id, SEL))method_setImplementation(m, (IMP)init_then_load);
-        [NSApplication sharedApplication];
-        expect("payload loaded during -[NSApplication init]", g_handle != NULL);
+        int before = argc > 2 && !strcmp(argv[2], "before-nsapp");
+        if (before) {
+            g_handle = dlopen(g_dylib, RTLD_NOW);
+            expect("payload loaded before NSApp exists", g_handle != NULL && NSApp == nil);
+            [NSApplication sharedApplication];
+        } else {
+            Method m = class_getInstanceMethod([NSApplication class], @selector(init));
+            orig_init = (id (*)(id, SEL))method_setImplementation(m, (IMP)init_then_load);
+            [NSApplication sharedApplication];
+            expect("payload loaded during -[NSApplication init]", g_handle != NULL);
+        }
 
         /* No run-loop turn from here on: this is the app's first frame. */
         int (*is_active)(void) = g_handle ? (int (*)(void))dlsym(g_handle, "ds_is_active") : NULL;

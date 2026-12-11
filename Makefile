@@ -134,6 +134,7 @@ check: proof/records it_params it_system test_menubar it_menubar test_statusitem
 	@sh gates/suite.sh ./it_syscolor
 	@sh gates/suite.sh ./it_textfield
 	@sh gates/suite.sh ./it_earlyload
+	@sh gates/suite.sh ./it_earlyload ./darkmode.dylib before-nsapp
 	@sh gates/suite.sh ./it_iconview
 	@sh gates/suite.sh ./it_titlebar
 	@sh gates/suite.sh ./it_appviews

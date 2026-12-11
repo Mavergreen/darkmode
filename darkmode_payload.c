@@ -192,9 +192,38 @@ static void mode_listen(void) {
     if (src) { CFRunLoopAddSource(CFRunLoopGetMain(), src, kCFRunLoopCommonModes); CFRelease(src); }
 }
 
+static void darkspike_start(void);
+
+/* MIP loads bundles inside -[NSApplication init] in most apps, but in some
+   (iTunes 11) from its own initializer as the app's images load, before
+   NSApp exists: ds_target_process() says no and the payload would stay
+   inert, the app wholly light. There it waits instead: -[NSApplication
+   init] is hooked (C runtime, GC-neutral) and the payload starts as the
+   original returns, NSApp set: MIP's usual load point. Only where AppKit
+   is loaded and on the main thread; a process that never makes an
+   NSApplication stays inert, as before. */
+static IMP g_app_init_orig;
+static int g_started;
+static id app_init_then_start(id self, SEL cmd) {
+    id r = ((id (*)(id, SEL))g_app_init_orig)(self, cmd);
+    if (!g_started && pthread_main_np() && ds_target_process()) darkspike_start();
+    return r;
+}
+static void start_after_app_init(void) {
+    if (!dlsym(RTLD_DEFAULT, "NSApp") || !pthread_main_np()) return;
+    Class c = (Class)objc_getClass("NSApplication");
+    Method m = c ? class_getInstanceMethod(c, sel_registerName("init")) : NULL;
+    if (m) g_app_init_orig = method_setImplementation(m, (IMP)app_init_then_start);
+}
+
 __attribute__((constructor))
 static void darkspike_init(void) {
-    if (!ds_target_process()) return;   /* inert in every non-target process */
+    if (ds_target_process()) darkspike_start();
+    else start_after_app_init();   /* inert in every other process */
+}
+
+static void darkspike_start(void) {
+    g_started = 1;
     ds_params_load();   /* this app's fix parameters, before any hook reads them */
     ds_system_install();
     if (ds_params_proven()) app_install();
