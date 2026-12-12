@@ -1,0 +1,71 @@
+{
+ "schema": 1,
+ "bundle_id": "com.apple.dt.Xcode",
+ "name": "Xcode",
+ "kind": "app",
+ "proven": null,
+ "analyzer": null,
+ "fixes": {
+  "dm.appviews.painted-getter.v1": [
+   {
+    "class": "DVTBorderedView",
+    "getter": "backgroundColor inactiveBackgroundColor backgroundGradient inactiveBackgroundGradient",
+    "role": "adaptive"
+   },
+   {
+    "class": "IDEButtonWithBackgroundColor",
+    "getter": "backgroundColor inactiveBackgroundColor",
+    "role": "adaptive"
+   },
+   {
+    "class": "DVTTextSidebarView",
+    "getter": "sidebarBackgroundColor foldbarBackgroundColor sidebarEdgeColor",
+    "role": "adaptive"
+   },
+   {
+    "class": "IDEPathCell",
+    "getter": "backgroundColor",
+    "role": "adaptive"
+   },
+   {
+    "class": "DVTLibraryAssetView",
+    "getter": "normalBackgroundColor secondarySelectedBackgroundColor text",
+    "role": "adaptive"
+   },
+   {
+    "class": "DVTTheme",
+    "getter": "editorAreaBackgroundColor",
+    "role": "adaptive"
+   }
+  ],
+  "dm.appviews.literal-fill.v2": [
+   {
+    "class": "IDEWelcomeWindowLozengeView",
+    "selector": "drawRect:",
+    "role": "adaptive"
+   }
+  ],
+  "dm.appviews.dark-text.v1": [
+   {
+    "class": "NSTextFieldCell",
+    "getter": "textColor"
+   },
+   {
+    "class": "DVTTheme",
+    "getter": "blackColor"
+   },
+   {
+    "class": "DVTTheme",
+    "getter": "active1Color"
+   },
+   {
+    "class": "DVTTheme",
+    "getter": "inactiveColor"
+   }
+  ]
+ },
+ "findings": [],
+ "driven": null,
+ "verdict": "unproven",
+ "date": "2026-12-11"
+}

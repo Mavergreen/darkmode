@@ -283,7 +283,7 @@ static unsigned NREFRESH;
 static struct { const char *cls, *role; IMP orig; } g_literal[DS_FIX_ROWS];
 static unsigned NLITERAL;
 static int g_in_literal;   /* main thread only, as drawing is */
-static int g_darkening;    /* inside darken_as for a literal (dm.appviews.literal-fill.v1) */
+static int g_darkening;    /* inside darken_as for a literal (dm.appviews.literal-fill.v2) */
 static const char *g_literal_role;   /* the drawing row's */
 #define LIT_DRAW(i) static void lit_##i(id self, SEL _cmd, DSRect r) { \
     const char *was = g_literal_role; g_literal_role = g_literal[i].role; \
@@ -302,33 +302,41 @@ static id imp_white(id self, SEL _cmd) {
     return o;
 }
 
-/* A view that fills its own background from a literal colour made by one
-   of NSColor's component constructors (Dictionary's index sidebar,
-   DSIndexTableView's -drawBackgroundInClipRect:, an sRGB near-white and
-   a gradient), in a method of its own beside the rows it draws: fix
-   dm.appviews.literal-fill.v1, rows {class, selector, role}. While the
-   listed method runs (its type a drawRect:'s), a light colour from
-   +whiteColor or a component constructor comes back dark, as the
-   row's role says. Only that method: the table's rows (its selection's
-   white text) draw as before. */
-#define FILL_FIX "dm.appviews.literal-fill.v1"   /* rows {class, selector, role} */
+/* A view that fills its surfaces from literal colours made by NSColor's
+   component constructors: Dictionary's index sidebar (DSIndexTableView's
+   -drawBackgroundInClipRect:, an sRGB 0.97 and a gradient, in a method
+   of its own beside the rows it draws), Automator's workflow canvas
+   (AMWorkflowView's -drawRect:, device white 0.95, and a 0.7 pill under
+   its +whiteColor message): fix dm.appviews.literal-fill.v2, rows
+   {class, selector, role}. While the listed method runs (its type a
+   drawRect:'s), a light colour from a component constructor comes back
+   dark, as the row's role says. +whiteColor is left alone (v1 darkened
+   it too): there it is the text on those surfaces. Only that method:
+   a table's rows (its selection's white text) draw as before. */
+#define FILL_FIX "dm.appviews.literal-fill.v2"   /* rows {class, selector, role} */
 static struct { const char *cls, *sel, *role; IMP orig; } g_fill[DS_FIX_ROWS];
 static unsigned NFILL;
 static int g_in_fill;   /* main thread only, as drawing is */
 #define FILL_DRAW(i) static void fill_##i(id self, SEL _cmd, DSRect r) { \
     const char *was = g_literal_role; g_literal_role = g_fill[i].role; \
-    g_in_literal++; g_in_fill++; ((void (*)(id, SEL, DSRect))g_fill[i].orig)(self, _cmd, r); \
-    g_in_fill--; g_in_literal--; g_literal_role = was; }
+    g_in_fill++; ((void (*)(id, SEL, DSRect))g_fill[i].orig)(self, _cmd, r); \
+    g_in_fill--; g_literal_role = was; }
 REP8(FILL_DRAW)
 static const IMP g_fill_draws[] = IMPS8(fill_);
 typedef char fill_tables_match[(sizeof g_fill_draws / sizeof g_fill_draws[0]) == DS_FIX_ROWS ? 1 : -1];
 
-/* the component constructors, each IMP kept by its selector's name. Not
-   while darkening: darken_as reads the colour through
-   -colorUsingColorSpaceName:, which makes one with a constructor hooked here;
-   darkened there, it would read as dark and come back light. */
-static id fill_darken(id c) {
+/* the component constructors, each IMP kept by its selector's name. Only a
+   call from outside AppKit, the app's own drawing code (ra: the caller,
+   objc_msgSend having tail-called us): AppKit makes colours with these
+   itself, +whiteColor from +colorWithCalibratedWhite:alpha: (the text on
+   those surfaces) and -colorUsingColorSpaceName: as darken_as reads a
+   colour (darkened there, the fill would read as dark and come back
+   light). Nor while darkening, whoever calls. */
+static const void *g_appkit_base;   /* AppKit's image, from a constructor's own IMP */
+static id fill_darken(id c, const void *ra) {
     if (!g_in_fill || g_darkening) return c;
+    Dl_info in;
+    if (g_appkit_base && dladdr(ra, &in) && in.dli_fbase == g_appkit_base) return c;
     g_darkening++;
     id o = darken_as(c, g_literal_role);
     g_darkening--;
@@ -341,12 +349,12 @@ static const char *const g_rgba_sels[4] = { "colorWithSRGBRed:green:blue:alpha:"
 static const char *const g_wa_sels[2] = { "colorWithCalibratedWhite:alpha:", "colorWithDeviceWhite:alpha:" };
 #define RGBA_CTOR(i) static id rgba_##i(id self, SEL _cmd, CGFloat r, CGFloat g, CGFloat b, CGFloat a) { \
     id c = ((id (*)(id, SEL, CGFloat, CGFloat, CGFloat, CGFloat))g_rgba_orig[i])(self, _cmd, r, g, b, a); \
-    return fill_darken(c); }
+    return fill_darken(c, __builtin_return_address(0)); }
 RGBA_CTOR(0) RGBA_CTOR(1) RGBA_CTOR(2) RGBA_CTOR(3)
 static const IMP g_rgba_imps[4] = { (IMP)rgba_0, (IMP)rgba_1, (IMP)rgba_2, (IMP)rgba_3 };
 #define WA_CTOR(i) static id wa_##i(id self, SEL _cmd, CGFloat w, CGFloat a) { \
     id c = ((id (*)(id, SEL, CGFloat, CGFloat))g_wa_orig[i])(self, _cmd, w, a); \
-    return fill_darken(c); }
+    return fill_darken(c, __builtin_return_address(0)); }
 WA_CTOR(0) WA_CTOR(1)
 static const IMP g_wa_imps[2] = { (IMP)wa_0, (IMP)wa_1 };
 static void install_ctors(void) {
@@ -361,6 +369,76 @@ static void install_ctors(void) {
         if (m && strcmp(method_getTypeEncoding(m), "@32@0:8d16d24") == 0)
             g_wa_orig[i] = method_setImplementation(m, g_wa_imps[i]);
     }
+    IMP own = g_rgba_orig[0] ? g_rgba_orig[0] : g_wa_orig[0];
+    Dl_info a;
+    if (!g_appkit_base && own && dladdr((const void *)own, &a)) g_appkit_base = a.dli_fbase;
+}
+
+/* Views (or a theme object) that do paint from their own colour or gradient
+   getters, among other things (Xcode's DVTBorderedView: its background,
+   then its highlight and borders; IDEButtonWithBackgroundColor: its fill,
+   then its title): fix dm.appviews.painted-getter.v1, rows {class, getter,
+   role}. While active a light colour comes back dark, a gradient with its
+   light stops dark; the drawing is the app's own, where fixed-getter fills
+   the whole view in its place. An attributed string (the library's
+   DVTLibraryAssetView: its -text, black on that background) comes back with
+   its dark runs light, one with no colour too. getter: one name, or several of the class's
+   with spaces between (at most PGETS in all). A dark one remembers what it stands for: one
+   the app stored while dark reads as the native one once inactive. */
+#define PGET_FIX "dm.appviews.painted-getter.v1"   /* rows {class, getter, role} */
+#define PGETS 16
+static struct { const char *cls, *role; char getter[64]; IMP orig; } g_pget[PGETS];
+static unsigned NPGET;
+static char k_pget_src, k_pget_dark;   /* on ours: the native one; on a gradient: its dark copy */
+static id dark_gradient(id g, const char *role) {
+    id d = objc_getAssociatedObject(g, &k_pget_dark);
+    if (d) return d;
+    long n = MSG(long, id, SEL)(g, sel_registerName("numberOfColorStops"));
+    if (n < 2 || n > 16) return g;
+    id colors = MSG(id, Class, SEL)(objc_getClass("NSMutableArray"), sel_registerName("array"));
+    CGFloat at[16];
+    for (long i = 0; i < n; i++) {
+        id c = 0;
+        MSG(void, id, SEL, id *, CGFloat *, long)(g, sel_registerName("getColor:location:atIndex:"), &c, &at[i], i);
+        if (!c) return g;
+        MSG(void, id, SEL, id)(colors, sel_registerName("addObject:"), darken_as(c, role));
+    }
+    d = MSG(id, id, SEL)((id)objc_getClass("NSGradient"), sel_registerName("alloc"));
+    d = MSG(id, id, SEL, id, const CGFloat *, id)(d, sel_registerName("initWithColors:atLocations:colorSpace:"),
+            colors, at, MSG(id, id, SEL)(g, sel_registerName("colorSpace")));
+    if (!d) return g;
+    /* the light one keeps the dark; not the other way round, a cycle */
+    objc_setAssociatedObject(g, &k_pget_dark, d, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    MSG(void, id, SEL)(d, sel_registerName("release"));
+    return d;
+}
+static id lighten_attr(id as, id dflt);
+static id painted(id c, const char *role) {
+    if (!c) return c;
+    if (!ds_is_active()) { id src = objc_getAssociatedObject(c, &k_pget_src); return src ? src : c; }
+    Class at = objc_getClass("NSAttributedString");
+    if (at && MSG(char, id, SEL, Class)(c, sel_registerName("isKindOfClass:"), at))
+        return lighten_attr(c, MSG(id, Class, SEL)(objc_getClass("NSColor"), sel_registerName("blackColor")));
+    Class gr = objc_getClass("NSGradient");
+    if (gr && MSG(char, id, SEL, Class)(c, sel_registerName("isKindOfClass:"), gr)) return dark_gradient(c, role);
+    id d = darken_as(c, role);
+    if (d != c) objc_setAssociatedObject(d, &k_pget_src, c, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    return d;
+}
+#define PGET(i) static id pget_##i(id self, SEL _cmd) { \
+    return painted(((id (*)(id, SEL))g_pget[i].orig)(self, _cmd), g_pget[i].role); }
+REP8(PGET) PGET(8) PGET(9) PGET(10) PGET(11) PGET(12) PGET(13) PGET(14) PGET(15)
+static const IMP g_pgets[PGETS] = { (IMP)pget_0, (IMP)pget_1, (IMP)pget_2, (IMP)pget_3, (IMP)pget_4, (IMP)pget_5, (IMP)pget_6, (IMP)pget_7,
+    (IMP)pget_8, (IMP)pget_9, (IMP)pget_10, (IMP)pget_11, (IMP)pget_12, (IMP)pget_13, (IMP)pget_14, (IMP)pget_15 };
+static void install_pget(void) {
+    for (unsigned i = 0; i < NPGET; i++) {
+        if (g_pget[i].orig) continue;
+        Class c = objc_getClass(g_pget[i].cls);
+        Method m = c ? class_getInstanceMethod(c, sel_registerName(g_pget[i].getter)) : 0;
+        if (!m || strcmp(method_getTypeEncoding(m), "@16@0:8") != 0) continue;
+        g_pget[i].orig = method_getImplementation(m);
+        if (!class_addMethod(c, method_getName(m), g_pgets[i], "@16@0:8")) method_setImplementation(m, g_pgets[i]);
+    }
 }
 
 /* Text drawn on a white we darkened: apps that paint their own white also
@@ -371,11 +449,16 @@ static void install_ctors(void) {
    table row, or that fills its own literal white, inverts a dark colour's lightness (hue kept, so a
    link stays blue). The stored colour never changes. */
 static int inside_listed(id view) {
-    for (id v = view; v; v = MSG(id, id, SEL)(v, sel_registerName("superview")))
+    for (id v = view; v; v = MSG(id, id, SEL)(v, sel_registerName("superview"))) {
         for (unsigned i = 0; i < NROWS; i++) {
             Class c = g_rows[i].orig ? objc_getClass(g_rows[i].cls) : 0;
             if (c && MSG(char, id, SEL, Class)(v, sel_registerName("isKindOfClass:"), c)) return 1;
         }
+        for (unsigned i = 0; i < NPGET; i++) {
+            Class c = g_pget[i].orig ? objc_getClass(g_pget[i].cls) : 0;
+            if (c && MSG(char, id, SEL, Class)(v, sel_registerName("isKindOfClass:"), c)) return 1;
+        }
+    }
     return 0;
 }
 /* A view-based table row: its background is dark while active (ds_listbg),
@@ -838,6 +921,17 @@ static void load_other_rows(void) {
         if (!c) continue;
         g_literal[NLITERAL].cls = c; g_literal[NLITERAL++].role = P(LITERAL_FIX, i, "role");
     }
+    for (unsigned i = 0; i < ds_params_rows(PGET_FIX); i++) {
+        const char *c = P(PGET_FIX, i, "class"), *g = P(PGET_FIX, i, "getter");
+        while (c && g && *g && NPGET < PGETS) {
+            size_t n = strcspn(g, " ");
+            if (n && n < sizeof g_pget[0].getter) {
+                memcpy(g_pget[NPGET].getter, g, n); g_pget[NPGET].getter[n] = 0;
+                g_pget[NPGET].cls = c; g_pget[NPGET++].role = P(PGET_FIX, i, "role");
+            }
+            g += n + strspn(g + n, " ");
+        }
+    }
     for (unsigned i = 0; i < ds_params_rows(FILL_FIX); i++) {
         const char *c = P(FILL_FIX, i, "class"), *s = P(FILL_FIX, i, "selector");
         if (!c || !s) continue;
@@ -876,6 +970,7 @@ void ds_appviews_install(void) {
     install_ivartext();
     install_attrivar();
     install_smoothing();
+    install_pget();
     Class tfc0 = objc_getClass("NSTextFieldCell");
     Method am = tfc0 ? class_getInstanceMethod(tfc0, sel_registerName("attributedStringValue")) : 0;
     if (am && !g_cell_attr && strcmp(method_getTypeEncoding(am), "@16@0:8") == 0) {
@@ -910,12 +1005,6 @@ void ds_appviews_install(void) {
         Class c = objc_getClass(g_fill[i].cls);
         Method d = c ? class_getInstanceMethod(c, sel_registerName(g_fill[i].sel)) : 0;
         if (!d || strcmp(method_getTypeEncoding(d), DRAWRECT_ENC) != 0) continue;
-        if (!g_white) {
-            Method w = class_getClassMethod(objc_getClass("NSColor"), sel_registerName("whiteColor"));
-            if (!w) continue;
-            g_white = method_getImplementation(w);
-            method_setImplementation(w, (IMP)imp_white);
-        }
         install_ctors();
         g_fill[i].orig = method_getImplementation(d);
         if (!class_addMethod(c, method_getName(d), g_fill_draws[i], DRAWRECT_ENC))
@@ -968,6 +1057,11 @@ static void walk(id v) {
     }
     for (unsigned i = 0; i < NLITERAL; i++) {
         Class c = g_literal[i].orig ? objc_getClass(g_literal[i].cls) : 0;
+        if (c && MSG(char, id, SEL, Class)(v, sel_registerName("isKindOfClass:"), c))
+            MSG(void, id, SEL, char)(v, sel_registerName("setNeedsDisplay:"), 1);
+    }
+    for (unsigned i = 0; i < NPGET; i++) {
+        Class c = g_pget[i].orig ? objc_getClass(g_pget[i].cls) : 0;
         if (c && MSG(char, id, SEL, Class)(v, sel_registerName("isKindOfClass:"), c))
             MSG(void, id, SEL, char)(v, sel_registerName("setNeedsDisplay:"), 1);
     }

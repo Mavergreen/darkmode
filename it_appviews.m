@@ -38,10 +38,29 @@ static CGFloat drawn_lum(NSView *v) {
     [v cacheDisplayInRect:v.bounds toBitmapImageRep:rep];
     return lum([rep colorAtX:rep.pixelsWide / 2 y:rep.pixelsHigh / 2]);
 }
+/* like Xcode's DVTBorderedView: paints its own getters' colour (left half)
+   and gradient (right half), then a white mark of its own in the middle */
+static NSColor *g_pg_stored;
+static NSGradient *g_pg_grad;
+static id pg_color(id s, SEL c) { (void)s; (void)c; return g_pg_stored; }
+static id pg_grad(id s, SEL c) { (void)s; (void)c; return g_pg_grad; }
+static id pg_text(id s, SEL c) { (void)s; (void)c; return [[NSAttributedString alloc] initWithString:@"abc"]; }
+static void pg_draw(id s, SEL c, NSRect r) {
+    (void)c; (void)r;
+    [[s backgroundColor] set]; NSRectFill(NSMakeRect(0, 0, 20, 20));
+    [(NSGradient *)[s performSelector:@selector(backgroundGradient)] drawInRect:NSMakeRect(20, 0, 20, 20) angle:90];
+    [[NSColor whiteColor] set]; NSRectFill(NSMakeRect(16, 6, 8, 8));
+}
+static CGFloat drawn_lum_at(NSView *v, NSInteger x) {
+    NSBitmapImageRep *rep = [v bitmapImageRepForCachingDisplayInRect:v.bounds];
+    [v cacheDisplayInRect:v.bounds toBitmapImageRep:rep];
+    return lum([rep colorAtX:x * rep.pixelsWide / 40 y:rep.pixelsHigh / 2]);
+}
 /* like Dictionary's DSIndexTableView: -drawBackgroundInClipRect: fills from
    +colorWithSRGBRed: (0.97); drawRect: then draws a row's white (a selected
    row's text) outside it, in the middle */
-static void fill_bg_srgb(id s, SEL c, NSRect r) { (void)s; (void)c; [[NSColor colorWithSRGBRed:0.97 green:0.97 blue:0.97 alpha:1] setFill]; NSRectFill(r); }
+static CGFloat g_fill_white = -1;   /* +whiteColor, asked inside that method */
+static void fill_bg_srgb(id s, SEL c, NSRect r) { (void)s; (void)c; [[NSColor colorWithSRGBRed:0.97 green:0.97 blue:0.97 alpha:1] setFill]; NSRectFill(r); g_fill_white = lum([NSColor whiteColor]); }
 static void draw_fill_then_white(id s, SEL c, NSRect r) {
     (void)c; (void)r;
     ((void (*)(id, SEL, NSRect))objc_msgSend)(s, @selector(drawBackgroundInClipRect:), [s bounds]);
@@ -177,6 +196,18 @@ int main(void) {
         class_addMethod(bx, @selector(drawRect:), (IMP)draw_literal_white, "v48@0:8{CGRect={CGPoint=dd}{CGSize=dd}}16");
         objc_registerClassPair(bx);
         NSView *box = [[bx alloc] initWithFrame:NSMakeRect(0, 0, 20, 20)];
+        g_pg_stored = [NSColor colorWithCalibratedWhite:0.93 alpha:1];
+        g_pg_grad = [[NSGradient alloc] initWithStartingColor:[NSColor colorWithCalibratedWhite:0.9 alpha:1] endingColor:[NSColor colorWithCalibratedWhite:0.8 alpha:1]];
+        Class pgc = objc_allocateClassPair([NSView class], "ITPaintedView", 0);
+        class_addMethod(pgc, @selector(backgroundColor), (IMP)pg_color, "@16@0:8");
+        class_addMethod(pgc, @selector(backgroundGradient), (IMP)pg_grad, "@16@0:8");
+        class_addMethod(pgc, @selector(attributedTitle), (IMP)pg_text, "@16@0:8");
+        class_addMethod(pgc, @selector(drawRect:), (IMP)pg_draw, "v48@0:8{CGRect={CGPoint=dd}{CGSize=dd}}16");
+        objc_registerClassPair(pgc);
+        NSView *pgv = [[pgc alloc] initWithFrame:NSMakeRect(0, 0, 40, 20)];
+        NSWindow *pgwin = [[NSWindow alloc] initWithContentRect:pgv.frame styleMask:NSBorderlessWindowMask
+                                                        backing:NSBackingStoreBuffered defer:NO];
+        [pgwin setContentView:pgv];
         Class fv = objc_allocateClassPair([NSView class], "ITFillView", 0);
         class_addMethod(fv, @selector(drawBackgroundInClipRect:), (IMP)fill_bg_srgb, "v48@0:8{CGRect={CGPoint=dd}{CGSize=dd}}16");
         class_addMethod(fv, @selector(drawRect:), (IMP)draw_fill_then_white, "v48@0:8{CGRect={CGPoint=dd}{CGSize=dd}}16");
@@ -348,7 +379,9 @@ int main(void) {
             @"dm.appviews.literal-draw.v1": @[ @{ @"class": @"NoSuchView", @"role": @"adaptive" },
                 @{ @"class": @"KeyPreview", @"role": @"adaptive" }, @{ @"class": @"PasswordPreview", @"role": @"adaptive" },
                 @{ @"class": @"ITBoxView", @"role": @"adaptive" } ],
-            @"dm.appviews.literal-fill.v1": @[ @{ @"class": @"NoSuchView", @"selector": @"drawBackgroundInClipRect:", @"role": @"adaptive" },
+            @"dm.appviews.painted-getter.v1": @[ @{ @"class": @"NoSuchView", @"getter": @"backgroundColor", @"role": @"adaptive" },
+                @{ @"class": @"ITPaintedView", @"getter": @"backgroundColor noSuchGetter  backgroundGradient attributedTitle", @"role": @"adaptive" } ],
+            @"dm.appviews.literal-fill.v2": @[ @{ @"class": @"NoSuchView", @"selector": @"drawBackgroundInClipRect:", @"role": @"adaptive" },
                 @{ @"class": @"ITFillView", @"selector": @"noSuchSelector:", @"role": @"adaptive" },
                 @{ @"class": @"ITFillView", @"selector": @"drawBackgroundInClipRect:", @"role": @"adaptive" } ],
             @"dm.appviews.text-layer.v1": @[ @{ @"class": @"NoSuchLayer", @"getter": @"attrTitle" },
@@ -382,6 +415,15 @@ int main(void) {
         expect("active: Activity Monitor's box's literal white draws dark", drawn_lum(box) >= 0 && drawn_lum(box) < 0.2);
         expect("active: a listed method's sRGB fill draws dark", drawn_lum_corner(fillv) >= 0 && drawn_lum_corner(fillv) < 0.25);
         expect("active: white drawn outside that method stays white", drawn_lum(fillv) > 0.95);
+        expect("active: +whiteColor inside that method stays white (its text)", g_fill_white > 0.95);
+        expect("active: a painted getter's colour draws dark", drawn_lum_at(pgv, 4) >= 0 && drawn_lum_at(pgv, 4) < 0.25);
+        expect("active: a painted getter's gradient draws dark", drawn_lum_at(pgv, 36) >= 0 && drawn_lum_at(pgv, 36) < 0.35);
+        expect("active: the rest of its drawing is its own", drawn_lum_at(pgv, 20) > 0.95);
+        expect("active: a painted getter's uncoloured text comes back light",
+               lum([[(id)pgv attributedTitle] attribute:NSForegroundColorAttributeName atIndex:0 effectiveRange:NULL]) > 0.7);
+        id pg_own = g_pg_stored;
+        g_pg_stored = [(id)pgv backgroundColor];   /* the app stores what it read */
+        expect("active: a stored dark one is not darkened twice", lum([(id)pgv backgroundColor]) < 0.25);
         expect("active: an sRGB colour made outside it stays light",
                lum([NSColor colorWithSRGBRed:0.97 green:0.97 blue:0.97 alpha:1]) > 0.95);
         /* the text ruler (TextEdit's): its colours are NSRulerView's own
@@ -591,6 +633,11 @@ int main(void) {
         expect("inactive again: drawn native", drawn_lum(drawn) > 0.95);
         expect("inactive again: literal white drawn white", drawn_lum(preview) > 0.95);
         expect("inactive again: a listed method's sRGB fill drawn light", drawn_lum_corner(fillv) > 0.95);
+        expect("inactive again: a dark one it stored reads native", [(id)pgv backgroundColor] == pg_own);
+        g_pg_stored = pg_own;
+        expect("inactive again: its text is its own",
+               [[(id)pgv attributedTitle] attribute:NSForegroundColorAttributeName atIndex:0 effectiveRange:NULL] == nil);
+        expect("inactive again: painted getters draw light", drawn_lum_at(pgv, 4) > 0.85 && drawn_lum_at(pgv, 36) > 0.75);
         expect("inactive again: the box's white drawn white", drawn_lum(box) > 0.95);
         expect("inactive again: Font Book's preview white", drawn_lum(fberr) > 0.95);
         expect("inactive again: the ruler's background is its own",

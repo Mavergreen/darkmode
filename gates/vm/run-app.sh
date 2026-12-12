@@ -30,6 +30,11 @@ plan=$(sh "$HERE/steps.sh" plan "$C") || exit 1
 BID=$(echo "$plan" | sed -n 's/^APP //p' | head -1)
 APPPATH=$(mdfind "kMDItemCFBundleIdentifier == '$BID'" | head -1)
 [ -n "$APPPATH" ] || { echo "run-app: no app with bundle id $BID" >&2; exit 1; }
+# Never open a camera app: the VM has a real camera, and every capture of
+# its window is a picture of the room it is in.
+case $BID in com.apple.PhotoBooth|com.apple.FaceTime)
+    echo "run-app: $BID shows the camera; not capturing it" >&2; exit 2 ;;
+esac
 EXE=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$APPPATH/Contents/Info.plist")
 # Never quit the app a claude session runs in (Terminal, on the VM): quitting
 # it ends the session driving this run, and the run with it.

@@ -2,6 +2,7 @@
 #include "ds_params.h"
 #include "ds_rebind.h"
 #include <dlfcn.h>
+#include <pthread.h>
 #include "ds_remap.h"
 #include "ds_paint.h"      /* ds_is_active */
 #include <ApplicationServices/ApplicationServices.h>
@@ -125,6 +126,7 @@ static void install_faders(void);
 static void install_so(void);
 static void install_imageviews(void);
 static void install_drawn(void);
+static void install_dir(void);
 static void install_layerimg(void);
 static void install_letterpress(void);
 static void lp_apply_all(void);
@@ -133,6 +135,7 @@ static void twin_apply_all(void);
 #define TWIN_FIX "dm.occurrence.dark-twin.v1"   /* rows {class} */
 #define LETTERPRESS_FIX "dm.occurrence.letterpress.v1" /* rows {class} */
 #define DRAWN_FIX "dm.occurrence.drawn-images.v2"   /* rows {class} */
+#define DIR_FIX "dm.occurrence.image-draw.v1"   /* rows {class, selector, within} */
 #define LAYERIMG_FIX "dm.occurrence.layer-image.v1" /* rows {class} */
 #define IMGVIEW_FIX "dm.occurrence.image-view.v1"   /* rows {class} */
 /* Each installed only in an app whose record lists it: Messages' light
@@ -143,6 +146,7 @@ void ds_occurrence_install(void) {
     if (ds_params_has("dm.occurrence.static-image.v1")) install_so();
     if (ds_params_rows(IMGVIEW_FIX)) install_imageviews();
     if (ds_params_rows(DRAWN_FIX)) install_drawn();
+    if (ds_params_rows(DIR_FIX)) install_dir();
     if (ds_params_rows(LAYERIMG_FIX)) install_layerimg();
     if (ds_params_rows(LETTERPRESS_FIX)) install_letterpress();
     if (ds_params_rows(TWIN_FIX)) install_twin();
@@ -451,6 +455,110 @@ static void install_drawn(void) {
             if (!class_addMethod(c, method_getName(l), (IMP)imp_drawn_layer, method_getTypeEncoding(l)))
                 method_setImplementation(l, (IMP)imp_drawn_layer);
         }
+    }
+}
+
+/* Views that paint themselves with light images of their own through
+   NSImage's own methods (Automator's bottom bars, AMGlossyStatusView, one
+   glossy image; the buttons on them; its splitters and their handle): fix
+   dm.occurrence.image-draw.v1, rows {class, selector, within}. While a
+   listed view's method runs active (selector: drawRect:, or another of its
+   type, as drawDividerInRect:), an image it draws is its lightness-inverted
+   copy (darkened()); its own image never changes. Only a view that sits
+   inside one of the class within names (NSView: anywhere; a record's rows
+   carry every key). Only into the
+   context the method was called in: a cell that composes an image off
+   screen first (AMImagePopUpButtonCell) is inverted once, when drawn.
+   Apart from drawn-images: the views listed there may draw glyphs of
+   their own this way. */
+typedef void (*img_rect_fn)(id, SEL, DSRect_, DSRect_, unsigned long, CGFloat);
+typedef void (*img_hints_fn)(id, SEL, DSRect_, DSRect_, unsigned long, CGFloat, signed char, id);
+typedef void (*img_point_fn)(id, SEL, CGPoint, unsigned long);
+#define DIR_DRAW_ENC "v48@0:8{CGRect={CGPoint=dd}{CGSize=dd}}16"
+static img_rect_fn g_img_rect;
+static img_hints_fn g_img_hints;
+static img_point_fn g_img_point;
+static struct { const char *cls, *sel, *within; IMP orig; } g_dir[DS_FIX_ROWS];
+static unsigned NDIR;
+static void *g_dir_ctx;   /* the listed method's context, else NULL; main thread only */
+static void *cur_ctx(void) {
+    id c = MSG(id, id, SEL)((id)objc_getClass("NSGraphicsContext"), sel_registerName("currentContext"));
+    return c ? MSG(void *, id, SEL)(c, sel_registerName("graphicsPort")) : NULL;
+}
+static id dir_image(id img) {
+    return g_dir_ctx && pthread_main_np() && cur_ctx() == g_dir_ctx ? darkened(img) : img;
+}
+/* the context is put by while the copy draws: what it calls in turn is not the view's */
+static void imp_img_rect(id self, SEL _cmd, DSRect_ to, DSRect_ from, unsigned long op, CGFloat f) {
+    if (!g_dir_ctx || !pthread_main_np()) { g_img_rect(self, _cmd, to, from, op, f); return; }
+    id d = dir_image(self); void *was = g_dir_ctx; g_dir_ctx = NULL;
+    g_img_rect(d, _cmd, to, from, op, f);
+    g_dir_ctx = was;
+}
+static void imp_img_hints(id self, SEL _cmd, DSRect_ to, DSRect_ from, unsigned long op, CGFloat f, signed char fl, id h) {
+    if (!g_dir_ctx || !pthread_main_np()) { g_img_hints(self, _cmd, to, from, op, f, fl, h); return; }
+    id d = dir_image(self); void *was = g_dir_ctx; g_dir_ctx = NULL;
+    g_img_hints(d, _cmd, to, from, op, f, fl, h);
+    g_dir_ctx = was;
+}
+static void imp_img_point(id self, SEL _cmd, CGPoint p, unsigned long op) {
+    if (!g_dir_ctx || !pthread_main_np()) { g_img_point(self, _cmd, p, op); return; }
+    id d = dir_image(self); void *was = g_dir_ctx; g_dir_ctx = NULL;
+    g_img_point(d, _cmd, p, op);
+    g_dir_ctx = was;
+}
+static int is_kind(id v, const char *cls) {
+    Class c = objc_getClass(cls);
+    return c && MSG(signed char, id, SEL, Class)(v, sel_registerName("isKindOfClass:"), c);
+}
+static int is_within(id v, const char *cls) {
+    for (v = MSG(id, id, SEL)(v, sel_registerName("superview")); v; v = MSG(id, id, SEL)(v, sel_registerName("superview")))
+        if (is_kind(v, cls)) return 1;
+    return 0;
+}
+static void imp_dir_draw(id self, SEL _cmd, DSRect_ r) {
+    IMP orig = 0;
+    int on = 0;
+    for (unsigned i = 0; i < NDIR; i++) {
+        if (strcmp(g_dir[i].sel, sel_getName(_cmd)) || !is_kind(self, g_dir[i].cls)) continue;
+        if (!orig) orig = g_dir[i].orig;
+        if (!on && ds_is_active()) on = !g_dir[i].within || is_within(self, g_dir[i].within);
+    }
+    if (!orig) return;
+    void *was = g_dir_ctx;
+    g_dir_ctx = on ? cur_ctx() : NULL;   /* a view drawn inside another answers for itself */
+    ((void (*)(id, SEL, DSRect_))orig)(self, _cmd, r);
+    g_dir_ctx = was;
+}
+static void hook_image(const char *sel, const char *enc, IMP mine, IMP *orig) {
+    Method m = *orig ? 0 : class_getInstanceMethod(objc_getClass("NSImage"), sel_registerName(sel));
+    if (!m || strcmp(method_getTypeEncoding(m), enc) != 0) return;
+    *orig = method_getImplementation(m);   /* first: another thread may be drawing */
+    method_setImplementation(m, mine);
+}
+static void install_dir(void) {
+    static int loaded;
+    for (unsigned i = 0; !loaded && i < ds_params_rows(DIR_FIX) && NDIR < DS_FIX_ROWS; i++) {
+        const char *c = ds_params_get(DIR_FIX, i, "class"), *s = ds_params_get(DIR_FIX, i, "selector");
+        if (!c) continue;
+        g_dir[NDIR].cls = c; g_dir[NDIR].sel = s ? s : "drawRect:";
+        g_dir[NDIR++].within = ds_params_get(DIR_FIX, i, "within");
+    }
+    loaded = 1;
+    for (unsigned i = 0; i < NDIR; i++) {
+        if (g_dir[i].orig) continue;
+        Class c = objc_getClass(g_dir[i].cls);
+        Method m = c ? class_getInstanceMethod(c, sel_registerName(g_dir[i].sel)) : 0;
+        if (!m || strcmp(method_getTypeEncoding(m), DIR_DRAW_ENC) != 0) continue;
+        if (method_getImplementation(m) == (IMP)imp_dir_draw) continue;   /* a listed superclass's hook: its row has the original */
+#define R_ "{CGRect={CGPoint=dd}{CGSize=dd}}"
+        hook_image("drawInRect:fromRect:operation:fraction:", "v96@0:8" R_ "16" R_ "48Q80d88", (IMP)imp_img_rect, (IMP *)&g_img_rect);
+        hook_image("drawInRect:fromRect:operation:fraction:respectFlipped:hints:", "v108@0:8" R_ "16" R_ "48Q80d88c96@100", (IMP)imp_img_hints, (IMP *)&g_img_hints);
+        hook_image("compositeToPoint:operation:", "v40@0:8{CGPoint=dd}16Q32", (IMP)imp_img_point, (IMP *)&g_img_point);
+#undef R_
+        g_dir[i].orig = method_getImplementation(m);
+        if (!class_addMethod(c, method_getName(m), (IMP)imp_dir_draw, DIR_DRAW_ENC))
+            method_setImplementation(m, (IMP)imp_dir_draw);
     }
 }
 

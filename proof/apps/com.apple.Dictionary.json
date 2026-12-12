@@ -11,7 +11,7 @@
     "class": "DictionaryWebView"
    }
   ],
-  "dm.appviews.literal-fill.v1": [
+  "dm.appviews.literal-fill.v2": [
    {
     "class": "DSIndexTableView",
     "selector": "drawBackgroundInClipRect:",

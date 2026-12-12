@@ -395,6 +395,59 @@ int main(void) {
         expect("drawn images, inactive again: nine-part, its own white", mid(npv) > 0.9);
     }
     @autoreleasepool {
+        /* Automator's bottom bars: views that draw light images of their own
+           with NSImage's own methods (dm.occurrence.image-draw.v1) */
+#define RECT_ENC "v48@0:8{CGRect={CGPoint=dd}{CGSize=dd}}16"
+        NSImage *gloss = [[NSImage alloc] initWithSize:NSMakeSize(60, 20)];
+        [gloss lockFocus]; [[NSColor whiteColor] set]; NSRectFill(NSMakeRect(0, 0, 60, 20)); [gloss unlockFocus];
+        Class (^cls)(const char *, id) = ^Class(const char *name, id draw) {
+            Class k = objc_allocateClassPair([NSView class], name, 0);
+            if (draw) class_addMethod(k, @selector(drawRect:), imp_implementationWithBlock(draw), RECT_ENC);
+            objc_registerClassPair(k); return k; };
+        id drawgloss = ^(id v, NSRect r) { (void)r;
+            [gloss drawInRect:[v bounds] fromRect:NSZeroRect operation:NSCompositeSourceOver fraction:1]; };
+        /* a splitter: another method of drawRect:'s type, -compositeToPoint:operation: */
+        Class dv = cls("ITGlossyDivider", ^(id v, NSRect r) { [(NSSplitView *)v drawDividerInRect:r]; });
+        class_addMethod(dv, @selector(drawDividerInRect:), imp_implementationWithBlock(^(id v, NSRect r) { (void)v; (void)r;
+            [gloss compositeToPoint:NSZeroPoint operation:NSCompositeSourceOver]; }), RECT_ENC);
+        /* a button on the bar: composes its image off screen, then draws that */
+        Class bt = cls("ITGlossyButton", ^(id v, NSRect r) { (void)r;
+            NSImage *made = [[NSImage alloc] initWithSize:NSMakeSize(60, 20)];
+            [made lockFocus];
+            [gloss drawInRect:NSMakeRect(0, 0, 60, 20) fromRect:NSZeroRect operation:NSCompositeSourceOver fraction:1];
+            [made unlockFocus];
+            [made drawInRect:[v bounds] fromRect:NSZeroRect operation:NSCompositeSourceOver fraction:1 respectFlipped:YES hints:nil]; });
+        Class hd = cls("ITGlossyHolder", nil);
+        NSView *(^put)(Class, Class) = ^NSView *(Class k, Class in) {
+            NSView *v = [[k alloc] initWithFrame:NSMakeRect(0, 0, 60, 20)], *h = [[in alloc] initWithFrame:v.frame];
+            NSWindow *w = [[NSWindow alloc] initWithContentRect:v.frame styleMask:NSBorderlessWindowMask backing:NSBackingStoreBuffered defer:NO];
+            [h addSubview:v]; [w setContentView:h]; return v; };
+        NSView *bar = put(cls("ITGlossyBar", drawgloss), [NSView class]), *other = put(cls("ITGlossyOther", drawgloss), [NSView class]);
+        NSView *divider = put(dv, [NSView class]), *held = put(bt, hd), *loose = put(bt, [NSView class]);
+        CGFloat (^mid)(NSView *) = ^CGFloat(NSView *v) {
+            NSBitmapImageRep *rep = [v bitmapImageRepForCachingDisplayInRect:v.bounds];
+            [v cacheDisplayInRect:v.bounds toBitmapImageRep:rep];
+            return lum([rep colorAtX:rep.pixelsWide / 2 y:rep.pixelsHigh / 2]); };
+        BOOL (^dark)(NSView *) = ^BOOL(NSView *v) { CGFloat l = mid(v); return l >= 0 && l < 0.3; };
+        ds_params_reset();
+        it_fixes("it_occurrence", @{ @"dm.occurrence.image-draw.v1": @[ @{ @"class": @"NoSuchView" }, @{ @"class": @"ITGlossyBar" },
+            @{ @"class": @"ITGlossyDivider", @"selector": @"drawDividerInRect:" },
+            @{ @"class": @"ITGlossyButton", @"within": @"ITGlossyHolder" } ] });
+        ds_params_load();
+        ds_occurrence_install();
+        ds_occurrence_install();   /* idempotent */
+        expect("image draw, inactive: their own white", mid(bar) > 0.9 && mid(divider) > 0.9 && mid(held) > 0.9);
+        ds_set_active(1);
+        expect("image draw, active: a listed view's light image draws dark", dark(bar));
+        expect("image draw, active: and again (the copy is not inverted back)", dark(bar));
+        expect("image draw, active: an unlisted view's stays light", mid(other) > 0.9);
+        expect("image draw, active: a listed method other than drawRect:", dark(divider));
+        expect("image draw, active: one composed off screen is inverted once", dark(held));
+        expect("image draw, active: one not within the listed class stays light", mid(loose) > 0.9);
+        ds_set_active(0);
+        expect("image draw, inactive again: their own white", mid(bar) > 0.9 && mid(divider) > 0.9 && mid(held) > 0.9);
+    }
+    @autoreleasepool {
         /* Reminders' paper card: a view whose layer shows a light image of
            its own as its contents (AppKit's _NSImageLayerContents) */
         NSImage *paper = [[NSImage alloc] initWithSize:NSMakeSize(40, 40)];

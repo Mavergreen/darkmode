@@ -169,7 +169,21 @@
    "module": "ds_appviews.c"
   },
   {
-   "id": "dm.appviews.literal-fill.v1",
+   "id": "dm.appviews.painted-getter.v1",
+   "kinds": [
+    "color.literal"
+   ],
+   "scope": "app",
+   "params": [
+    "class",
+    "getter",
+    "role"
+   ],
+   "catalogue": [],
+   "module": "ds_appviews.c"
+  },
+  {
+   "id": "dm.appviews.literal-fill.v2",
    "kinds": [
     "draw.custom",
     "color.literal"
@@ -344,6 +358,20 @@
    "scope": "app",
    "params": [
     "class"
+   ],
+   "catalogue": [],
+   "module": "ds_occurrence.c"
+  },
+  {
+   "id": "dm.occurrence.image-draw.v1",
+   "kinds": [
+    "draw.custom"
+   ],
+   "scope": "app",
+   "params": [
+    "class",
+    "selector",
+    "within"
    ],
    "catalogue": [],
    "module": "ds_occurrence.c"

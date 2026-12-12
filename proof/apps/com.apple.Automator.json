@@ -1,0 +1,60 @@
+{
+ "schema": 1,
+ "bundle_id": "com.apple.Automator",
+ "name": "Automator",
+ "kind": "app",
+ "proven": null,
+ "analyzer": null,
+ "fixes": {
+  "dm.appviews.literal-draw.v1": [
+   {
+    "class": "AMPersonalityDescriptionBox",
+    "role": "adaptive"
+   },
+   {
+    "class": "AMPersonalityCollectionImageView",
+    "role": "adaptive"
+   }
+  ],
+  "dm.appviews.literal-fill.v2": [
+   {
+    "class": "AMWorkflowView",
+    "selector": "drawRect:",
+    "role": "adaptive"
+   }
+  ],
+  "dm.occurrence.image-draw.v1": [
+   {
+    "class": "AMGlossyStatusView",
+    "selector": "drawRect:",
+    "within": "NSView"
+   },
+   {
+    "class": "AMSplitViewDividerHandle",
+    "selector": "drawRect:",
+    "within": "NSView"
+   },
+   {
+    "class": "AMSplitView",
+    "selector": "drawDividerInRect:",
+    "within": "NSView"
+   },
+   {
+    "class": "NSButton",
+    "selector": "drawRect:",
+    "within": "AMGlossyStatusView"
+   }
+  ],
+  "dm.appviews.fixed-getter.v1": [
+   {
+    "class": "NSBox",
+    "getter": "fillColor",
+    "role": "adaptive"
+   }
+  ]
+ },
+ "findings": [],
+ "driven": null,
+ "verdict": "unproven",
+ "date": "2026-12-11"
+}
