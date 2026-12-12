@@ -41,6 +41,10 @@ static NSView *button(NSBezelStyle style, CGFloat w, CGFloat h) {
 - (void)drawRect:(NSRect)r {
     [[NSColor textBackgroundColor] set]; NSRectFill([self bounds]);
     [s setFrame:[self bounds]];
+    /* not in the view tree, so it inherits no appearance: hand it ours, or
+       10.14 draws it light in DarkAqua */
+    if ([s respondsToSelector:@selector(setAppearance:)])
+        [s performSelector:@selector(setAppearance:) withObject:[self performSelector:@selector(effectiveAppearance)]];
     [s drawKnobSlotInRect:[self bounds] highlight:NO];
     [s drawKnob];
 }
@@ -279,18 +283,18 @@ int gate_catalogue(const gate_entry **out) {
             { "glyph > face + 0.3", NULL },
             { "corner ~ surface +- 0.03", "10.9's round shape, not the whole frame" } } },
         /* legacy scroll bars sit on content (textBackgroundColor), which we draw
-           as native's 0.118, so their values compare directly: native track
-           7% of white 0.789 over it (~0.165), knob 54% of white over that (~0.61) */
+           as native's 0.118, so their values compare directly: Mojave's track
+           0.137, its knob 0.416 (reference/mojave-10.14; on screen too, 0.42) */
         /* along each bar's centre line: the darkest point is the track, the
            brightest the knob, wherever the knob sits */
         { "scroller.legacy.vertical", nil,
           { RECT("track", GATE_DARKEST, 0.5, 0, 0, 4, 0, 1, 1, -8),
             RECT("knob", GATE_BRIGHTEST, 0.5, 0, 0, 4, 0, 1, 1, -8) },
-          { { "track ~ 0.165 +- 0.04", NULL }, { "knob ~ 0.61 +- 0.06", NULL } } },
+          { { "track ~ 0.137 +- 0.04", NULL }, { "knob ~ 0.416 +- 0.06", NULL } } },
         { "scroller.legacy.horizontal", nil,
           { RECT("track", GATE_DARKEST, 0, 0.5, 4, 0, 1, 0, -8, 1),
             RECT("knob", GATE_BRIGHTEST, 0, 0.5, 4, 0, 1, 0, -8, 1) },
-          { { "track ~ 0.165 +- 0.04", NULL }, { "knob ~ 0.61 +- 0.06", NULL } } },
+          { { "track ~ 0.137 +- 0.04", NULL }, { "knob ~ 0.416 +- 0.06", NULL } } },
         /* a format bar's controls (10.9 TextEdit's ruler): reference/dump/ribbon.swift */
         { "popup.small", nil,
           { AT("face", 0.5, 0.5, 0, 0), RECT("title", GATE_BRIGHTEST, 0, 0, 6, 4, 0, 0, 20, 14),
@@ -339,12 +343,17 @@ int gate_catalogue(const gate_entry **out) {
           { { "face > surface + 0.1", NULL }, { "face < surface + 0.3", NULL }, { "mark > 0.8", NULL } } },
         /* its title, the brightest point across the letters: light, as
            a push button's (native 0.83 on the face) */
+        /* the face flat top to bottom, as Mojave's (10.9's art is white
+           whose alpha ramps from 0.02 to 0.79 across it): a quarter in from
+           each edge, beside the title */
         { "button.textured.title", nil,
-          { RECT("title", GATE_BRIGHTEST, 0.5, 0.5, -16, -4, 0, 0, 32, 8), AT("face", 0, 0.5, 6, 0) },
-          { { "title > face + 0.4", NULL } } },
+          { RECT("title", GATE_BRIGHTEST, 0.5, 0.5, -16, -4, 0, 0, 32, 8), AT("face", 0, 0.5, 6, 0),
+            AT("upper", 0, 0.75, 6, 0), AT("lower", 0, 0.25, 6, 0) },
+          { { "title > face + 0.4", NULL }, { "upper ~ face +- 0.04", NULL }, { "lower ~ face +- 0.04", NULL } } },
         { "popup.textured.title", nil,   /* its title, left of the arrows */
-          { RECT("title", GATE_BRIGHTEST, 0, 0.5, 8, -4, 0, 0, 40, 8), AT("face", 0, 0.5, 5, 0) },
-          { { "title > face + 0.4", NULL } } },
+          { RECT("title", GATE_BRIGHTEST, 0, 0.5, 8, -4, 0, 0, 40, 8), AT("face", 0, 0.5, 5, 0),
+            AT("upper", 0, 0.75, 5, 0), AT("lower", 0, 0.25, 5, 0) },
+          { { "title > face + 0.4", NULL }, { "upper ~ face +- 0.04", NULL }, { "lower ~ face +- 0.04", NULL } } },
         { "combo.textured.live", nil,   /* the field, past its text and short of the arrow, and its text */
           { AT("field", 0, 0.5, 20, 0), RECT("text", GATE_BRIGHTEST, 0, 0.5, 4, -5, 0, 0, 12, 10) },
           { { "field < 0.35", NULL }, { "text > field + 0.4", NULL } } },

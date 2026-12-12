@@ -1,3 +1,4 @@
+#include <stdlib.h>
 #include "ds_paint.h"
 #include "ds_palette.h"
 #include "ds_coverage.h"
@@ -140,13 +141,53 @@ static double face_cover(const unsigned char *px, size_t n, double knee) {
    apart). Its outline is a dark grey at full alpha (L 0.3-0.4), which the
    glyph rule would turn into a bright ring: here it is outline, a little
    lighter than the face. */
-static void relight_pixels(unsigned char *px, size_t n, double alpha, double well, int selected, int mark, int glyphless) {
+/* ramp: textured rounded art (a button, a pop-up, a pull-down) is white
+   whose alpha ramps from 0.02 at one edge to 0.79 at the other; Mojave's
+   face is flat. Each row's face alpha is scaled by that row's most common
+   (the interior's: the rounded ends' rims are stronger), so the face comes
+   out opaque top to bottom and the ends' edges keep their proportion. Only
+   between the art's dark outlines: the white emboss line outside them stays
+   as faint as it was. */
+static int outline_row(const unsigned char *px, size_t w, size_t y) {
+    size_t dark = 0;
+    for (size_t x = 0; x < w; x++) {
+        const unsigned char *q = px + (y * w + x) * 4;
+        if (q[3] >= 51 && (q[0] + q[1] + q[2]) / 3.0 / q[3] < 0.35) dark++;
+    }
+    return dark * 2 > w;
+}
+static void row_cover(const unsigned char *px, size_t w, size_t h, double knee, double *rc) {
+    size_t first = 0, last = h ? h - 1 : 0, found = h;
+    for (size_t y = 0; y < h; y++) if (outline_row(px, w, y)) { found = y; break; }
+    if (found < h) {
+        size_t end = found;
+        for (size_t y = h; y-- > 0; ) if (outline_row(px, w, y)) { end = y; break; }
+        if (end > found + 1) first = found, last = end;   /* both outlines */
+        else if (found < h / 2) first = found;            /* one, on its own side */
+        else last = found;
+    }
+    for (size_t y = 0; y < h; y++) {
+        if (y < first || y > last) { rc[y] = 1; continue; }
+        size_t count[256] = { 0 };
+        for (size_t x = 0; x < w; x++) {
+            const unsigned char *q = px + (y * w + x) * 4;
+            if (q[3] >= 1 && (q[0] + q[1] + q[2]) / 3.0 / q[3] >= knee) count[q[3]]++;
+        }
+        int mode = 0;
+        for (int k = 1; k < 256; k++) if (count[k] > count[mode]) mode = k;
+        rc[y] = count[mode] && mode ? 255.0 / mode : 1;
+    }
+}
+static void relight_pixels(unsigned char *px, size_t w, size_t h, double alpha, double well, int selected, int mark, int glyphless, int ramp) {
+    const size_t n = w * h;
     const double face = ds_col_window().r + alpha * (1 - ds_col_window().r),
                  glyph = mark ? 0.92 : 0.85, knee = 0.5, full = 0.25;
     const int flat = selected && !mark;
-    const double cover = face_cover(px, n, flat ? -1 : knee);
+    double *rc = ramp && !flat ? malloc(h * sizeof *rc) : 0;
+    if (rc) row_cover(px, w, h, knee, rc);
+    const double global = face_cover(px, n, flat ? -1 : knee);
     for (size_t i = 0; i < n; i++, px += 4) {
-        double a = px[3] / 255.0;
+        double a = px[3] / 255.0, cover = rc ? rc[i / w] : global;
         if (a < 0.01) continue;
         double r = px[0] / 255.0 / a, g = px[1] / 255.0 / a, b = px[2] / 255.0 / a;   /* unpremultiply */
         double mx = r > g ? (r > b ? r : b) : (g > b ? g : b), mn = r < g ? (r < b ? r : b) : (g < b ? g : b);
@@ -165,6 +206,7 @@ static void relight_pixels(unsigned char *px, size_t n, double alpha, double wel
         unsigned char v = (unsigned char)(o * a * 255 + 0.5);
         px[0] = px[1] = px[2] = v;
     }
+    free(rc);
 }
 
 /* An offscreen bitmap at the destination's device pixels, same orientation:
@@ -294,9 +336,11 @@ int ds_paint_relight(ds_cuidraw_fn real, void *renderer, CGRect frame, CGContext
     char state[32] = "";
     CFStringRef sv = (CFStringRef)CFDictionaryGetValue(options, CFSTR("state"));
     if (sv && CFGetTypeID(sv) == CFStringGetTypeID()) CFStringGetCString(sv, state, sizeof state, kCFStringEncodingUTF8);
-    relight_pixels((unsigned char *)CGBitmapContextGetData(off), (size_t)dr.size.width * (size_t)dr.size.height,
+    int ramp = strcmp(widget, "kCUIWidgetButtonSegmentedSCurve") == 0 || strcmp(widget, "kCUIWidgetButtonPopUpTextured") == 0
+               || strcmp(widget, "kCUIWidgetButtonPopDownTextured") == 0;
+    relight_pixels((unsigned char *)CGBitmapContextGetData(off), (size_t)dr.size.width, (size_t)dr.size.height,
                    face_alpha(widget, selected, mark, strcmp(state, "pressed") == 0), strcmp(widget, "combobox") == 0 ? ds_col_well().r : -1, selected, mark,
-                   strcmp(widget, "kCUIWidgetButtonPushTextured") == 0);
+                   strcmp(widget, "kCUIWidgetButtonPushTextured") == 0, ramp);
     CGImageRef img = CGBitmapContextCreateImage(off);
     CGContextRelease(off);
     if (status) *status = st;

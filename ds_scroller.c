@@ -9,14 +9,16 @@
 #define MSG(ret, ...) ((ret (*)(__VA_ARGS__))objc_msgSend)
 typedef struct { CGFloat x, y, w, h; } ds_rect;   /* NSRect, x86_64 */
 
-/* Native Dark Mode's legacy scroller (host DarkAqua, drawn and sampled):
-   the track is 7% of white 0.789 over the content (textBackgroundColor), with
-   a 1px edge on its inner side at 17% of white 0.86; the knob is an 8pt-thick
-   capsule at 54% of white 0.985 over the track. Composited here, opaque. */
+/* Native Dark Mode's legacy scroller, as Mojave draws it over the content
+   (textBackgroundColor, 0.118): the track 0.137, the knob 0.416
+   (reference/mojave-10.14), so the track is 2.8% of white 0.789 over the
+   content and the knob an 8pt-thick capsule at 33% of white 0.985 over the
+   track. The 1px inner edge, 17% of white 0.86, is the host's (Mojave's
+   reference does not measure it). Composited here, opaque. */
 static CGFloat over(CGFloat base, CGFloat top, CGFloat alpha) { return base + alpha * (top - base); }
-static CGFloat track(void) { return over(ds_col_text_bg().r, 0.789, 0.07); }
+static CGFloat track(void) { return over(ds_col_text_bg().r, 0.789, 0.028); }
 static CGFloat edge(void)  { return over(ds_col_text_bg().r, 0.86, 0.17); }
-static CGFloat knob(void)  { return over(track(), 0.985, 0.54); }
+static CGFloat knob(void)  { return over(track(), 0.985, 0.33); }
 
 /* Legacy style, drawing dark, into a CoreGraphics context: else native. */
 static CGContextRef dark_ctx(id self) {

@@ -97,7 +97,9 @@ int main(int argc, char **argv) { @autoreleasepool {
        emboss a white line that alone reads 0.78) */
     expect("dark: a textured button's template glyph is light", t.hi > 0.75 && t.lo > 0.3 && t.lo < 0.5);
     expect("dark: ... a disabled one's dimmer, still over its face", o.hi < t.hi - 0.1 && o.hi > o.lo + 0.15);
+    expect("dark: a textured rounded button's is light", n.hi > 0.75 && n.lo > 0.3);
     expect("dark: an image that is not a template keeps its colour", c.red > 0.6);
+    expect("dark: a textured pull-down's template glyph is light", p.hi > 0.75 && p.lo > 0.3);
     printf("  dark:  push %.3f on %.3f, borderless %.3f on %.3f\n", u.hi, u.lo, b.hi, b.lo);
     expect("dark: a push button's template glyph is light", u.hi > 0.75 && u.lo > 0.15);
     expect("dark: a borderless button's is light on the window", b.hi > 0.75);

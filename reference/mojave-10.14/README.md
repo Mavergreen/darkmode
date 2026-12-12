@@ -28,8 +28,9 @@ reference, bar, native) on a 10.14.6 VM in Virtual Intel Mac (QEMU).
 - Retina: 2880 x 1800 looking like 1440 x 900, so app captures are **2x**;
   the 10.9 VM captures at 1x. The scores are fractions of a window's area, so
   scale mostly washes out; pixel comparisons need a resize.
-- **No GPU acceleration** in the VM: translucent surfaces (menu bar, sidebars,
-  vibrancy) may differ from a real Mac's.
+- Graphics: Apple's paravirtualized GPU ("Apple Paravirtualized Graphics
+  Device", Metal supported), so Mojave composites as on a Mac with a GPU.
+  (An earlier version of this file said there was no acceleration: wrong.)
 
 ## Findings to act on
 
@@ -42,8 +43,13 @@ reference, bar, native) on a 10.14.6 VM in Virtual Intel Mac (QEMU).
    - Segmented selected 0.600 (rule ~0.35); textured segmented glyph 0.545 (rule > 0.75).
    - Combo box field and search field wells 0.235 against a 0.196 surface
      (rules want them darker than the surface).
-   - **Legacy scrollers drew light** (track 0.761, knob 0.980) in DarkAqua.
-     Suspect: check on screen in a real Mojave window before believing it.
+   - **Legacy scrollers drew light** (track 0.761, knob 0.980) in DarkAqua
+     offscreen, and that is the probe's fault, not Mojave's. Measured on
+     screen (2026-12-12: a titled DarkAqua window, an NSScrollView with a
+     legacy vertical scroller, captured with CGWindowListCreateImage over
+     Mojave's default desktop): **track 0.17, knob 0.42** (window 0.17,
+     tinted by the desktop); light: track 0.98, knob 0.76. So the track rule
+     (0.165 +- 0.04) stands and the knob rule (0.61 +- 0.06) is too light.
 2. **The ceilings are placeholders.** `margin`, `noise` and `ceiling` are
    `gates/README.md`'s example values, and native itself exceeds
    `low_contrast_text=0.10` in many states (TextEdit 0.58, Mail 0.54,

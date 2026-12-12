@@ -38,7 +38,7 @@ now only where Mojave can't answer): what it measured is in
 | VM | `sh it_statusitems.sh` (in a built tree, our MIP turn) | dm.statusitems.v1 in the real SystemUIServer and Notification Center: every status item light in dark, stock in light, no crash (`ITSTATUSITEMS-SUI OK`); not in `make check`, it takes MIP |
 | VM | `sh it_dock.sh` (in a built tree, our MIP turn) | dm.dock.v1 in the real Dock: the shelf dark in dark and stock in light across switches without a restart, on the left too, the running lights showing, Launchpad its own, no crash (`ITDOCK OK`); not in `make check`, it takes MIP |
 | VM | `IT_DUMP=/tmp/x ./it_catalogue` | also writes each entry's light and dark renders and a contact sheet |
-| host | `sh gates/reference.sh` | proves every rule on native DarkAqua; writes `reference/macos-<ver>.txt` and a contact sheet |
+| Mojave | `sh gates/reference.sh` (on 10.14; the Mojave kit runs it too) | proves every rule on native DarkAqua; writes `reference/macos-<ver>.txt` and a contact sheet. After any gate source changes, run it on Mojave and commit its file: `gates-check` takes the highest version there |
 | host | `make gates-check` | fails when a gate source (`catalogue.m`, the harness, the rule language) changed since the reference was written |
 | host | `make gates-host-test` | tests for `analyze`, `ratchet.sh`, `corpus.sh` and the switching verdict |
 | host | `sh gates/corpus.sh --switching [<app>...]` | the switching run: every corpus app open at once, switched again and again from each start, each window against its app launched in that mode and timed against 10.9's own Blue ↔ Graphite repaint (`SWITCHING OK`); see "The switching run" |
