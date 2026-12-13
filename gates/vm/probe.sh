@@ -1,4 +1,5 @@
 #!/bin/sh
+# platform: macOS-only -- runs on the 10.9 VM, in its Aqua session
 # gates/vm/probe.sh <pid> <bundle-id> <out> — on the VM, coverage on: the
 # running app's view tree (gates/vm/viewtree.m) into <out>, with no debugger.
 # Builds the probe as a dylib in the MIP dir (DS_VIEWTREE_DYLIB: a sandboxed

@@ -31,9 +31,10 @@ B=/tmp/dmbuild
 mkdir -p $B
 rsync -a --delete --exclude '*.o' --exclude 'it_*' --exclude 'sanity_checks' "$SRC/" $B/ 2>/dev/null || { rm -rf $B; cp -R "$SRC" $B; }
 cd $B
-make -s darkmode.dylib DarkMode.bundle >/tmp/vmshot-build.log 2>&1 || { cat /tmp/vmshot-build.log >&2; exit 1; }
+PATH=/usr/local/mavergreen/bin:$PATH
+{ shipyard-cmake --preset x86_64 -B $B-x86_64 && shipyard-cmake --build $B-x86_64 --target DarkMode.bundle; } >/tmp/vmshot-build.log 2>&1 || { cat /tmp/vmshot-build.log >&2; exit 1; }
 sudo -n rm -rf /usr/share/mip/Bundles/DarkMode.bundle
-sudo -n cp -R DarkMode.bundle /usr/share/mip/Bundles/
+sudo -n cp -R $B-x86_64/DarkMode.bundle /usr/share/mip/Bundles/
 "/Library/Application Support/DarkMode/darkmode" $MODE >/dev/null
 osascript -e "tell application id \"$BID\" to quit" >/dev/null 2>&1 || true
 EXE=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$(mdfind "kMDItemCFBundleIdentifier == '$BID'" | head -1)/Contents/Info.plist" 2>/dev/null || true)

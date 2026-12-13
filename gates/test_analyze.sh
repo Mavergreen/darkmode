@@ -1,4 +1,5 @@
 #!/bin/sh
+# platform: macOS-only -- the modern Mac host: builds gates/analyze against its Cocoa, drives the 10.9 VM over ssh
 # gates/test_analyze.sh — host test for gates/analyze: builds a results tree
 # from synthetic captures and checks each score. Last line ANALYZE OK/FAIL.
 set -u

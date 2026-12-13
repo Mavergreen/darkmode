@@ -21,8 +21,8 @@ What reads them, and what it does without them:
 - `proof/records check` and `allow`: without the catalogue reference, catalogue entry names in
   `fixes.json` go unchecked; without the apps reference, a proven record fails (it has nothing to
   be held to).
-- `make DarkMode.bundle`, `make check`, `make records-check`: run `records check` as above.
-- `make gates-check` (host): skipped.
+- the `DarkMode.bundle` target, `tests/vm-check.sh` and `proof/check-records.sh`: run `records check` as above.
+- `gates/check-reference.sh` (host): skipped.
 
 The bars a proven record is held to (`margin`, `noise`, `ceiling`) are decisions, not
 measurements: they live in `proof/apps-bars.txt`, committed.

@@ -1,4 +1,5 @@
 #!/bin/sh
+# platform: host-agnostic
 # gates/switching-verdict.sh <results-dir> <noise> — the switching run's
 # verdict (host; gates/README.md, "The switching run"). Reads
 #   results.txt  <start> <n> <app> <key> switch=<f> settle=<s> crash=<0|1>

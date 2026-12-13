@@ -1,4 +1,5 @@
 #!/bin/sh
+# platform: macOS-only -- the modern Mac host: builds gates/analyze against its Cocoa, drives the 10.9 VM over ssh
 # gates/mojave/kit.sh <kit-dir> <Wave.jpg> — make <kit-dir>/darkmode-mojave-kit.tar.gz:
 # what a Mojave Mac needs to measure native Dark Mode for darkmode, and
 # nothing else (no payload, no git, no network beyond Apple's own updates).
@@ -32,6 +33,6 @@ git -C "$D" rev-parse --short HEAD > "$R/darkmode/SOURCE" 2>/dev/null || echo un
 git -C "$D" status --porcelain -- . | grep -q . && echo "(with uncommitted changes)" >> "$R/darkmode/SOURCE"
 find "$R" -name '._*' -delete
 # plain ustar: 10.14's tar refuses the pax attributes newer macOS adds
-(cd "$T" && COPYFILE_DISABLE=1 tar --format ustar --no-xattrs --no-acls --no-mac-metadata -czf "$KD/darkmode-mojave-kit.tar.gz" darkmode-mojave-kit)
+(cd "$T" && COPYFILE_DISABLE=1 tar --format ustar --no-xattrs --no-acls --no-mac-metadata -czf "$KD/darkmode-mojave-kit.tar.gz" darkmode-mojave-kit) || exit 1
 shasum -a 256 "$KD/darkmode-mojave-kit.tar.gz" | sed "s#$KD/##" > "$KD/darkmode-mojave-kit.tar.gz.sha256"
 echo "kit: $KD/darkmode-mojave-kit.tar.gz ($(du -h "$KD/darkmode-mojave-kit.tar.gz" | cut -f1))"

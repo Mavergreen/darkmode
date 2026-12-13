@@ -1,5 +1,6 @@
 #!/bin/sh
-# gates/test_suite.sh — checks gates/suite.sh, which make check runs each
+# platform: host-agnostic
+# gates/test_suite.sh — checks gates/suite.sh, which the test suite (CMakeLists.txt) runs each
 # integration suite through. Last line SUITE OK/FAIL.
 set -u
 T=$(mktemp -d "${TMPDIR:-/tmp}/suite.XXXXXX")

@@ -1,4 +1,5 @@
 #!/bin/sh
+# platform: macOS-only -- runs on Mojave 10.14, the design oracle
 # gates/mojave/bar.sh <out-dir> — on a 10.14+ Mac, captures for the values
 # ds_menubar.c and ds_dock.c call provisional, and test_menubar's disabled
 # title: the menu bar's strip and the Dock's shelf in light and dark, over

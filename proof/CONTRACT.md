@@ -1,18 +1,16 @@
 # The proving contract (schema 1)
 
 What Drydock's Dark Mode analysis and darkmode agree on. Defined here, in darkmode; Drydock reads
-it the way it reads Recaulk's `providers.json`. Source: the stage 1 design,
-`docs/superpowers/specs/2026-11-29-proving-machinery-design.md`, which this copies verbatim where
-it says so.
+it the way it reads Recaulk's `providers.json`. This file is the contract's only statement.
 
 Files:
 - `proof/fixes.json`: the fix manifest.
 - `proof/apps/<bundle-id>.json`: one record per app or helper process.
-- `proof/records check <proof-dir> <reference-file>|-`: the gate (`make records-check`). Without
+- `proof/records check <proof-dir> <reference-file>|-`: the gate (`sh proof/check-records.sh <records-tool>`, from the top of a built tree). Without
   the catalogue reference (`-`, or a file not there: `reference/ARTIFACTS.md`), catalogue entries go
   unchecked and it says how to regenerate it.
 
-## Finding kinds, what "the app" is, verdicts (verbatim from the design)
+## Finding kinds, what "the app" is, verdicts
 
 | Kind | Found statically as | Example |
 |---|---|---|
@@ -53,7 +51,7 @@ findings are shared by every app that loads it. System Preferences is proven pan
 ## Roles
 
 A fix that darkens an app's fixed colour maps it to a **semantic role**, named per parameter in the
-record (verbatim from the design: "the record says 'Contacts' card background is a control
+record (for example: "the record says 'Contacts' card background is a control
 background', and the host proves what a control background looks like in dark"). The catalogue's
 `role.<name>` entry proves the role on native Dark Mode; a `fix.<name>` entry proves that a fix
 draws it.

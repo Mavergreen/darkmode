@@ -59,10 +59,13 @@ done
 # widget names the catalogue covers: its "widgets:" comment
 catalogued() { sed -n 's#^ */\* widgets: \(.*\) \*/#\1#p' "$G/catalogue.m"; }
 
+# gates/analyze, the host's scorer: built beside its source when missing or older, as native.sh builds it
+host_analyze() { [ "$G/analyze" -nt "$G/analyze.m" ] || cc -O2 -Wall -fno-objc-arc -Wno-deprecated-declarations -framework Cocoa -o "$G/analyze" "$G/analyze.m"; }
+
 host_half() {   # results-dir [apps]: the apps asked for, so one with no results is MISSING
     R=$1 runapps=${2:-}
     [ -n "$runapps" ] || for d in "$R"/*/; do [ -d "$d" ] && runapps="$runapps $(basename "$d")"; done
-    make -s -C "$SRC" gates/analyze >/dev/null || return 1
+    host_analyze || return 1
     allow=; [ -f "$CORPUS_DIR/allow.txt" ] && allow=$CORPUS_DIR/allow.txt
     "$G/analyze" "$R" $allow > "$R/scores.txt" || return 1
     known=" $(catalogued | tr '\n' ' ') "
@@ -101,7 +104,7 @@ host_half() {   # results-dir [apps]: the apps asked for, so one with no results
 # launched capture in that mode, then the verdict
 switching_half() {   # results-dir
     S=$1/switching
-    make -s -C "$SRC" gates/analyze >/dev/null || return 1
+    host_analyze || return 1
     # a capture against its reference, leaving out the regions allow.txt
     # gives the window for state "switching" (live content: Activity
     # Monitor's process list), placed by its width in windows.txt
@@ -226,11 +229,12 @@ finish() {   # all but the results, which the host fetches and then removes
     sudo -n rm -f "$COV" /usr/share/mip/dmgate-vt-*.dylib; "$DM" light >/dev/null 2>&1
     T=$(getconf DARWIN_USER_TEMP_DIR)
     rm -f "$T"/dm-coverage-*.log "$T"/*/dm-coverage-*.log
-    rm -rf "$T"/dm-widgets "$T"/*/dm-widgets "$G/src" "$G/corpus" "$G/winlist" "$G/aqua" "$G/space" "$G/same" "$G/dmgate-AX.app" "$G/build.log"
+    rm -rf "$T"/dm-widgets "$T"/*/dm-widgets "$G/src" "$G/corpus" "$G/winlist" "$G/aqua" "$G/space" "$G/same" "$G/dmgate-AX.app" "$G/build.log" "$G/build"
 }
 trap finish EXIT; trap 'exit 1' HUP INT TERM
 cd $G/src || exit 1
-make -s darkmode.dylib DarkMode.bundle > $G/build.log 2>&1 || { cat $G/build.log >&2; exit 1; }
+PATH=/usr/local/mavergreen/bin:$PATH
+{ shipyard-cmake --preset x86_64 -B $G/build && shipyard-cmake --build $G/build --target DarkMode.bundle; } > $G/build.log 2>&1 || { cat $G/build.log >&2; exit 1; }
 PROBE=
 if [ -n "$probe" ]; then
     cc -O2 -framework CoreFoundation -o $G/viewtree-post gates/vm/viewtree-post.c || exit 1
@@ -238,7 +242,7 @@ if [ -n "$probe" ]; then
 fi
 export PROBE
 cc -O2 -framework Foundation -framework ApplicationServices -o $G/winlist gates/vm/winlist.m || exit 1
-sudo -n rm -rf /usr/share/mip/Bundles/DarkMode.bundle && sudo -n cp -R DarkMode.bundle /usr/share/mip/Bundles/ || exit 1
+sudo -n rm -rf /usr/share/mip/Bundles/DarkMode.bundle && sudo -n cp -R $G/build/DarkMode.bundle /usr/share/mip/Bundles/ || exit 1
 # the system processes load the payload only at launch: restart them so the run has its system fixes
 killall SystemUIServer NotificationCenter Dock 2>/dev/null; sleep 6
 sudo -n touch "$COV"

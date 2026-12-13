@@ -1,4 +1,5 @@
 #!/bin/sh
+# platform: macOS-only -- runs on the 10.9 VM, in its Aqua session
 # it_dock.sh — on the 10.9 VM, in a built tree: dm.dock.v1 in the real Dock,
 # loaded by MIP.
 # Takes MIP's turn only if it is free (/usr/share/mip/disabled present), else
@@ -17,7 +18,7 @@ cd "$(dirname "$0")"
 MIP=/usr/share/mip
 [ -f "$MIP/disabled" ] || { echo "it_dock.sh: MIP is switched on: not our turn"; exit 3; }
 for f in darkmode.dylib darkmode it_dock mipbundle.sh proof/records; do
-    [ -e "$f" ] || { echo "it_dock.sh: $f missing: make first"; echo "ITDOCK FAIL"; exit 1; }
+    [ -e "$f" ] || { echo "it_dock.sh: $f missing: build first (sh tests/vm-check.sh) and run this from the build directory"; echo "ITDOCK FAIL"; exit 1; }
 done
 T=$(mktemp -d /tmp/it_dock.XXXXXX)
 fail=0

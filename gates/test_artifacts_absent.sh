@@ -1,4 +1,5 @@
 #!/bin/sh
+# platform: macOS-only -- reads the plists records writes with plutil and PlistBuddy
 # usage: sh gates/test_artifacts_absent.sh   (RECORDS=<records binary>, default proof/records)
 # A clone has none of reference/artifacts.list: everything that reads one says
 # "regenerate:" and carries on (reference/ARTIFACTS.md).
@@ -9,7 +10,8 @@ fail=0
 expect() { if [ "$2" = "$3" ]; then echo "ok - $1"; else echo "not ok - $1 (got $2, want $3)"; fail=1; fi; }
 has() { case "$2" in *"$3"*) echo "ok - $1" ;; *) echo "not ok - $1 (no '$3' in: $2)"; fail=1 ;; esac; }
 
-cp -R "$DIR" "$T/d"
+# -L: a build directory links its sources; the copy must hold files, never links back
+cp -RL "$DIR" "$T/d"
 C="$T/d"
 ( cd "$C" && find . -type f | sed 's#^\./##' ) | while IFS= read -r f; do
     while IFS= read -r g; do
@@ -40,17 +42,17 @@ expect "proof/test_records.sh passes without artifacts" "$st" 0
 [ $st = 0 ] || printf '%s\n' "$out" | grep -v '^ok' | sed 's/^/    /'
 
 if [ -f "$DIR/darkmode.dylib" ] && [ "$(sw_vers -productVersion 2>/dev/null | cut -d. -f1-2)" = 10.9 ]; then
-    out=$(cd "$C" && rm -rf DarkMode.bundle && make -o darkmode.dylib -o proof/records DarkMode.bundle 2>&1); st=$?
-    expect "make DarkMode.bundle builds without artifacts" "$st" 0
+    out=$(cd "$C" && rm -rf DarkMode.bundle && sh build/bundle.sh "$R" darkmode.dylib DarkMode.bundle 2>&1); st=$?
+    expect "DarkMode.bundle builds without artifacts" "$st" 0
     [ $st = 0 ] || printf '%s\n' "$out" | tail -5 | sed 's/^/    /'
 else
-    echo "ok - make DarkMode.bundle: skipped (10.9 with a built payload only)"
+    echo "ok - DarkMode.bundle: skipped (10.9 with a built payload only)"
 fi
 
 if [ "$(sw_vers -productVersion 2>/dev/null | cut -d. -f1-2)" != 10.9 ]; then
-    out=$(cd "$C" && make gates-check 2>&1); st=$?
-    expect "make gates-check without a reference: exit 0" "$st" 0
-    has "make gates-check without a reference: says how to regenerate" "$out" "regenerate: sh gates/reference.sh"
+    out=$(cd "$C" && sh gates/check-reference.sh 2>&1); st=$?
+    expect "gates/check-reference.sh without a reference: exit 0" "$st" 0
+    has "gates/check-reference.sh without a reference: says how to regenerate" "$out" "regenerate: sh gates/reference.sh"
 fi
 
 if [ $fail = 0 ]; then echo "TEST_ARTIFACTS_ABSENT OK"; else echo "TEST_ARTIFACTS_ABSENT FAIL"; exit 1; fi

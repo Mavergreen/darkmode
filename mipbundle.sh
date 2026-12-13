@@ -1,4 +1,5 @@
 #!/bin/sh
+# platform: host-agnostic
 # usage: mipbundle.sh <darkmode.dylib> <targets.conf> <out.bundle> [<proof-dir>]
 # With a proof dir, Contents/Resources/fixes.plist holds every record's fix parameters
 # (proof/records params; $RECORDS names the tool, default proof/records beside this script).

@@ -10,6 +10,14 @@ open window in place.
 - [MIP](https://mavericksforever.com/#mip), the Mac Injection Platform for
   Mavericks, from Mavericks Forever. darkmode is a MIP plugin.
 
+## How to build
+
+    shipyard-cmake --preset x86_64 -B build-x86_64 && shipyard-cmake --build build-x86_64
+
+on any host, with [shipyard](https://github.com/Mavergreen/shipyard). On 10.9,
+`sh tests/vm-check.sh` builds and runs every test (MIP switched off); on a modern Mac,
+`sh tests/host-test.sh` runs the host's.
+
 ## How to use
 
     darkmode dark | light | toggle | status

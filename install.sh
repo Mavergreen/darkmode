@@ -8,12 +8,14 @@ DIR="$(cd "$(dirname "$0")" && pwd)"
 DEST="/Library/Application Support/DarkMode"
 MIP=/usr/share/mip
 [ -f "$MIP/loader.dylib" ] || { echo "install.sh: MIP is not installed ($MIP/loader.dylib missing); install it first" >&2; exit 1; }
-make -C "$DIR" DarkMode.bundle darkmode
+B=${TMPDIR:-/tmp}/darkmode-install
+PATH=/usr/local/mavergreen/bin:$PATH
+(cd "$DIR" && shipyard-cmake --preset x86_64 -B "$B" >/dev/null && shipyard-cmake --build "$B" --target DarkMode.bundle darkmode_cli >/dev/null)
 rm -rf "$MIP/Bundles/DarkMode.bundle"
 mkdir -p "$MIP/Bundles"
-cp -R "$DIR/DarkMode.bundle" "$MIP/Bundles/"
+cp -R "$B/DarkMode.bundle" "$MIP/Bundles/"
 mkdir -p "$DEST"
-cp "$DIR/darkmode" "$DEST/darkmode"      # the dark|light|toggle|status CLI
+cp "$B/darkmode" "$DEST/darkmode"      # the dark|light|toggle|status CLI
 [ -f "$DEST/mode" ] || echo light > "$DEST/mode"
 # DEV: make the support dir user-writable so `darkmode` (non-root) can write the mode file.
 chmod -R a+rwX "$DEST"

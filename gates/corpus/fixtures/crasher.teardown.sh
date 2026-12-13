@@ -1,4 +1,5 @@
 #!/bin/sh
+# platform: macOS-only -- runs on the 10.9 VM, in its Aqua session
 # removes the crasher, its crash reports and its dialog (killing
 # UserNotificationCenter, only when our crasher crashed: setup refused to
 # start over anyone else's alert)

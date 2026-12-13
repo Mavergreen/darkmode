@@ -1,4 +1,5 @@
 #!/bin/sh
+# platform: macOS-only -- reads the bundle with PlistBuddy
 # mipbundle.sh turns darkmode.dylib + targets.conf into a MIP bundle.
 # block: lines -> MIPExcludedBundleNames (always wins in MIP's loader).
 # allow: lines -> MIPBundleNames (whitelist); none -> MIPUseBlacklistMode (global).

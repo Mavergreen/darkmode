@@ -1,4 +1,5 @@
 #!/bin/sh
+# platform: macOS-only -- runs on the 10.9 VM, in its Aqua session
 # Contacts and Calendar test data, through dmgate-PIM.app (AddressBook and
 # EventKit). 10.9's privacy check (TCC) attributes anything started under
 # ssh to the ssh session's root process and refuses it, so the work happens

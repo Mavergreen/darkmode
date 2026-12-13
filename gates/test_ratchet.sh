@@ -1,4 +1,5 @@
 #!/bin/sh
+# platform: host-agnostic
 # gates/test_ratchet.sh — checks gates/ratchet.sh on small score files.
 # Last line RATCHET OK/FAIL.
 set -u

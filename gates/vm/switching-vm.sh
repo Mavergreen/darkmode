@@ -1,4 +1,5 @@
 #!/bin/sh
+# platform: macOS-only -- runs on the 10.9 VM, in its Aqua session
 # gates/vm/switching-vm.sh <corpus-dir> <outdir> <app>... — the switching
 # run's VM half, run by corpus.sh --switching with the payload installed and
 # MIP on (gates/README.md, "The switching run"). Every app is opened at once,

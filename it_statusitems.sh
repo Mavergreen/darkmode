@@ -1,4 +1,5 @@
 #!/bin/sh
+# platform: macOS-only -- runs on the 10.9 VM, in its Aqua session
 # it_statusitems.sh — on the 10.9 VM, in a built tree: dm.statusitems.v1 in the
 # real SystemUIServer and Notification Center, loaded by MIP.
 # Takes MIP's turn only if it is free (/usr/share/mip/disabled present), else
@@ -18,7 +19,7 @@ MIP=/usr/share/mip
 SUPPORT="/Library/Application Support/DarkMode"
 [ -f "$MIP/disabled" ] || { echo "it_statusitems.sh: MIP is switched on: not our turn"; exit 3; }
 for f in darkmode.dylib darkmode it_statusitems mipbundle.sh proof/records; do
-    [ -e "$f" ] || { echo "it_statusitems.sh: $f missing: make first"; echo "ITSTATUSITEMS-SUI FAIL"; exit 1; }
+    [ -e "$f" ] || { echo "it_statusitems.sh: $f missing: build first (sh tests/vm-check.sh) and run this from the build directory"; echo "ITSTATUSITEMS-SUI FAIL"; exit 1; }
 done
 T=$(mktemp -d /tmp/it_statusitems.XXXXXX)
 fail=0

@@ -1,4 +1,5 @@
 #!/bin/sh
+# platform: macOS-only -- runs on the 10.9 VM, in its Aqua session
 # gates/vm/steps.sh plan <corpus-file> — a corpus file as a plan, one line
 # per step, with keys and menus turned into the AppleScript that will be sent
 # (POSIX sh + awk: runs on the host for --dry-run and on the VM):

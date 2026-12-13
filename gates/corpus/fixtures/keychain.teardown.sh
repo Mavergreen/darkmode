@@ -1,4 +1,5 @@
 #!/bin/sh
+# platform: macOS-only -- runs on the 10.9 VM, in its Aqua session
 # deletes only dmgate-Keychain (and so dmgate-item). The user's keychain
 # search list is rewritten only when dmgate-Keychain is on it, without it,
 # paths kept whole; never when it can't be read or would end up empty.

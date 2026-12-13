@@ -1,4 +1,5 @@
 #!/bin/sh
+# platform: macOS-only -- runs on the 10.9 VM, in its Aqua session
 # gates/vm/run-app.sh <corpus-file> <outdir> — on the VM, run by corpus.sh
 # with the payload installed, MIP on and the coverage flag set. For each
 # state: light, the app launched fresh, the state's steps, then every window

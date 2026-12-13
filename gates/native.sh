@@ -1,4 +1,5 @@
 #!/bin/sh
+# platform: macOS-only -- the modern Mac host: builds gates/analyze against its Cocoa, drives the 10.9 VM over ssh
 # gates/native.sh <out-dir> [<app>...] — `corpus.sh --native`: the corpus
 # under the system's own Dark Mode on this Mac (10.14+, no payload), for the
 # driven bar (gates/README.md, "The apps reference"). Run in the logged-in

@@ -1,10 +1,11 @@
 #!/bin/sh
+# platform: macOS-only -- runs on Mojave 10.14, the design oracle
 # gates/reference.sh [OUTDIR] — run on a modern Mac (10.14+, Dark Mode).
 # Draws every catalogue entry in this Mac's Aqua and DarkAqua, checks the
 # rules against native (a rule native breaks is a wrong rule: fix its probe,
 # or mark it "ours only" with the reason; never widen a tolerance), and writes
 # gates/reference/macos-<version>.txt with the probe values and the hash of
-# the gate sources that `make gates-check` compares. Renders and contact-sheet.png go to
+# the gate sources that `gates/check-reference.sh` compares. Renders and contact-sheet.png go to
 # OUTDIR (default $TMPDIR/gates).
 set -eu
 DIR=$(cd "$(dirname "$0")" && pwd)

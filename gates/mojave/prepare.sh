@@ -1,4 +1,5 @@
 #!/bin/sh
+# platform: macOS-only -- runs on Mojave 10.14, the design oracle
 # gates/mojave/prepare.sh — the part of a Mojave measuring run that needs a
 # person: run it in Terminal, answer what it asks (a few minutes), then leave
 # the Mac to gates/mojave/run.sh. It checks or sets up, in order:

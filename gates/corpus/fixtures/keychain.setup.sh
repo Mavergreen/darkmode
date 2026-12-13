@@ -1,4 +1,5 @@
 #!/bin/sh
+# platform: macOS-only -- runs on the 10.9 VM, in its Aqua session
 # a keychain of our own, dmgate-Keychain (password dmgate), holding a
 # generic password dmgate-item, added to the user's search list so Keychain
 # Access shows it. Our own keychain: the login keychain is locked to ssh.

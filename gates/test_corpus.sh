@@ -1,4 +1,5 @@
 #!/bin/sh
+# platform: macOS-only -- the modern Mac host: builds gates/analyze against its Cocoa, drives the 10.9 VM over ssh
 # gates/test_corpus.sh — host test for the corpus runner, no VM: step plans,
 # window keys, the widget report, and how corpus.sh treats the VM (a stub
 # ssh). Last line CORPUS OK/FAIL.
@@ -314,7 +315,7 @@ echo "$lo" | grep -q "viewtree-" && ok "leftovers step: probe trees" || bad "lef
 PATH="$T/bin:$PATH" VM=stub CORPUS_DIR="$T/corpus" OUT="$T/out4" sh "$G/corpus.sh" textedit >/dev/null 2>&1
 ses=$(sed -n '/^ARGS.*-- session/,/^ARGS/p' "$STUB_LOG")
 echo "$ses" | grep -q "ARGS.*-- session.*probe" && bad "without --probe the session probes" "$ses" || ok "without --probe, no probe"
-inst=$(echo "$ses" | grep -n "cp -R DarkMode.bundle" | head -1 | cut -d: -f1)
+inst=$(echo "$ses" | grep -n "cp -R [^ ]*DarkMode.bundle" | head -1 | cut -d: -f1)
 re=$(echo "$ses" | grep -n "killall SystemUIServer NotificationCenter Dock" | head -1 | cut -d: -f1)
 [ -n "$inst" ] && [ -n "$re" ] && [ "$inst" -lt "$re" ] && ok "the session restarts the system processes after installing the payload" \
     || bad "system processes not restarted after the install (install $inst, restart $re)" "$ses"

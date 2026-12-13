@@ -1,4 +1,5 @@
 #!/bin/sh
+# platform: host-agnostic
 # gates/ratchet.sh — the corpus ratchet (POSIX sh + awk; host or VM).
 #   ratchet.sh check <scores> [baseline]
 #       exit 1 when a window scores worse than its baseline line by more than

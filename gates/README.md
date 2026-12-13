@@ -3,7 +3,7 @@
 Tooling that turns finding dark-mode gaps into checks that ratchet. Two
 gates:
 
-- **The class gate** (`it_catalogue`, in `make check` on the VM): every class
+- **The class gate** (`it_catalogue`, in `tests/vm-check.sh` on the VM): every class
   of object found wrong in dark is a catalogue entry in `catalogue.m`, drawn
   headless under the payload, light → dark → light, with rules about its
   parts. Red while the class is wrong, green once it does what native Dark
@@ -26,7 +26,7 @@ says how to regenerate each). Rules are proved against native
    catalogue does not cover yet: candidates.
 2. For a fault, identify its class of object (probe, view tree, coverage log), add a
    catalogue entry: it is red.
-3. Fix; the entry goes green; `make check` stays green.
+3. Fix; the entry goes green; `tests/vm-check.sh` stays green.
 4. Re-run the corpus for the apps the fix touches (or all, for invasive
    fixes); `--accept` the improvement; commit entry, fix and baseline
    together.
@@ -35,13 +35,13 @@ says how to regenerate each). Rules are proved against native
 
 | Where | Command | What |
 |---|---|---|
-| VM | `make check` | the whole suite, `it_catalogue` among it (`CATALOGUE OK`) |
-| VM | `sh it_statusitems.sh` (in a built tree, our MIP turn) | dm.statusitems.v1 in the real SystemUIServer and Notification Center: every status item light in dark, stock in light, no crash (`ITSTATUSITEMS-SUI OK`); not in `make check`, it takes MIP |
-| VM | `sh it_dock.sh` (in a built tree, our MIP turn) | dm.dock.v1 in the real Dock: the shelf dark in dark and stock in light across switches without a restart, on the left too, the running lights showing, Launchpad its own, no crash (`ITDOCK OK`); not in `make check`, it takes MIP |
+| VM | `sh tests/vm-check.sh` | the whole suite, `it_catalogue` among it (`CATALOGUE OK`) |
+| VM | `sh it_statusitems.sh` (in the build directory, our MIP turn) | dm.statusitems.v1 in the real SystemUIServer and Notification Center: every status item light in dark, stock in light, no crash (`ITSTATUSITEMS-SUI OK`); not in `tests/vm-check.sh`, it takes MIP |
+| VM | `sh it_dock.sh` (in the build directory, our MIP turn) | dm.dock.v1 in the real Dock: the shelf dark in dark and stock in light across switches without a restart, on the left too, the running lights showing, Launchpad its own, no crash (`ITDOCK OK`); not in `tests/vm-check.sh`, it takes MIP |
 | VM | `IT_DUMP=/tmp/x ./it_catalogue` | also writes each entry's light and dark renders and a contact sheet |
 | Mojave | `sh gates/reference.sh` (on 10.14; the Mojave kit runs it too) | proves every rule on native DarkAqua; writes `reference/macos-<ver>.txt` and a contact sheet. After any gate source changes, run it on Mojave and commit its file: `gates-check` takes the highest version there |
-| host | `make gates-check` | fails when a gate source (`catalogue.m`, the harness, the rule language) changed since the reference was written |
-| host | `make gates-host-test` | tests for `analyze`, `ratchet.sh`, `corpus.sh` and the switching verdict |
+| host | `sh gates/check-reference.sh` | fails when a gate source (`catalogue.m`, the harness, the rule language) changed since the reference was written |
+| host | `sh tests/host-test.sh` | tests for `analyze`, `ratchet.sh`, `corpus.sh` and the switching verdict |
 | host | `sh gates/corpus.sh --switching [<app>...]` | the switching run: every corpus app open at once, switched again and again from each start, each window against its app launched in that mode and timed against 10.9's own Blue ↔ Graphite repaint (`SWITCHING OK`); see "The switching run" |
 | host | `sh gates/corpus.sh --all` or `<app>...` | runs the corpus on the VM, scores it, checks the baseline |
 | host | `sh gates/corpus.sh --accept --all` | lowers the baseline to a better run |
@@ -62,9 +62,8 @@ script builds and installs that dylib, asks (again, if a busy app missed
 it), and removes it; the run's cleanup removes it too. (Injecting with lldb
 crashed Finder when dark: not for corpus runs.)
 
-Builds on the host need Apple's clang: the `clang` on `PATH` may be the
-10.9 cross compiler (`make CC=/usr/bin/clang ARCH= <target>`; the host
-targets above already do this).
+The host's tools build with the host preset (`shipyard-cmake --preset host`), with
+the host's own compiler; the 10.9 payload and its tests with the x86_64 preset.
 
 ## The catalogue
 
@@ -203,8 +202,7 @@ ceiling light_area=0.05 low_contrast_text=0.10
 ### The switching run
 
 `sh gates/corpus.sh --switching` (our MIP turn, as for the corpus) proves that a switch leaves
-every window right, with everything open at once (the switching design,
-`docs/superpowers/specs/2026-11-29-switching-design.md`). Every corpus app but `crashdialog` is
+every window right, with everything open at once. Every corpus app but `crashdialog` is
 opened in its first state, and on the VM (`gates/vm/switching-vm.sh`), with App Nap off for
 those apps for the run (each one's own `NSAppSleepDisabled` put back after): with everything
 open a window can be wholly covered, and a napping app applies a switch only once it is seen
@@ -260,7 +258,7 @@ The budget is measured the same way.
 
 The VM is shared and coordinated. `corpus.sh` needs our turn: MIP
 installed and switched on (no `/usr/share/mip/disabled`); otherwise it exits
-3 and touches nothing. Tests (`make check`) need MIP switched *off*. It works
+3 and touches nothing. Tests (`tests/vm-check.sh`) need MIP switched *off*. It works
 under `/tmp/dmgate` on the VM's local disk, writes nothing to NFS, and
 leaves the VM light with no `/tmp/dmgate` and no coverage flag. UI scripting
 (assistive access) is on, once, for the ssh client.

@@ -2,8 +2,8 @@
 #define GATE_H
 /* Fidelity gates: the shared core. Measuring a rendered control at probes,
    and a small rule language over those measurements. Compiles on the 10.9
-   VM and on the modern host (MRC, 10.9 APIs). Spec:
-   docs/superpowers/specs/2026-11-28-dark-fidelity-gates-design.md */
+   VM and on the modern host (MRC, 10.9 APIs). How the gates are used:
+   gates/README.md */
 #import <Cocoa/Cocoa.h>
 #include <stddef.h>
 

@@ -1,4 +1,5 @@
 #!/bin/sh
+# platform: macOS-only -- reads the plists records writes with plutil and PlistBuddy
 # Tests proof/records against small proof trees built here.
 # Last line: TEST_RECORDS OK / TEST_RECORDS FAIL.
 DIR="$(cd "$(dirname "$0")" && pwd)"

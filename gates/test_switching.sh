@@ -1,4 +1,5 @@
 #!/bin/sh
+# platform: macOS-only -- the modern Mac host: builds gates/analyze against its Cocoa, drives the 10.9 VM over ssh
 # gates/test_switching.sh — host test for the switching run's verdict
 # (gates/switching-verdict.sh) and gates/analyze --diff, on canned results.
 # Last line SWITCHING-TEST OK/FAIL.

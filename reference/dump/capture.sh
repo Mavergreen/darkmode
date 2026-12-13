@@ -1,4 +1,5 @@
 #!/bin/sh
+# platform: macOS-only -- runs on Mojave 10.14, the design oracle
 # capture.sh — build + run refdump on THIS (modern, Dark-Mode-capable) Mac and
 # write a reference catalogue into ../catalogues/, named by the OS version.
 #

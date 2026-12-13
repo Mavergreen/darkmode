@@ -1,4 +1,5 @@
 #!/bin/sh
+# platform: macOS-only -- runs on Mojave 10.14, the design oracle
 # gates/mojave/run.sh [<phase>...] — the unattended part of a Mojave measuring
 # run, after gates/mojave/prepare.sh. Phases, in order (default all):
 #   catalogue  reference/dump/refdump: the resolved Dark Mode colours

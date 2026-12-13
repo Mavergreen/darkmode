@@ -1,5 +1,6 @@
 #!/bin/sh
-# gates/suite.sh <suite> [args] — run one integration suite for make check.
+# platform: host-agnostic
+# gates/suite.sh <suite> [args] — run one integration suite for the test suite (CMakeLists.txt).
 # Prints its last line; on a failure (a nonzero exit, or a FAIL on any
 # line) prints the lines that say FAIL as well, and exits 1. A suite piped
 # straight through `tail -1` gives make tail's status: a red suite passed.

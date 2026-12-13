@@ -1,4 +1,5 @@
 #!/bin/sh
+# platform: macOS-only -- runs on the 10.9 VM, in its Aqua session
 # gates/vm/axapp.sh <dir> — build <dir>/dmgate-AX.app from gates/vm/ax.m,
 # ad-hoc signed as dev.mavergreen.dmgate-AX, and give that identifier its
 # standing Accessibility grant in the system TCC database (approved by the

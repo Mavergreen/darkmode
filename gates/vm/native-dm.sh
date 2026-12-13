@@ -1,4 +1,5 @@
 #!/bin/sh
+# platform: macOS-only -- runs on the 10.9 VM, in its Aqua session
 # gates/vm/native-dm.sh light|dark — the system's own Dark Mode (10.14+), set
 # through System Events: run-app.sh's DM for a native run (gates/native.sh),
 # where there is no payload and no darkmode tool. Prints the mode it set.

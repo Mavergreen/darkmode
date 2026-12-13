@@ -1,4 +1,5 @@
 #!/bin/sh
+# platform: macOS-only -- runs on the 10.9 VM, in its Aqua session
 # /tmp/dmgate/dmgate-Crasher.app: shows a window, then abort()s, so 10.9
 # shows its crash dialog (owned by UserNotificationCenter)
 set -e
