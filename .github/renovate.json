@@ -3,5 +3,32 @@
   "extends": ["github>Mavergreen/shipyard"],
   "gitIgnoredAuthors": [
     "342268518+mavergreen-pins-bot[bot]@users.noreply.github.com"
+  ],
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "MIP, as Mavergreen/mavericksforever-mirror keeps each Mavericks Forever MIP.dmg: CI installs it in the 10.9 guest, and the package requires its version.",
+      "managerFilePatterns": [
+        "/^components/mip/version$/"
+      ],
+      "matchStrings": [
+        "TAG=(?<currentValue>mip-\\S+)"
+      ],
+      "depNameTemplate": "MIP",
+      "packageNameTemplate": "Mavergreen/mavericksforever-mirror",
+      "datasourceTemplate": "github-releases",
+      "versioningTemplate": "regex:^mip-(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)-[0-9a-f]{12}$"
+    }
+  ],
+  "packageRules": [
+    {
+      "description": "Renovate moves TAG in components/mip/version but cannot write SHA256 or MIN; .github/workflows/pins-bot.yml writes them on the bump's branch (scripts/pin-mip.sh), from the digest the mirror's release records.",
+      "matchDepNames": [
+        "MIP"
+      ],
+      "prBodyNotes": [
+        "The pins bot commits MIP.dmg's SHA256 and the version the package requires (MIN) to components/mip/version on this branch; the build runs again on that commit."
+      ]
+    }
   ]
 }

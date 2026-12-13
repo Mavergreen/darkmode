@@ -13,7 +13,15 @@ done
 # proof/records is plain C: the package build runs it on whatever host builds the bundle
 T=$(mktemp -d "${TMPDIR:-/tmp}/host-test.XXXXXX") || exit 1
 trap 'rm -rf "$T"' EXIT
-if "${CC:-cc}" -std=c99 -O2 -Wall -o "$T/records" proof/records.c >"$T/cc.log" 2>&1; then
+# with DARKMODE_TEST_BUILD (a built tree, for a box with no compiler: tests/vm-check.sh) its tool
+if [ -n "${DARKMODE_TEST_BUILD:-}" ]; then
+    cp "$DARKMODE_TEST_BUILD/proof/records" "$T/records" 2>"$T/cc.log"; built=$?
+    whence="$DARKMODE_TEST_BUILD/proof/records"
+else
+    "${CC:-cc}" -std=c99 -O2 -Wall -o "$T/records" proof/records.c >"$T/cc.log" 2>&1; built=$?
+    whence="proof/records.c with ${CC:-cc}"
+fi
+if [ $built -eq 0 ]; then
     out=$(sh proof/check-records.sh "$T/records" 2>&1) || { printf '%s\n' "$out"; fail=1; }
     printf '%s\n' "$out" | tail -1
     if "$T/records" params proof "$T/fixes.plist" && grep -q '^<plist version="1.0">$' "$T/fixes.plist" &&
@@ -23,7 +31,7 @@ if "${CC:-cc}" -std=c99 -O2 -Wall -o "$T/records" proof/records.c >"$T/cc.log" 2
         echo "RECORDS PARAMS FAIL"; fail=1
     fi
 else
-    cat "$T/cc.log"; echo "RECORDS BUILD FAIL: proof/records.c with ${CC:-cc}"; fail=1
+    cat "$T/cc.log"; echo "RECORDS BUILD FAIL: $whence"; fail=1
 fi
 modern=
 if [ "$(uname -s)" = Darwin ]; then

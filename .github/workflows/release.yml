@@ -1,0 +1,230 @@
+name: release
+
+on:
+  push:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      local_release:
+        description: Publish after the package, Mavericks VM, and signing checks pass
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  version-check:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      mode: ${{ steps.version.outputs.mode }}
+      publish: ${{ steps.version.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: Mavergreen/shipyard/.github/actions/install@v1
+      - id: version
+        env:
+          LOCAL_RELEASE: ${{ inputs.local_release }}
+        run: |
+          set -eu
+          mode="$(sh "$SHIPYARD_SCRIPTS/release-mode.sh")"
+          version="$(sh "$SHIPYARD_SCRIPTS/release-version.sh" --product darkmode --mode "$mode")"
+          publish=no
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] && [ "$GITHUB_REF" = refs/heads/main ] && [ "$LOCAL_RELEASE" = true ]; then
+            publish=yes
+          fi
+          sh "$SHIPYARD_SCRIPTS/check-release-version.sh" --product darkmode \
+            --version "$version" --sha "$GITHUB_SHA" --mode "$mode" --publishing "$publish"
+          printf 'version=%s\nmode=%s\npublish=%s\n' "$version" "$mode" "$publish" >> "$GITHUB_OUTPUT"
+
+  package:
+    needs: [version-check]
+    runs-on: ubuntu-latest
+    env:
+      DARKMODE_VERSION: ${{ needs.version-check.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: Mavergreen/shipyard/.github/actions/install@v1
+      # The 10.9 guest has no compiler: the tests are cross-built here, at paths the guest can make too
+      # (/tmp/darkmode-src, a link to the checkout, and /tmp/darkmode-build), and handed to it built.
+      - name: Build and inspect the package
+        run: |
+          set -eu
+          src=/tmp/darkmode-src
+          build=/tmp/darkmode-build
+          pkg="$RUNNER_TEMP/dist/darkmode-$DARKMODE_VERSION.pkg"
+          sh "$SHIPYARD_SCRIPTS/assert-tree-clean.sh" --record
+          ln -s "$GITHUB_WORKSPACE" "$src"
+          shipyard-cmake -S "$src" --preset x86_64 -B "$build" -DDARKMODE_VERSION="$DARKMODE_VERSION"
+          shipyard-cmake --build "$build"
+          sh "$SHIPYARD_SCRIPTS/run-repo-tests.sh" --strict-host
+          sh packaging/build-pkg.sh "$build" "$DARKMODE_VERSION" "$pkg"
+          sh tests/package/check.sh "$pkg" "$DARKMODE_VERSION"
+          mkdir -p "$RUNNER_TEMP/tests-built"
+          tar -C /tmp -czf "$RUNNER_TEMP/tests-built/darkmode-build.tar.gz" --exclude='*.o' darkmode-build
+          sh "$SHIPYARD_SCRIPTS/assert-tree-clean.sh"
+      - name: Render release notes
+        run: |
+          sh "$SHIPYARD_SCRIPTS/release-notes.sh" --tag "$DARKMODE_VERSION" --version "$DARKMODE_VERSION" \
+            --product darkmode --min-os 10.9.5 \
+            --standalone "$RUNNER_TEMP/dist/darkmode-$DARKMODE_VERSION-macos-x86_64.tar.gz" \
+            --out "$RUNNER_TEMP/dist/RELEASE_NOTES.md"
+      - name: Sign the package and render its appcast
+        if: needs.version-check.outputs.publish == 'yes'
+        env:
+          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          dist="$RUNNER_TEMP/dist"
+          pkg="$dist/darkmode-$DARKMODE_VERSION.pkg"
+          sh "$SHIPYARD_SCRIPTS/sign_and_appcast.sh" --product darkmode --feed-dir "$dist" \
+            --channel-title "darkmode for Mavericks" --version "$DARKMODE_VERSION" \
+            --pkg-url "https://github.com/$GITHUB_REPOSITORY/releases/download/$DARKMODE_VERSION/${pkg##*/}" \
+            --notes-file "$dist/RELEASE_NOTES.md" --pkg "$pkg" --min-os 10.9.5
+      - name: Generate test feeds
+        if: needs.version-check.outputs.publish != 'yes'
+        run: sh "$SHIPYARD_SCRIPTS/stand-in-feeds.sh" "$RUNNER_TEMP/dist" "$DARKMODE_VERSION"
+      - name: Verify artifact conformance
+        shell: bash
+        run: |
+          sh "$SHIPYARD_SCRIPTS/artifact-facts.sh" "$RUNNER_TEMP/dist" "$DARKMODE_VERSION" |
+            sh "$SHIPYARD_SCRIPTS/check-artifact-conformance.sh"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: darkmode-dist
+          path: ${{ runner.temp }}/dist/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
+          name: darkmode-tests-built
+          path: ${{ runner.temp }}/tests-built/
+          if-no-files-found: error
+
+  on-target:
+    needs: [version-check, package]
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/download-artifact@v8
+        with:
+          name: darkmode-dist
+          path: dist
+      - uses: actions/download-artifact@v8
+        with:
+          name: darkmode-tests-built
+          path: tests-built
+      - uses: Mavergreen/shipyard/.github/actions/install@v1
+      - run: cp -R "$SHIPYARD_SCRIPTS" .shipyard-scripts
+      # the guest runs the built tests with the family's own ctest: cmake first, then shipyard (whose
+      # components/cmake/version is the cmake it requires), as their pkgs
+      - name: Stage cmake and shipyard
+        run: |
+          set -eu
+          mkdir -p deps
+          fetch() { sh "$SHIPYARD_SCRIPTS/fetch-release-pkg.sh" "$@" deps; }
+          cm="$(tr -d '[:space:]' < "$SHIPYARD_SCRIPTS/../components/cmake/version")"
+          fetch cmake "$cm" "cmake-$cm.pkg"
+          sv="${SHIPYARD_VERSION:?install@v1 named no shipyard release}"
+          fetch shipyard "v$sv" "mavericks-shipyard-$sv.pkg"
+          ls deps
+      # MIP, as the mirror keeps it (components/mip/version): fetched and checked here, installed in the guest
+      - name: Fetch MIP
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          tag="$(sed -n 's/^TAG=//p' components/mip/version)"
+          sum="$(sed -n 's/^SHA256=//p' components/mip/version)"
+          mkdir -p mip
+          gh release download "$tag" -R Mavergreen/mavericksforever-mirror -p MIP.dmg -D mip
+          printf '%s  mip/MIP.dmg\n' "$sum" | sha256sum -c -
+      - uses: Mavergreen/mavericks-vm@v1
+        env:
+          DARKMODE_EXPECTED_VERSION: ${{ needs.version-check.outputs.version }}
+        with:
+          image-key: ${{ secrets.MAVERICKS_VM_KEY }}
+          envs: DARKMODE_EXPECTED_VERSION
+          aqua-session: true
+          copyback: false
+          run: |
+            set -eu
+            pkg="dist/darkmode-$DARKMODE_EXPECTED_VERSION.pkg"
+            # without MIP the package refuses, changing nothing, and says where MIP comes from
+            # (installer logs a hook's output to install.log, which only root and admin may read)
+            if sudo installer -pkg "$pkg" -target /; then echo 'FAIL: installed on a Mac without MIP' >&2; exit 1; fi
+            sudo grep -q 'mavericksforever.com/#mip' /var/log/install.log || { echo 'FAIL: the refusal does not name Mavericks Forever' >&2; exit 1; }
+            [ ! -e /usr/local/mavergreen/darkmode ] || { echo 'FAIL: the refused install left /usr/local/mavergreen/darkmode' >&2; exit 1; }
+            hdiutil attach mip/MIP.dmg -nobrowse -readonly -mountpoint /tmp/mip-dmg
+            mippkg="$(ls /tmp/mip-dmg/*.pkg | head -1)"
+            sudo installer -pkg "$mippkg" -target /
+            hdiutil detach /tmp/mip-dmg
+            sudo rm -f /usr/share/mip/disabled
+            sudo installer -pkg "$pkg" -target /
+            /usr/local/bin/guest-macosx-aqua /bin/sh tests/smoke-mavericks.sh
+            # the tests need MIP switched off, and run one file at a time: it_switch times its switches
+            sudo touch /usr/share/mip/disabled
+            for p in deps/cmake-*.pkg deps/mavericks-shipyard-*.pkg; do sudo installer -pkg "$p" -target /; done
+            ln -s "$PWD" /tmp/darkmode-src
+            tar -xzf tests-built/darkmode-build.tar.gz -C /tmp
+            /usr/local/bin/guest-macosx-aqua /usr/bin/env SHIPYARD_SCRIPTS="$PWD/.shipyard-scripts" \
+              DARKMODE_EXPECTED_VERSION="$DARKMODE_EXPECTED_VERSION" DARKMODE_TEST_BUILD=/tmp/darkmode-build \
+              MAVERICKS_TEST_JOBS=1 /bin/sh .shipyard-scripts/run-repo-tests.sh
+
+  required:
+    name: required (release)
+    if: always()
+    needs: [version-check, package, on-target]
+    runs-on: ubuntu-latest
+    env:
+      RESULT: ${{ toJSON(needs) }}
+      FORK_PR: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
+    steps:
+      - run: |
+          test "$(jq -r '."version-check".result' <<< "$RESULT")" = success
+          test "$(jq -r '.package.result' <<< "$RESULT")" = success
+          result="$(jq -r '."on-target".result' <<< "$RESULT")"
+          test "$result" = success || { test "$FORK_PR" = true && test "$result" = skipped; }
+
+  scan:
+    if: needs.version-check.outputs.publish == 'yes'
+    needs: [version-check, package]
+    permissions:
+      actions: read
+      contents: read
+    uses: Mavergreen/shipyard/.github/workflows/scan-for-key.yml@v1
+    with:
+      artifact: darkmode-dist
+    secrets:
+      SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
+
+  publish:
+    if: needs.version-check.outputs.publish == 'yes'
+    needs: [version-check, package, on-target, scan]
+    permissions:
+      contents: write
+    uses: Mavergreen/shipyard/.github/workflows/publish-release.yml@v1
+    with:
+      version: ${{ needs.version-check.outputs.version }}
+      release-mode: ${{ needs.version-check.outputs.mode }}
+      product: darkmode
+      artifact: darkmode-dist
