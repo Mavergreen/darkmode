@@ -73,6 +73,17 @@ quit_app() {   # app
     [ "$b" = com.apple.finder ] && { killall Finder 2>/dev/null; sleep 2; }
     return 0
 }
+front() {   # bundle id: activate it and wait (up to 10 s) until it is frontmost,
+            # so a step's keystrokes reach it and not the app launched before
+    osascript -e "tell application id \"$1\" to activate" >/dev/null 2>&1
+    n=0
+    while [ $n -lt 20 ]; do
+        f=$(osascript -e 'tell application "System Events" to get bundle identifier of first application process whose frontmost is true' 2>/dev/null)
+        [ "$f" = "$1" ] && return 0
+        sleep 0.5; n=$((n + 1))
+    done
+    echo "switching: $1 never came to the front" >&2
+}
 launch_app() {   # app: fresh, its first state's steps
     b=$(bid "$1")
     first=$(head -1 "$O/.steps.$1"); rest=$(cat "$O/.steps.$1")
@@ -81,13 +92,13 @@ launch_app() {   # app: fresh, its first state's steps
         *) open -b "$b" --args -ApplePersistenceIgnoreState YES ;;
     esac
     sleep "$LAUNCH"
-    osascript -e "tell application id \"$b\" to activate" >/dev/null 2>&1
+    front "$b"
     echo "$rest" | while IFS= read -r line; do
         [ -n "$line" ] || continue
         arg=${line#* }
         case $line in
             "OPEN "*) open -b "$b" "$(expand "$arg")" ;;
-            "OSA "*) osascript -e "$arg" >/dev/null || echo "switching: $1: step failed: $line" >&2 ;;
+            "OSA "*) front "$b"; osascript -e "$arg" >/dev/null || echo "switching: $1: step failed: $line" >&2 ;;
             "SH "*) sh -c "$arg" < /dev/null || echo "switching: $1: step failed: $line" >&2 ;;
             "WAIT "*) sleep "$arg" ;;
         esac
@@ -103,11 +114,21 @@ launch_all() {   # mode: every app quit, the mode set, every app launched; $O/wi
     # windows inactive)
     osascript -e 'tell application "Finder" to activate' >/dev/null 2>&1
     sleep 2
-    : > "$O/wins.cur"
-    for a in $APPS; do
-        pid=$(pgrep -x "$(exe "$a")" | head -1)
-        [ -n "$pid" ] && "$WL" "$pid" | sed "s/^/$a$TAB/" >> "$O/wins.cur"
+    # until no window moves or resizes between two looks a second apart (up
+    # to 15 s): Preview finishes fitting its window to the image well after
+    # launch, and a reference taken before it is a size no later launch has
+    : > "$O/wins.prev"; n=0
+    while :; do
+        : > "$O/wins.cur"
+        for a in $APPS; do
+            pid=$(pgrep -x "$(exe "$a")" | head -1)
+            [ -n "$pid" ] && "$WL" "$pid" | sed "s/^/$a$TAB/" >> "$O/wins.cur"
+        done
+        cut -f1,2,4 "$O/wins.cur" | cmp -s - "$O/wins.prev" && break
+        n=$((n + 1)); [ $n -ge 15 ] && { echo "switching: windows still moving after 15 s" >&2; break; }
+        cut -f1,2,4 "$O/wins.cur" > "$O/wins.prev"; sleep 1
     done
+    rm -f "$O/wins.prev"
 }
 # the run's windows (windows.txt) with this launch's ids: "<app>\t<key>\t<id>"
 ids() {
@@ -185,11 +206,20 @@ nap_back() {
     done
 }
 
-# restored on every exit: Blue as it was, MIP on (our turn), light, apps quit, App Nap as it was
+# Scroll bars shown only while scrolling, for the run: left automatic, the
+# system turned every app's to legacy scrollers partway through a run (Font
+# Book, Mail, Activity Monitor and Dictionary in the same rounds), and a
+# capture with scrollers its reference has not is a switch that failed.
+# Legacy scrollers' switching is it_switch's.
+bars_was=$(defaults read -g AppleShowScrollBars 2>/dev/null)
+defaults write -g AppleShowScrollBars WhenScrolling
+
+# restored on every exit: Blue as it was, MIP on (our turn), light, apps quit, App Nap and scroll bars as they were
 aqua_was=$(defaults read -g AppleAquaColorVariant 2>/dev/null)
 finish() {
     for a in $APPS; do quit_app "$a"; done
     nap_back
+    if [ -n "$bars_was" ]; then defaults write -g AppleShowScrollBars "$bars_was"; else defaults delete -g AppleShowScrollBars 2>/dev/null; fi
     "$AQ" "${aqua_was:-1}" 2>/dev/null   # it writes the preference: restored after
     if [ -n "$aqua_was" ]; then defaults write -g AppleAquaColorVariant -int "$aqua_was"; else defaults delete -g AppleAquaColorVariant 2>/dev/null; fi
     sudo -n rm -f "$MIP/disabled"
@@ -240,10 +270,20 @@ for start_mode in light dark; do
 done
 # 4. the awkward moments
 relaunch() {   # app mode: the app alone quit and launched again in mode; its windows in wins.cur again
-    quit_app "$1"; "$DM" "$2" >/dev/null; sleep 1; launch_app "$1"; sleep 2
-    grep -v "^$1$TAB" "$O/wins.cur" > "$O/wins.tmp"
-    pid=$(pgrep -x "$(exe "$1")" | head -1)
-    [ -n "$pid" ] && "$WL" "$pid" | sed "s/^/$1$TAB/" >> "$O/wins.tmp"
+    # (up to 3 tries: a step's keystroke is now and then lost to an app just
+    # launched, so TextEdit's second document never opened, and the moment
+    # judged one window of two)
+    try=0
+    while :; do
+        try=$((try + 1))
+        quit_app "$1"; "$DM" "$2" >/dev/null; sleep 1; launch_app "$1"; sleep 2
+        grep -v "^$1$TAB" "$O/wins.cur" > "$O/wins.tmp"
+        pid=$(pgrep -x "$(exe "$1")" | head -1)
+        [ -n "$pid" ] && "$WL" "$pid" | sed "s/^/$1$TAB/" >> "$O/wins.tmp"
+        missing=$(awk -F "$TAB" -v a="$1" 'NR == FNR { if ($1 == a) have[$2] = 1; next } $1 == a && !($2 in have) { n++ } END { print n + 0 }' "$O/wins.tmp" "$O/windows.txt")
+        [ "$missing" = 0 ] || [ $try -ge 3 ] && break
+        echo "switching: $1: relaunched without $missing window(s); again" >&2
+    done
     mv "$O/wins.tmp" "$O/wins.cur"
 }
 app_ids() { ids | awk -F "$TAB" -v a="$1" '$1 == a'; }   # the run's windows of one app: app, key, id

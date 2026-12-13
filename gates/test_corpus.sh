@@ -66,7 +66,10 @@ out=$(BASELINE="$T/gm-baseline.txt" sh "$G/corpus.sh" --report "$T/gm-textedit" 
 # --- window keys: unique and stable (Review Focus 4)
 /usr/bin/clang -fno-objc-arc -framework Foundation -framework ApplicationServices -o "$T/winlist" "$G/vm/winlist.m" 2>"$T/cc.log" || bad "winlist builds" "$(cat "$T/cc.log")"
 keys=$(printf 'Untitled\nUntitled\n\n\nInbox (3)\nUntitled\na/b\n' | "$T/winlist" --keys | tr '\n' ' ')
-[ "$keys" = "Untitled Untitled#2 win1 win2 Inbox_(3) Untitled#3 a_b " ] && ok "window keys unique and stable" || bad "window keys: '$keys'"
+[ "$keys" = "Untitled Untitled#2 win1 win2 Inbox Untitled#3 a_b " ] && ok "window keys unique and stable" || bad "window keys: '$keys'"
+# a count the window shows in its title changes from run to run: not part of the key
+keys=$(printf 'All Contacts (5 cards)\nDictionary (More than 1,000 found)\nActivity Monitor (My Processes)\n(3)\n' | "$T/winlist" --keys | tr '\n' ' ')
+[ "$keys" = "All_Contacts Dictionary Activity_Monitor_(My_Processes) (3) " ] && ok "window keys leave out a title's count" || bad "window keys with counts: '$keys'"
 keys=$(printf 'win1\n\nUntitled\nUntitled\nUntitled#2\n' | "$T/winlist" --keys | tr '\n' ' ')
 [ "$keys" = "win1 win1#2 Untitled Untitled#2 Untitled#2#2 " ] && ok "titles never collide with made keys" || bad "colliding keys: '$keys'"
 

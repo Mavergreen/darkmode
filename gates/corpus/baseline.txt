@@ -55,9 +55,9 @@
 activitymonitor launch Activity_Monitor_(My_Processes) light_area=0.0001 low_contrast_text=0.0396 restore=0.0519 switch=0.0519 crash=0
 calendar month Calendar light_area=0.0001 low_contrast_text=0.0559 restore=0.0000 switch=0.0000 crash=0
 calendar week Calendar light_area=0.0001 low_contrast_text=0.0606 restore=0.0000 switch=0.0000 crash=0
-contacts card All_Contacts_(1_card) light_area=0.0069 low_contrast_text=0.1207 restore=0.0000 switch=0.0013 crash=0
+contacts card All_Contacts light_area=0.0069 low_contrast_text=0.1207 restore=0.0000 switch=0.0013 crash=0
 crashdialog dialog win1 light_area=0.0025 low_contrast_text=0.0352 restore=0.0000 switch=0.0000 crash=0
-dictionary entry Dictionary_(65_found) light_area=0.0000 low_contrast_text=0.0116 restore=0.0000 switch=0.0086 crash=0
+dictionary entry Dictionary light_area=0.0000 low_contrast_text=0.0116 restore=0.0000 switch=0.0086 crash=0
 finder column home light_area=0.0027 low_contrast_text=0.0317 restore=0.0000 switch=0.0032 crash=0
 finder icon home light_area=0.0331 low_contrast_text=0.2525 restore=0.0000 switch=0.0000 crash=0
 finder list home light_area=0.0007 low_contrast_text=0.0267 restore=0.0000 switch=0.0000 crash=0

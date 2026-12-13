@@ -3,3 +3,8 @@ app com.apple.Preview
 state image
   open /Library/Desktop Pictures/Wave.jpg
   wait 3
+  # one size every launch: Preview fits the window to the image a few
+  # points differently each time, and a capture at another size than its
+  # reference scores as wholly changed
+  osa tell application "Preview" to set bounds of front window to {4, 22, 1300, 806}
+  wait 1

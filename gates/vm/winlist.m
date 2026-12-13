@@ -11,13 +11,26 @@
    key already taken (a title that reads "win1" or "X#2") gets the next
    free #n. So keys stay unique, and stable across runs that show the
    same windows. A window titled with the home folder's name (Finder's home
-   window) is keyed "home", the same on every Mac whoever the user.
+   window) is keyed "home", the same on every Mac whoever the user. A
+   count the title ends with, in parentheses ("All Contacts (5 cards)",
+   "Inbox (3)", "Dictionary (65 found)"), is left out: it changes from run
+   to run. Parentheses without a digit ("(My Processes)") stay.
    MRC; 10.9 APIs. */
+
+static NSString *without_count(NSString *title) {
+    if (![title hasSuffix:@")"]) return title;
+    NSRange open = [title rangeOfString:@" (" options:NSBackwardsSearch];
+    if (open.location == NSNotFound || open.location == 0) return title;
+    NSString *inside = [title substringFromIndex:open.location];
+    if ([inside rangeOfCharacterFromSet:[NSCharacterSet decimalDigitCharacterSet]].location == NSNotFound) return title;
+    return [title substringToIndex:open.location];
+}
 
 static NSString *key_for(NSString *title, NSMutableSet *used, int *untitled) {
     static NSString *home;
     if (!home) home = [[[NSFileManager defaultManager] displayNameAtPath:NSHomeDirectory()] retain];
     if (home && [title isEqualToString:home]) title = @"home";
+    title = without_count(title);
     NSMutableString *k = [NSMutableString string];
     for (NSUInteger i = 0; i < [title length]; i++) {
         unichar c = [title characterAtIndex:i];

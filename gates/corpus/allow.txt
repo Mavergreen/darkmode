@@ -5,6 +5,7 @@ preview image Wave.jpg 0 50 1110 629 the photo is the document's own content
 finder icon home 0 205 152 255 the sidebar's Shared hosts come and go with the network, shifting Tags under them
 finder list home 0 205 152 255 the sidebar's Shared hosts come and go with the network, shifting Tags under them
 finder column home 0 205 152 255 the sidebar's Shared hosts come and go with the network, shifting Tags under them
+finder switching home 0 205 152 255 the sidebar's Shared hosts come and go with the network, shifting Tags under them
 activitymonitor switching Activity_Monitor_(My_Processes) 0 75 786 412 the process list is live: its rows change between the launched capture and every switch
 activitymonitor switching Activity_Monitor_(My_Processes) 255 500 60 62 the CPU load figures are live
 activitymonitor switching Activity_Monitor_(My_Processes) 310 498 180 90 the CPU load graph is live
