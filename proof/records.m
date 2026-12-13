@@ -80,7 +80,7 @@ static NSDictionary *read_manifest(NSString *dir, NSString *refpath, NSSet *ref)
             if (![kinds() containsObject:k]) bad(@"fixes.json", [NSString stringWithFormat:@"%@: unknown kind %@", fid, k]);
         if (!isa(f[@"catalogue"], [NSArray class])) bad(@"fixes.json", [NSString stringWithFormat:@"%@: no catalogue array", fid]);
         else for (id e in f[@"catalogue"]) {
-            if (![ref containsObject:e])
+            if (ref && ![ref containsObject:e])
                 bad(@"fixes.json", [NSString stringWithFormat:@"%@: catalogue entry %@ not in %@", fid, e, refpath]);
             /* a fix.<role> entry drives a fixed white getter through the fixed-getter
                fix (gates/catalogue.m): it proves that fix and no other */
@@ -112,11 +112,16 @@ static NSDictionary *metrics_of(NSArray *words) {   /* k=v words */
     }
     return m;
 }
-static int read_apps_reference(NSString *path) {
+static int have_margin, have_noise;
+/* a reference's rows, and the bar's margin, noise and ceiling lines, from either file */
+static int read_apps_lines(NSString *path, NSMutableDictionary *rows) {
     NSString *text = [NSString stringWithContentsOfFile:path encoding:NSUTF8StringEncoding error:NULL];
-    if (!text) { printf("RECORDS: %s: cannot read\n", [path UTF8String]); return 0; }
-    NSMutableDictionary *rows = [NSMutableDictionary dictionary];
-    int have_margin = 0, have_noise = 0;
+    if (!text) {
+        printf("RECORDS: %s: cannot read\n", [path UTF8String]);
+        if (rows && ![[NSFileManager defaultManager] fileExistsAtPath:path])
+            printf("RECORDS: regenerate: sh gates/native.sh, on a 10.14.6 VM (reference/ARTIFACTS.md)\n");
+        return 0;
+    }
     for (NSString *l in [text componentsSeparatedByString:@"\n"]) {
         NSArray *w = [[l stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]]
                       componentsSeparatedByCharactersInSet:[NSCharacterSet whitespaceCharacterSet]];
@@ -124,8 +129,15 @@ static int read_apps_reference(NSString *path) {
         if ([w[0] isEqual:@"margin"] && [w count] == 2) { g_margin = [w[1] doubleValue]; have_margin = 1; }
         else if ([w[0] isEqual:@"noise"] && [w count] == 2) { g_noise = [w[1] doubleValue]; have_noise = 1; }
         else if ([w[0] isEqual:@"ceiling"]) g_ceiling = [metrics_of([w subarrayWithRange:NSMakeRange(1, [w count] - 1)]) retain];
-        else if ([w count] >= 3) rows[[NSString stringWithFormat:@"%@ %@", w[0], w[1]]] = metrics_of([w subarrayWithRange:NSMakeRange(2, [w count] - 2)]);
+        else if (rows && [w count] >= 3) rows[[NSString stringWithFormat:@"%@ %@", w[0], w[1]]] = metrics_of([w subarrayWithRange:NSMakeRange(2, [w count] - 2)]);
     }
+    return 1;
+}
+static int read_apps_reference(NSString *path, NSString *bars) {
+    NSMutableDictionary *rows = [NSMutableDictionary dictionary];
+    if (!read_apps_lines(path, rows)) return 0;
+    if (bars && !read_apps_lines(bars, nil)) return 0;
+    if (bars) path = bars;
     int ok = 1;
     if (!have_margin) { printf("RECORDS: %s: no margin line\n", [path UTF8String]); ok = 0; }
     if (!have_noise) { printf("RECORDS: %s: no noise line\n", [path UTF8String]); ok = 0; }
@@ -152,7 +164,7 @@ static NSString *scenario_app(NSString *scenario, NSString *label) {
     return nil;
 }
 static void check_bar(NSDictionary *r, NSString *label) {
-    if (!g_apps_ref) { bad(label, @"proven, but there is no apps reference to hold it to (needs Mojave)"); return; }
+    if (!g_apps_ref) { bad(label, @"proven, but there is no apps reference to hold it to (needs Mojave; regenerate: sh gates/native.sh, reference/ARTIFACTS.md)"); return; }
     NSDictionary *d = isa(r[@"driven"], [NSDictionary class]) ? r[@"driven"] : nil;
     NSString *scenario = d ? str(d, @"scenario") : nil;
     NSDictionary *scores = d && isa(d[@"scores"], [NSDictionary class]) ? d[@"scores"] : nil;
@@ -295,11 +307,14 @@ static void expect_apps(NSString *dir, NSString *corpus) {
     }
 }
 
+static NSString *g_bars;   /* --apps-bars */
 static int cmd_check(NSString *dir, NSString *refpath, NSString *corpus, NSString *appsref) {
     g_corpus = corpus;
-    if (appsref && !read_apps_reference(appsref)) { printf("RECORDS FAIL\n"); return 1; }
-    NSSet *ref = reference_entries(refpath);
-    if (!ref) { printf("RECORDS: %s: cannot read\nRECORDS FAIL\n", [refpath UTF8String]); return 1; }
+    if (appsref && !read_apps_reference(appsref, g_bars)) { printf("RECORDS FAIL\n"); return 1; }
+    NSSet *ref = nil;
+    if ([refpath isEqual:@"-"] || ![[NSFileManager defaultManager] fileExistsAtPath:refpath])
+        printf("RECORDS: no catalogue reference (%s): catalogue entries not checked; regenerate: sh gates/reference.sh, on macOS 10.14+ (reference/ARTIFACTS.md)\n", [refpath UTF8String]);
+    else if (!(ref = reference_entries(refpath))) { printf("RECORDS: %s: cannot read\nRECORDS FAIL\n", [refpath UTF8String]); return 1; }
     NSDictionary *fixes = read_manifest(dir, refpath, ref);
     NSString *apps = [dir stringByAppendingPathComponent:@"apps"];
     NSArray *names = [[[NSFileManager defaultManager] contentsOfDirectoryAtPath:apps error:NULL]
@@ -377,6 +392,7 @@ int main(int argc, char **argv) {
             for (int i = 4; i < argc; i += 2) {
                 if (!strcmp(argv[i], "--expect-apps")) corpus = [NSString stringWithUTF8String:argv[i + 1]];
                 else if (!strcmp(argv[i], "--apps-reference")) appsref = [NSString stringWithUTF8String:argv[i + 1]];
+                else if (!strcmp(argv[i], "--apps-bars")) g_bars = [NSString stringWithUTF8String:argv[i + 1]];
                 else ok = 0;
             }
             NSString *dir = [NSString stringWithUTF8String:argv[2]], *ref = [NSString stringWithUTF8String:argv[3]];
@@ -384,7 +400,7 @@ int main(int argc, char **argv) {
         }
         if (argc == 4 && !strcmp(argv[1], "params"))
             return cmd_params([NSString stringWithUTF8String:argv[2]], [NSString stringWithUTF8String:argv[3]]);
-        fprintf(stderr, "usage: records check <proof-dir> <reference-file> [--expect-apps <corpus-dir>] [--apps-reference <apps-ref>] | params <proof-dir> <out.plist> | allow <proof-dir> <reference-file> [the same options as check]\n");
+        fprintf(stderr, "usage: records check <proof-dir> <reference-file>|- [--expect-apps <corpus-dir>] [--apps-reference <apps-ref> [--apps-bars <bars>]] | params <proof-dir> <out.plist> | allow <proof-dir> <reference-file> [the same options as check]\n");
         return 2;
     }
 }

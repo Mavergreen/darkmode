@@ -15,7 +15,8 @@ gates:
 Native Mojave (10.14) Dark Mode is the oracle, for controls and colours as
 for whole apps (since 2026-12-09; the host's modern macOS before that, and
 now only where Mojave can't answer): what it measured is in
-`../reference/mojave-10.14/`. Rules are proved against native
+`../reference/mojave-10.14/` (made by our tools, never committed: `../reference/ARTIFACTS.md`
+says how to regenerate each). Rules are proved against native
 (`reference.sh`), never copied by hand.
 
 ## The loop
@@ -196,7 +197,8 @@ ceiling light_area=0.05 low_contrast_text=0.10
 - `crash` must be 0 in every state, and `restore` and `switch` no greater than the noise: live
   windows are never identical between two captures, so exactly 0 could never be proven.
 - With no apps reference, a proven record fails: "proven, but there is no apps reference to hold it
-  to (needs Mojave)". A reference without a margin, noise or ceiling line is refused.
+  to (needs Mojave; regenerate: …)". The bars (`margin`, `noise`, `ceiling`) are decisions, kept in
+  `proof/apps-bars.txt` and passed as `--apps-bars`; bars missing from both files are refused.
 
 ### The switching run
 

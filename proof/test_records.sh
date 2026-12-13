@@ -205,7 +205,7 @@ has "bar: a reference with no noise line is refused" "$(arun "$d" "$T/apps-nonoi
 d=$(tree barnodriven); orec "$d"; record "$d" com.example.x '{}' '[]' proven "$an"
 has "bar: proven with no driven run" "$(arun "$d")" "apps/com.example.x.json: proven without a driven run"
 d=$(tree barnoref); drecord "$d" com.example.x "$(sc 0.01 0.20 0 0)"
-has "bar: no apps reference" "$(run "$d")" "apps/com.example.x.json: proven, but there is no apps reference to hold it to (needs Mojave)"
+has "bar: no apps reference" "$(run "$d")" "apps/com.example.x.json: proven, but there is no apps reference to hold it to (needs Mojave; regenerate: sh gates/native.sh"
 # the bar can't be passed by leaving things out
 d=$(tree barwrong); orec "$d"; drecord "$d" com.example.x "$(sc 0.01 0.20 0 0)" other
 has "bar: a scenario that drives another app" "$(arun "$d")" "apps/com.example.x.json: driven scenario other drives com.example.other, not this app"
@@ -235,8 +235,8 @@ has "expect-apps: names the app and its corpus" "$out" "no record for com.exampl
 rm "$T/corpus/b.corpus"
 expect "expect-apps: all present, exit 0" "$("$R" check "$d" "$T/ref.txt" --expect-apps "$T/corpus" >/dev/null 2>&1; echo $?)" 0
 # the real tree: every corpus app and helper has a record
-ref=$(ls "$DIR"/../gates/reference/macos-*.txt | tail -1)
-out=$("$R" check "$DIR" "$ref" --expect-apps "$DIR/../gates/corpus" 2>&1); st=$?
+ref=$(ls "$DIR"/../gates/reference/macos-*.txt 2>/dev/null | tail -1)
+out=$("$R" check "$DIR" "${ref:--}" --expect-apps "$DIR/../gates/corpus" 2>&1); st=$?
 expect "the real proof dir covers the corpus" "$st" 0
 [ $st = 0 ] || printf '%s\n' "$out" | grep "no record" | sed 's/^/    /'
 

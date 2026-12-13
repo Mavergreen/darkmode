@@ -1,0 +1,9 @@
+reference/mojave-10.14/apps/*
+reference/mojave-10.14/bar/*
+reference/mojave-10.14/controls/*
+reference/mojave-10.14/apps-macos-*.txt
+reference/mojave-10.14/settings.txt
+reference/catalogues/*.dark
+gates/reference/macos-*.txt
+gates/reference/apps-macos-*.txt
+gates/widgets/*.png

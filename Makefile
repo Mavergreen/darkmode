@@ -93,8 +93,8 @@ it_earlyload: it_earlyload.m ds_toggle.h darkmode.dylib
 # proof/apps itself: a record removed changes the directory, so the bundle is remade.
 # The records are checked first: a record the gate refuses never reaches a bundle.
 DarkMode.bundle: darkmode.dylib targets.conf mipbundle.sh proof/records proof/fixes.json proof/apps $(wildcard proof/apps/*.json)
-	@ref=`ls gates/reference/macos-*.txt | tail -1`; aref=`ls gates/reference/apps-macos-*.txt 2>/dev/null | tail -1`; \
-	 $${RECORDS:-proof/records} check proof "$$ref" --expect-apps gates/corpus $${aref:+--apps-reference "$$aref"} > proof/.check.log \
+	@ref=`ls gates/reference/macos-*.txt 2>/dev/null | tail -1`; aref=`ls gates/reference/apps-macos-*.txt 2>/dev/null | tail -1`; \
+	 $${RECORDS:-proof/records} check proof "$${ref:--}" --expect-apps gates/corpus $${aref:+--apps-reference "$$aref" --apps-bars proof/apps-bars.txt} > proof/.check.log \
 	 || { cat proof/.check.log; rm -f proof/.check.log; exit 1; }; rm -f proof/.check.log
 	sh mipbundle.sh darkmode.dylib targets.conf $@ proof
 
@@ -159,8 +159,9 @@ check: proof/records it_params it_system test_menubar it_menubar test_statusitem
 	@sh gates/suite.sh sh it_mipbundle.sh
 	@./it_reference
 	@sh gates/suite.sh sh proof/test_records.sh
-	@ref=`ls gates/reference/macos-*.txt | tail -1`; aref=`ls gates/reference/apps-macos-*.txt 2>/dev/null | tail -1`; \
-	 proof/records check proof "$$ref" --expect-apps gates/corpus $${aref:+--apps-reference "$$aref"}   # the records, on 10.9 too
+	@sh gates/suite.sh sh gates/test_artifacts_absent.sh
+	@ref=`ls gates/reference/macos-*.txt 2>/dev/null | tail -1`; aref=`ls gates/reference/apps-macos-*.txt 2>/dev/null | tail -1`; \
+	 proof/records check proof "$${ref:--}" --expect-apps gates/corpus $${aref:+--apps-reference "$$aref" --apps-bars proof/apps-bars.txt}   # the records, on 10.9 too
 	@./it_covreport
 
 test_menubar: test_menubar.c ds_menubar.c ds_menubar.h ds_statusitems.c ds_statusitems.h ds_rebind.c ds_rebind.h ds_params.c ds_params.h ds_palette.h
@@ -203,7 +204,7 @@ proof/records: proof/records.m
 # host only: the newest reference must have been made from this catalogue
 gates-check:
 	@ref=`ls gates/reference/macos-*.txt 2>/dev/null | sort -V | tail -1`; \
-	 [ -n "$$ref" ] || { echo "gates-check: no reference file in gates/reference/"; exit 1; }; \
+	 [ -n "$$ref" ] || { echo "gates-check: SKIP: no reference in gates/reference/; regenerate: sh gates/reference.sh, on macOS 10.14+ (reference/ARTIFACTS.md)"; exit 0; }; \
 	 want=`sh gates/reference.sh --hash`; \
 	 have=`sed -n 's/^# gates-sha256 //p' "$$ref"`; \
 	 [ "$$want" = "$$have" ] || { echo "gates-check: $$ref is stale (the gate sources changed): run sh gates/reference.sh"; exit 1; }; \
@@ -219,8 +220,8 @@ proof/records-host: proof/records.m
 
 # host: the records and the manifest against the newest catalogue reference
 records-check: proof/records-host
-	@ref=`ls gates/reference/macos-*.txt | sort -V | tail -1`; aref=`ls gates/reference/apps-macos-*.txt 2>/dev/null | sort -V | tail -1`; \
-	 proof/records-host check proof "$$ref" --expect-apps gates/corpus $${aref:+--apps-reference "$$aref"}
+	@ref=`ls gates/reference/macos-*.txt 2>/dev/null | sort -V | tail -1`; aref=`ls gates/reference/apps-macos-*.txt 2>/dev/null | sort -V | tail -1`; \
+	 proof/records-host check proof "$${ref:--}" --expect-apps gates/corpus $${aref:+--apps-reference "$$aref" --apps-bars proof/apps-bars.txt}
 
 gates-host-test: gates/analyze proof/records-host test_menubar-host test_statusitems-host test_dock-host
 	@./test_menubar-host | tail -1; ./test_menubar-host >/dev/null

@@ -1,0 +1,5 @@
+# the driven bar (gates/README.md, "The apps reference"): the maintainer sets these;
+# today gates/README.md's example values
+margin 0.02
+noise 0.006
+ceiling light_area=0.05 low_contrast_text=0.10

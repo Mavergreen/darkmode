@@ -8,7 +8,9 @@ it says so.
 Files:
 - `proof/fixes.json`: the fix manifest.
 - `proof/apps/<bundle-id>.json`: one record per app or helper process.
-- `proof/records check <proof-dir> <reference-file>`: the gate (`make records-check`).
+- `proof/records check <proof-dir> <reference-file>|-`: the gate (`make records-check`). Without
+  the catalogue reference (`-`, or a file not there: `reference/ARTIFACTS.md`), catalogue entries go
+  unchecked and it says how to regenerate it.
 
 ## Finding kinds, what "the app" is, verdicts (verbatim from the design)
 
