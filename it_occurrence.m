@@ -486,6 +486,117 @@ int main(void) {
         [w close];
     }
     @autoreleasepool {
+        /* Messages' sign-in art: grey art in a white glow, made to engrave on
+           a light pane (dm.occurrence.image-art.v1, how "unglow"); and Internet
+           Accounts' provider logos, dark marks beside coloured ones, the image
+           on a child of the listed view (how "ink") */
+        NSImage *glow = [[NSImage alloc] initWithSize:NSMakeSize(60, 60)];
+        [glow lockFocus];
+        [[NSColor colorWithCalibratedWhite:1 alpha:0.35] set];
+        [[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(5, 5, 50, 50)] fill];
+        [[NSColor colorWithCalibratedWhite:0.6 alpha:1] set];
+        NSRectFillUsingOperation(NSMakeRect(20, 20, 20, 20), NSCompositeCopy);
+        [glow unlockFocus];
+        NSImage *logo = [[NSImage alloc] initWithSize:NSMakeSize(60, 60)];
+        [logo lockFocus];
+        [[NSColor colorWithCalibratedRed:0 green:0 blue:0 alpha:1] set]; NSRectFill(NSMakeRect(0, 0, 30, 60));
+        [[NSColor colorWithCalibratedRed:0 green:112/255.0 blue:197/255.0 alpha:1] set]; NSRectFill(NSMakeRect(30, 0, 30, 60));
+        [logo unlockFocus];
+        Class art = objc_allocateClassPair([NSView class], "ITArtView", 0), host = objc_allocateClassPair([NSView class], "ITLogoHost", 0),
+              liv = objc_allocateClassPair([NSImageView class], "ITLayerLogoView", 0);
+        objc_registerClassPair(art); objc_registerClassPair(host); objc_registerClassPair(liv);
+        ds_params_reset();
+        it_fixes("it_occurrence", @{ @"dm.occurrence.image-art.v1": @[ @{ @"class": @"ITArtView", @"how": @"unglow" },
+                                                                         @{ @"class": @"ITLogoHost", @"how": @"ink" },
+                                                                         @{ @"class": @"ITLayerLogoView", @"how": @"ink" },
+                                                                         @{ @"class": @"NoSuchView", @"how": @"ink" } ] });
+        ds_params_load();
+        ds_occurrence_install();
+        NSWindow *w = [[NSWindow alloc] initWithContentRect:NSMakeRect(300, 400, 240, 60) styleMask:NSBorderlessWindowMask
+                                                    backing:NSBackingStoreBuffered defer:NO];
+        [w setReleasedWhenClosed:NO];
+        [[w contentView] setWantsLayer:YES];
+        CGColorRef pane = CGColorCreateGenericGray(0.2, 1);
+        [[[w contentView] layer] setBackgroundColor:pane]; CGColorRelease(pane);
+        NSView *listed = [[art alloc] initWithFrame:NSMakeRect(0, 0, 60, 60)], *other = [[NSView alloc] initWithFrame:NSMakeRect(60, 0, 60, 60)];
+        NSView *lh = [[host alloc] initWithFrame:NSMakeRect(120, 0, 60, 60)], *mark = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 60, 60)];
+        [[w contentView] addSubview:lh]; [lh addSubview:mark];
+        for (NSView *v in @[ listed, other ]) { [v setWantsLayer:YES]; [[w contentView] addSubview:v]; }
+        [mark setWantsLayer:YES];
+        for (NSView *v in @[ listed, other ]) [[v layer] setContents:[glow layerContentsForContentsScale:[[v layer] contentsScale]]];
+        [[mark layer] setContents:[logo layerContentsForContentsScale:[[mark layer] contentsScale]]];
+        /* Internet Accounts' own: a layer-backed image view, listed */
+        NSImageView *iv = [[liv alloc] initWithFrame:NSMakeRect(180, 0, 60, 60)];
+        [iv setImageScaling:NSImageScaleAxesIndependently]; [iv setImage:logo]; [[w contentView] addSubview:iv];
+        [w orderFront:nil];
+        CGFloat (^at)(CGFloat) = ^CGFloat(CGFloat x) {
+            [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.4]];
+            NSBitmapImageRep *r = it_grab(w);
+            if (!r) return -1;
+            return lum([r colorAtX:(NSInteger)(x / 240 * r.pixelsWide) y:r.pixelsHigh / 2]); };
+        CGFloat blue = at(165), art0 = at(30);
+        printf("  inactive: glow %.2f art %.2f mark %.2f blue %.2f\n", at(8), at(30), at(135), blue);
+        expect("layer art, inactive: the glow shows on the dark pane", at(8) > 0.4);
+        expect("layer art, inactive: a dark mark is dark", at(135) >= 0 && at(135) < 0.1);
+        ds_set_active(1); ds_occurrence_apply();
+        printf("  active:   glow %.2f (pane %.2f) art %.2f mark %.2f blue %.2f, unlisted glow %.2f\n", at(8), at(2), at(30), at(135), at(165), at(68));
+        expect("layer art, active: the glow is gone (the pane shows)", at(2) >= 0 && fabs(at(8) - at(2)) < 0.03);
+        expect("layer art, active: ... the art is lifted, a little", at(30) > art0 + 0.03 && at(30) < art0 + 0.09);
+        expect("layer art, active: an unlisted view's glow stays", at(68) > 0.4);
+        expect("layer art, active: a dark mark is white", at(135) > 0.9);
+        expect("layer art, active: ... a coloured one is kept", fabs(at(165) - blue) < 0.05);
+        printf("  active:   a listed layer-backed image view's mark %.2f, its blue %.2f\n", at(195), at(225));
+        expect("layer art, active: a layer-backed image view's dark mark is white", at(195) > 0.9 && fabs(at(225) - blue) < 0.05);
+        ds_set_active(0); ds_occurrence_apply();
+        expect("layer art, inactive again: the glow, the dark mark", at(8) > 0.4 && at(135) >= 0 && at(135) < 0.1);
+        [w close];
+        /* Mail's account chooser: the same logos, drawn (IAClickableImageView,
+           not layer-backed) */
+        Class drawn = objc_allocateClassPair([NSImageView class], "ITDrawnLogoView", 0);
+        objc_registerClassPair(drawn);
+        ds_params_reset();
+        it_fixes("it_occurrence", @{ @"dm.occurrence.image-art.v1": @[ @{ @"class": @"ITDrawnLogoView", @"how": @"ink" } ] });
+        ds_params_load();
+        ds_occurrence_install();
+        NSWindow *dw = [[NSWindow alloc] initWithContentRect:NSMakeRect(300, 500, 120, 60) styleMask:NSBorderlessWindowMask
+                                                     backing:NSBackingStoreBuffered defer:NO];
+        [dw setReleasedWhenClosed:NO];
+        [dw setBackgroundColor:[NSColor colorWithCalibratedWhite:0.5 alpha:1]];
+        /* as Mail's: not scaled, at the left (its cell's image rect is the
+           whole view); a 20x20 logo in a 40x60 view, the rest clear */
+        NSImage *small = [[NSImage alloc] initWithSize:NSMakeSize(20, 20)];
+        [small lockFocus];
+        [[NSColor colorWithCalibratedRed:0 green:0 blue:0 alpha:1] set]; NSRectFill(NSMakeRect(0, 0, 10, 20));
+        [[NSColor colorWithCalibratedRed:0 green:112/255.0 blue:197/255.0 alpha:1] set]; NSRectFill(NSMakeRect(10, 0, 10, 20));
+        [small unlockFocus];
+        NSImageView *dl = [[drawn alloc] initWithFrame:NSMakeRect(0, 0, 40, 60)], *du = [[NSImageView alloc] initWithFrame:NSMakeRect(60, 0, 40, 60)];
+        for (NSImageView *v in @[ dl, du ]) {
+            [v setImageScaling:NSImageScaleNone]; [v setImageAlignment:NSImageAlignLeft]; [v setImage:small]; [[dw contentView] addSubview:v]; }
+        CGFloat (^row)(CGFloat, CGFloat) = ^CGFloat(CGFloat x, CGFloat y) {
+            NSBitmapImageRep *r = it_grab(dw);
+            return r ? lum([r colorAtX:(NSInteger)(x / 120 * r.pixelsWide) y:(NSInteger)(y / 60 * r.pixelsHigh)]) : -1; };
+        [dw orderFront:nil];
+        CGFloat (^dat)(CGFloat) = ^CGFloat(CGFloat x) {
+            [[dw contentView] setNeedsDisplay:YES];
+            [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.4]];
+            NSBitmapImageRep *r = it_grab(dw);
+            if (!r) return -1;
+            return lum([r colorAtX:(NSInteger)(x / 120 * r.pixelsWide) y:r.pixelsHigh / 2]); };
+        CGFloat dblue = dat(15);
+        expect("drawn art, inactive: a dark mark is dark", dat(5) >= 0 && dat(5) < 0.1);
+        ds_set_active(1); ds_occurrence_apply();
+        printf("  drawn, active: mark %.2f blue %.2f (was %.2f), unlisted mark %.2f\n", dat(5), dat(15), dblue, dat(65));
+        expect("drawn art, active: a dark mark is white", dat(5) > 0.9);
+        expect("drawn art, active: ... a coloured one is kept", fabs(dat(15) - dblue) < 0.05);
+        expect("drawn art, active: an unlisted view's stays dark", dat(65) >= 0 && dat(65) < 0.1);
+        CGFloat bg = row(110, 30);
+        printf("  drawn, active: above the logo %.2f, right of it %.2f (the window %.2f)\n", row(5, 10), row(30, 30), bg);
+        expect("drawn art, active: ... its own size, where the view puts it", fabs(row(5, 10) - bg) < 0.05 && fabs(row(30, 30) - bg) < 0.05);
+        ds_set_active(0); ds_occurrence_apply();
+        expect("drawn art, inactive again: the dark mark", dat(5) >= 0 && dat(5) < 0.1);
+        [dw close];
+    }
+    @autoreleasepool {
         /* Reminders' headings: the same text several times, white highlights
            round one that masks the colour's gradient */
         Class lpc = objc_allocateClassPair([NSView class], "ITLetterpressView", 0);

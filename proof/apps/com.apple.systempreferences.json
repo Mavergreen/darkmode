@@ -16,6 +16,12 @@
    {
     "class": "AppleSound_ClickableImage"
    }
+  ],
+  "dm.occurrence.image-art.v1": [
+   {
+    "class": "IANoHitImageView",
+    "how": "ink"
+   }
   ]
  },
  "findings": [],

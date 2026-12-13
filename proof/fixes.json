@@ -389,6 +389,19 @@
    "module": "ds_occurrence.c"
   },
   {
+   "id": "dm.occurrence.image-art.v1",
+   "kinds": [
+    "draw.custom"
+   ],
+   "scope": "app",
+   "params": [
+    "class",
+    "how"
+   ],
+   "catalogue": [],
+   "module": "ds_occurrence.c"
+  },
+  {
    "id": "dm.occurrence.letterpress.v1",
    "kinds": [
     "draw.custom"

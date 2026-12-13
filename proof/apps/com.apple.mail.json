@@ -17,6 +17,12 @@
     "sentinel": "RichMessageListSortView",
     "role": "adaptive"
    }
+  ],
+  "dm.occurrence.image-art.v1": [
+   {
+    "class": "IAClickableImageView",
+    "how": "ink"
+   }
   ]
  },
  "findings": [],

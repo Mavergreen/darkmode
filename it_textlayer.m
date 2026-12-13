@@ -50,6 +50,31 @@ static int light_neutral(NSWindow *w, NSTextField *f) {
 
 static void settle(void) { [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.5]]; }
 
+/* the brightest grey in a band of a view's left 100 points, from top to
+   bottom points below its top edge */
+static CGFloat band_max(NSWindow *w, NSView *v, CGFloat top, CGFloat bottom) {
+    NSBitmapImageRep *r = it_grab(w);
+    if (!r) { g_fail = 1; return -1; }
+    CGFloat k = r.pixelsWide / NSWidth([[w contentView] bounds]);
+    NSRect fr = [v convertRect:v.bounds toView:nil];
+    CGFloat hi = 0;
+    for (NSInteger y = (NSInteger)((NSMaxY(fr) - bottom) * k); y < (NSInteger)((NSMaxY(fr) - top) * k); y++)
+        for (NSInteger x = (NSInteger)((NSMinX(fr) + 4) * k); x < (NSInteger)((NSMinX(fr) + 100) * k); x++) {
+            NSColor *c = [[r colorAtX:x y:r.pixelsHigh - 1 - y] colorUsingColorSpaceName:NSDeviceRGBColorSpace];
+            CGFloat l = (c.redComponent + c.greenComponent + c.blueComponent) / 3;
+            if (l > hi) hi = l;
+        }
+    return hi;
+}
+
+/* Messages' SOStaticImageView: shows its _image as its layer's contents */
+static BOOL so_wants(id s, SEL c) { (void)s; (void)c; return YES; }
+static void so_update(id s, SEL c) {
+    (void)c;
+    NSImage *img = object_getIvar(s, class_getInstanceVariable(object_getClass(s), "_image"));
+    [[s layer] setContents:img];
+}
+
 /* as on screen: the field's background (at its right, past the text), and
    the darkest and brightest grey over its text (its left) */
 static void shot(NSWindow *w, NSTextField *f, CGFloat *bg, CGFloat *lo, CGFloat *hi) {
@@ -80,12 +105,19 @@ int main(int argc, char **argv) { @autoreleasepool {
     class_addMethod(smoothed, @selector(fontSmoothingBackgroundColor), (IMP)smooth_white, "@16@0:8");
     class_addMethod(smoothed, @selector(backgroundColorForFontSmoothing), (IMP)smooth_white, "@16@0:8");
     objc_registerClassPair(smoothed);
+    Class so = objc_allocateClassPair([NSView class], "SOStaticImageView", 0);
+    class_addIvar(so, "_image", sizeof(id), log2(sizeof(id)), "@\"NSImage\"");
+    class_addMethod(so, @selector(wantsUpdateLayer), (IMP)so_wants, "c16@0:8");
+    class_addMethod(so, @selector(updateLayer), (IMP)so_update, "v16@0:8");
+    objc_registerClassPair(so);
     /* Calendar's record's rows; the smoothed field's stand-in is named only
        here, so only the records can hook it */
     it_fixes("it_textlayer", @{
         @"dm.layerbg.prefix.v2": @[ @{ @"prefix": @"CalUI", @"sentinel": @"CalUILayerBackedView", @"role": @"adaptive" } ],
         @"dm.appviews.smoothing.v1": @[ @{ @"class": @"NoSuchField", @"role": @"adaptive" },
-                                        @{ @"class": @"CalUIITSmoothedField", @"role": @"adaptive" } ] });
+                                        @{ @"class": @"CalUIITSmoothedField", @"role": @"adaptive" } ],
+        /* and Messages' */
+        @"dm.occurrence.static-image.v1": @[] });
     const char *lib = argc > 1 ? argv[1] : "./darkmode.dylib";
     void *h = dlopen(lib, RTLD_NOW);
     if (!h) { printf("dlopen %s: %s\nTEXTLAYER FAIL\n", lib, dlerror()); return 1; }
@@ -137,6 +169,41 @@ int main(int argc, char **argv) { @autoreleasepool {
     [pane addSubview:ma];
     [[w contentView] addSubview:pane];
     [w orderFront:nil];
+    /* Messages' sign-in: a light pane that is its static image view's own
+       picture (darkened while dark), and on it a layer-backed label in a
+       literal dark grey, engraved: a white shadow, here 16 points below so
+       it can be told from the text */
+    NSWindow *sw = [[NSWindow alloc] initWithContentRect:NSMakeRect(200, 460, 240, 80)
+                                               styleMask:NSBorderlessWindowMask backing:NSBackingStoreBuffered defer:NO];
+    [sw setReleasedWhenClosed:NO];
+    [[sw contentView] setWantsLayer:YES];
+    NSView *signin = [[so alloc] initWithFrame:NSMakeRect(0, 0, 240, 80)];
+    [signin setWantsLayer:YES];
+    [signin setLayerContentsRedrawPolicy:NSViewLayerContentsRedrawNever];
+    NSImage *paneimg = [[NSImage alloc] initWithSize:NSMakeSize(240, 80)];
+    [paneimg lockFocus]; [[NSColor colorWithSRGBRed:0.93 green:0.93 blue:0.93 alpha:1] set]; NSRectFill(NSMakeRect(0, 0, 240, 80)); [paneimg unlockFocus];
+    object_setIvar(signin, class_getInstanceVariable(so, "_image"), paneimg);
+    NSShadow *engrave = [[NSShadow alloc] init];
+    engrave.shadowColor = [NSColor colorWithSRGBRed:1 green:1 blue:1 alpha:1];
+    engrave.shadowOffset = NSMakeSize(0, -16); engrave.shadowBlurRadius = 0;
+    NSTextField *sl = [[NSTextField alloc] initWithFrame:NSMakeRect(4, 10, 110, 60)];
+    sl.bezeled = NO; sl.editable = NO; sl.drawsBackground = NO;
+    sl.attributedStringValue = [[NSAttributedString alloc] initWithString:@"MMM" attributes:@{
+        NSFontAttributeName: [NSFont boldSystemFontOfSize:24],
+        NSForegroundColorAttributeName: [NSColor colorWithSRGBRed:0.42 green:0.42 blue:0.42 alpha:1],
+        NSShadowAttributeName: engrave }];
+    [signin addSubview:sl];
+    /* and Messages' "Not Now": a borderless button's own title, the same
+       engraved blue-grey, drawn by its cell on the pane */
+    NSButton *nn = [[NSButton alloc] initWithFrame:NSMakeRect(120, 10, 110, 40)];
+    nn.bordered = NO;
+    nn.attributedTitle = [[NSAttributedString alloc] initWithString:@"MMM" attributes:@{
+        NSFontAttributeName: [NSFont boldSystemFontOfSize:20],
+        NSForegroundColorAttributeName: [NSColor colorWithSRGBRed:0.36 green:0.40 blue:0.51 alpha:1],
+        NSShadowAttributeName: engrave }];
+    [signin addSubview:nn];
+    [[sw contentView] addSubview:signin];
+    [sw orderFront:nil];
     /* not layer-backed: a label over the app's own white */
     NSWindow *pw = [[NSWindow alloc] initWithContentRect:NSMakeRect(460, 200, 240, 80)
                                                styleMask:NSBorderlessWindowMask backing:NSBackingStoreBuffered defer:NO];
@@ -156,6 +223,9 @@ int main(int argc, char **argv) { @autoreleasepool {
     shot(w, f, &bg, &lo, &hi);
     printf("  light: background %.2f, text darkest %.2f\n", bg, lo);
     expect("light: the field is white with dark text", bg > 0.95 && lo < 0.3);
+    {   CGFloat engraving = band_max(sw, sl, 30, 40);
+        printf("  light: under Messages' engraved label %.2f\n", engraving);
+        expect("light: Messages' label is engraved (white below it, on its 0.93 pane)", engraving > 0.98); }
     act(); settle();
     shot(w, f, &bg, &lo, &hi);
     printf("  dark:  background %.2f, text brightest %.2f\n", bg, hi);
@@ -190,6 +260,16 @@ int main(int argc, char **argv) { @autoreleasepool {
         }
         printf("  dark:  weekday label's background %.3f, its header %.3f\n", dbg, hbg);
         expect("dark: a label in Calendar's view shows its container, no box", hbg >= 0 && hbg < 0.3 && fabs(dbg - hbg) < 0.02);
+    }
+    {   [signin setNeedsDisplay:YES]; [signin updateLayer]; settle();   /* as ds_occurrence_apply asks, after a switch */
+        CGFloat pane = band_max(sw, signin, 2, 6), text = band_max(sw, sl, 6, 18), engraving = band_max(sw, sl, 30, 40);
+        printf("  dark:  Messages' pane %.2f, its label's text brightest %.2f, below it %.2f\n", pane, text, engraving);
+        expect("dark: Messages' pane is dark", pane < 0.3);
+        expect("dark: ... its engraved label's text is light", text > 0.7);
+        expect("dark: ... with no light engraving under it", engraving < 0.4);
+        CGFloat title = band_max(sw, nn, 4, 26);
+        printf("  dark:  its button's own title brightest %.2f\n", title);
+        expect("dark: ... a button's own title on it is light", title > 0.7);
     }
     shot(w, ma, &bg, &lo, &hi);
     printf("  dark:  layer-backed label on the app's own %.2f, text darkest %.2f\n", bg, lo);

@@ -6,7 +6,13 @@
  "proven": null,
  "analyzer": null,
  "fixes": {
-  "dm.occurrence.static-image.v1": []
+  "dm.occurrence.static-image.v1": [],
+  "dm.occurrence.image-art.v1": [
+   {
+    "class": "NSImageView",
+    "how": "unglow"
+   }
+  ]
  },
  "findings": [],
  "driven": null,

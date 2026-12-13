@@ -21,7 +21,7 @@ static CGColorRef imp_grid(id self, SEL _cmd);
 
 /* every pixel of an RGBA premultiplied bitmap: lightness inverted, hue and
    alpha kept */
-static void remap_pixels(CGContextRef bc, size_t n) {
+static int remap_pixels(CGContextRef bc, size_t n) {
     unsigned char *p = CGBitmapContextGetData(bc);
     for (size_t i = 0; p && i < n; i++, p += 4) {
         if (!p[3]) continue;
@@ -34,6 +34,69 @@ static void remap_pixels(CGContextRef bc, size_t n) {
             p[k] = (unsigned char)(v * a * 255.0 + 0.5);
         }
     }
+    return 1;
+}
+
+/* Art in a glow (Messages' sign-in: grey art, opaque, in white at alpha 0.4
+   and under, to engrave on its light pane): the white taken out, the art
+   lifted 15% toward white, as Mojave draws it on a dark pane (171,176,190 to
+   10.9's 153,160,179). A translucent pixel is art over white: with alpha a,
+   premultiplied lightness P and the art's own lightness C (its opaque pixels'
+   mean), the art's share is (a - P) / (1 - C). Not a glow (under a tenth of
+   its pixels translucent near-white): left alone, 0. */
+static int unglow_pixels(CGContextRef bc, size_t n) {
+    unsigned char *p = CGBitmapContextGetData(bc);
+    if (!p) return 0;
+    size_t seen = 0, glow = 0, solid = 0; double csum = 0;
+    for (size_t i = 0; i < n; i++) {
+        unsigned char *q = p + 4 * i;
+        if (!q[3]) continue;
+        seen++;
+        double l = (q[0] + q[1] + q[2]) / 3.0;
+        if (q[3] >= 250) { solid++; csum += l / q[3]; }
+        else if (q[3] <= 128 && l > 0.9 * q[3]) glow++;
+    }
+    if (!solid || glow * 10 < seen) return 0;
+    double c = csum / solid;
+    if (c > 0.95) return 0;
+    for (size_t i = 0; i < n; i++) {
+        unsigned char *q = p + 4 * i;
+        if (!q[3]) continue;
+        double a = q[3] / 255.0, k = a;
+        if (q[3] < 250) {
+            double l = (q[0] + q[1] + q[2]) / 3.0 / 255.0;
+            k = (a - l) / (1 - c);
+            k = k < 0 ? 0 : k > a ? a : k;
+        }
+        for (int j = 0; j < 3; j++) {
+            double v = q[j] / 255.0 - (a - k);
+            v = v < 0 ? 0 : v > k ? k : v;
+            v += 0.15 * (k - v);
+            q[j] = (unsigned char)(v * 255.0 + 0.5);
+        }
+        q[3] = (unsigned char)(k * 255.0 + 0.5);
+    }
+    return 1;
+}
+
+/* Marks in a logo (Internet Accounts' providers): a dark one white, as
+   Mojave's own logos are (Aol., YAHOO!, iCloud's name), the coloured ones
+   kept. By luminance (Rec. 709), not lightness: Yahoo's purple (at most 0.14)
+   goes, Google's darkest green (0.27), Facebook's blue (0.33), Exchange's
+   (0.37) stay. White at 0.21 and under, ramped to none at 0.26. */
+static int ink_pixels(CGContextRef bc, size_t n) {
+    unsigned char *p = CGBitmapContextGetData(bc);
+    int changed = 0;
+    for (size_t i = 0; p && i < n; i++, p += 4) {
+        if (!p[3]) continue;
+        double y = (0.2126 * p[0] + 0.7152 * p[1] + 0.0722 * p[2]) / p[3];
+        double t = (0.26 - y) / 0.05;
+        if (t <= 0) continue;
+        if (t > 1) t = 1;
+        for (int k = 0; k < 3; k++) p[k] = (unsigned char)(p[k] + t * (p[3] - p[k]) + 0.5);
+        changed = 1;
+    }
+    return changed;
 }
 
 /* Dark copies are of a subclass of NSImage that hands any message it does
@@ -69,8 +132,9 @@ static Class copy_class(void) {
 }
 
 /* The tile with each pixel's lightness inverted (hue and alpha kept), as a
-   new NSImage of the same size in points; NULL if it cannot be read. */
-static id dark_copy(id img) {
+   new NSImage of the same size in points; NULL if it cannot be read. Or
+   with another of the transforms above: NULL too if it leaves it alone. */
+static id recolor_copy(id img, int (*fn)(CGContextRef, size_t)) {
     void *cg = MSG(void *, id, SEL, void *, id, id)(img, sel_registerName("CGImageForProposedRect:context:hints:"), 0, (id)0, (id)0);
     if (!cg) return (id)0;
     size_t w = CGImageGetWidth((CGImageRef)cg), h = CGImageGetHeight((CGImageRef)cg);
@@ -80,7 +144,7 @@ static id dark_copy(id img) {
     CGColorSpaceRelease(sp);
     if (!bc) return (id)0;
     CGContextDrawImage(bc, CGRectMake(0, 0, w, h), (CGImageRef)cg);
-    remap_pixels(bc, w * h);
+    if (!fn(bc, w * h)) { CGContextRelease(bc); return (id)0; }
     CGImageRef out = CGBitmapContextCreateImage(bc);
     CGContextRelease(bc);
     if (!out) return (id)0;
@@ -91,6 +155,7 @@ static id dark_copy(id img) {
     if (d) objc_setAssociatedObject(d, &k_own, img, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     return d;   /* +1 */
 }
+static id dark_copy(id img) { return recolor_copy(img, remap_pixels); }
 
 /* While active, the dark copy of a tile the app was handed (made once,
    kept on the tile); else the tile itself. */
@@ -137,6 +202,7 @@ static void twin_apply_all(void);
 #define DRAWN_FIX "dm.occurrence.drawn-images.v2"   /* rows {class} */
 #define DIR_FIX "dm.occurrence.image-draw.v1"   /* rows {class, selector, within} */
 #define LAYERIMG_FIX "dm.occurrence.layer-image.v1" /* rows {class} */
+#define ART_FIX "dm.occurrence.image-art.v1"   /* rows {class, how} */
 #define IMGVIEW_FIX "dm.occurrence.image-view.v1"   /* rows {class} */
 /* Each installed only in an app whose record lists it: Messages' light
    static images (dm.occurrence.static-image.v1), and Calendar's own drawing,
@@ -147,7 +213,7 @@ void ds_occurrence_install(void) {
     if (ds_params_rows(IMGVIEW_FIX)) install_imageviews();
     if (ds_params_rows(DRAWN_FIX)) install_drawn();
     if (ds_params_rows(DIR_FIX)) install_dir();
-    if (ds_params_rows(LAYERIMG_FIX)) install_layerimg();
+    if (ds_params_rows(LAYERIMG_FIX) || ds_params_rows(ART_FIX)) install_layerimg();
     if (ds_params_rows(LETTERPRESS_FIX)) install_letterpress();
     if (ds_params_rows(TWIN_FIX)) install_twin();
     if (!ds_params_has("dm.occurrence.calendar.v1")) return;
@@ -287,6 +353,18 @@ static void imp_so_update(id self, SEL _cmd) {
     if (dark && dark != own) object_setIvar(self, g_so_iv, dark);
     ((void (*)(id, SEL))g_so_orig)(self, _cmd);
     if (dark && dark != own) object_setIvar(self, g_so_iv, own);
+}
+int ds_occurrence_inside_darkened(id view) {
+    if (!g_so_orig || !ds_is_active()) return 0;
+    Class so = objc_getClass("SOStaticImageView");
+    for (id v = view; v; v = MSG(id, id, SEL)(v, sel_registerName("superview")))
+        if (MSG(signed char, id, SEL, Class)(v, sel_registerName("isKindOfClass:"), so)) {
+            /* its own light picture, or (while its updateLayer runs) the
+               dark copy standing in for it */
+            id img = object_getIvar(v, g_so_iv);
+            if (img && (objc_getAssociatedObject(img, &k_own) || mostly_light(img))) return 1;
+        }
+    return 0;
 }
 static void install_so(void) {
     if (g_so_orig) return;
@@ -572,53 +650,94 @@ static void install_dir(void) {
    image renders as its lightness-inverted copy (darkened(), made once and
    kept on the image). The app's image never changes. A switch sets each
    listed view's contents again (ds_occurrence_apply), so Core Animation
-   asks for the render value anew. */
-static struct { const char *cls; } g_li[DS_FIX_ROWS];
+   asks for the render value anew.
+   Fix dm.occurrence.image-art.v1, rows {class, how}, the same with another
+   transform: how "unglow" (unglow_pixels: Messages' sign-in art, plain
+   NSImageViews) or "ink" (ink_pixels: Internet Accounts' provider logos,
+   IANoHitImageView). Its rows match the layer of a listed view's child too:
+   a layer-backed image view of 10.9 may show its image on a subview's. An
+   image view that is not layer-backed draws its image: its cell does that,
+   below (install_artcells). */
+/* How a view's image is recoloured: image-view.v1 and layer-image.v1 invert
+   it; image-art.v1 rows say "unglow" or "ink". */
+enum { LI_INVERT = 1, LI_UNGLOW, LI_INK };
+static int art_how(const char *h) { return !h ? 0 : !strcmp(h, "unglow") ? LI_UNGLOW : !strcmp(h, "ink") ? LI_INK : 0; }
+/* the image as image-art.v1 shows it: its unglowed or inked copy, made once
+   and kept on the image (and the copy keeps the image: kept for good, as
+   darkened()'s); the image itself when the transform leaves it alone */
+static char k_art[2];
+static id art_image(id img, int how) {
+    char *key = &k_art[how == LI_INK];
+    id c = objc_getAssociatedObject(img, key);
+    if (c) return c == (id)kCFNull ? img : c;
+    c = recolor_copy(img, how == LI_INK ? ink_pixels : unglow_pixels);   /* +1 */
+    objc_setAssociatedObject(img, key, c ? c : (id)kCFNull, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    if (c) MSG(void, id, SEL)(c, sel_registerName("release"));
+    return c ? c : img;
+}
+
+static struct { const char *cls; int how; } g_li[2 * DS_FIX_ROWS];
 static unsigned NLI;
 static IMP g_li_set, g_li_render;
 static Ivar g_li_image, g_li_scale;
 static char k_li_mark, k_li_dark;
 static int li_listed(id v) {
+    id up = v ? MSG(id, id, SEL)(v, sel_registerName("superview")) : (id)0;
     for (unsigned i = 0; v && i < NLI; i++) {
         Class c = objc_getClass(g_li[i].cls);
-        if (c && MSG(signed char, id, SEL, Class)(v, sel_registerName("isKindOfClass:"), c)) return 1;
+        if (c && MSG(signed char, id, SEL, Class)(v, sel_registerName("isKindOfClass:"), c)) return g_li[i].how;
+        if (c && up && g_li[i].how != LI_INVERT && MSG(signed char, id, SEL, Class)(up, sel_registerName("isKindOfClass:"), c)) return g_li[i].how;
     }
     return 0;
+}
+/* the mark on an image: how, as a constant string (assigned, never freed) */
+static id li_mark_for(int how) {
+    return how == LI_UNGLOW ? (id)CFSTR("unglow") : how == LI_INK ? (id)CFSTR("ink") : how ? (id)CFSTR("invert") : (id)0;
 }
 static void imp_li_set(id self, SEL _cmd, id contents) {
     Class k = objc_getClass("_NSImageLayerContents");
     if (contents && k && object_getClass(contents) == k) {
         id d = MSG(id, id, SEL)(self, sel_registerName("delegate"));
         id img = object_getIvar(contents, g_li_image);
-        if (img && li_listed(d)) objc_setAssociatedObject(img, &k_li_mark, (id)kCFBooleanTrue, OBJC_ASSOCIATION_ASSIGN);
+        int how = img ? li_listed(d) : 0;
+        if (how) objc_setAssociatedObject(img, &k_li_mark, li_mark_for(how), OBJC_ASSOCIATION_ASSIGN);
     }
     ((void (*)(id, SEL, id))g_li_set)(self, _cmd, contents);
 }
 static void *imp_li_render(id self, SEL _cmd) {
     id img = ds_is_active() ? object_getIvar(self, g_li_image) : (id)0;
-    if (img && objc_getAssociatedObject(img, &k_li_mark)) {
+    id mark = img ? objc_getAssociatedObject(img, &k_li_mark) : (id)0;
+    if (mark) {
         id twin = objc_getAssociatedObject(self, &k_li_dark);
         if (!twin) {
-            id dark = darkened(img);
+            id dark = mark == li_mark_for(LI_INVERT) ? darkened(img) : art_image(img, mark == li_mark_for(LI_UNGLOW) ? LI_UNGLOW : LI_INK);
             double scale = *(double *)((char *)self + ivar_getOffset(g_li_scale));
             twin = dark != img ? MSG(id, id, SEL, id, double)(MSG(id, Class, SEL)(object_getClass(self), sel_registerName("alloc")),
                                                           sel_registerName("initWithImage:scaleFactor:"), dark, scale) : (id)0;
             if (twin) {
                 objc_setAssociatedObject(self, &k_li_dark, twin, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
                 MSG(void, id, SEL)(twin, sel_registerName("release"));
-            }
+            } else if (mark != li_mark_for(LI_INVERT))   /* nothing to change: not looked at again */
+                objc_setAssociatedObject(self, &k_li_dark, twin = (id)kCFNull, OBJC_ASSOCIATION_ASSIGN);
         }
-        if (twin) return ((void *(*)(id, SEL))g_li_render)(twin, _cmd);
+        if (twin && twin != (id)kCFNull) return ((void *(*)(id, SEL))g_li_render)(twin, _cmd);
     }
     return ((void *(*)(id, SEL))g_li_render)(self, _cmd);
 }
-static void install_layerimg(void) {
-    for (unsigned i = 0; i < ds_params_rows(LAYERIMG_FIX) && NLI < DS_FIX_ROWS; i++) {
-        const char *c = ds_params_get(LAYERIMG_FIX, i, "class");
+static void li_add(const char *fix, int how_default) {
+    for (unsigned i = 0; i < ds_params_rows(fix) && NLI < 2 * DS_FIX_ROWS; i++) {
+        const char *c = ds_params_get(fix, i, "class");
+        int how = how_default ? how_default : art_how(ds_params_get(fix, i, "how"));
         unsigned k;
         for (k = 0; k < NLI && strcmp(g_li[k].cls, c ? c : ""); k++) {}
-        if (c && k == NLI) g_li[NLI++].cls = c;
+        if (c && how && k == NLI) { g_li[NLI].cls = c; g_li[NLI++].how = how; }
     }
+}
+static void install_artcells(void);
+static void install_layerimg(void) {
+    li_add(LAYERIMG_FIX, LI_INVERT);
+    li_add(ART_FIX, 0);
+    if (ds_params_rows(ART_FIX)) install_artcells();
     if (g_li_set) return;
     Class k = objc_getClass("_NSImageLayerContents"), l = objc_getClass("CALayer");
     Method r = k ? class_getInstanceMethod(k, sel_registerName("CA_copyRenderValue")) : 0,
@@ -629,6 +748,59 @@ static void install_layerimg(void) {
         || strcmp(method_getTypeEncoding(s), "v24@0:8@16") != 0 || strcmp(ivar_getTypeEncoding(g_li_scale), "d") != 0) return;
     g_li_render = method_setImplementation(r, (IMP)imp_li_render);
     g_li_set = method_setImplementation(s, (IMP)imp_li_set);
+}
+
+/* Where an image view's cell puts its image. -imageRectForBounds: may be the
+   cell's whole frame (Mail's account logos, unscaled at the left of a 156x42
+   view: the frame, for an image of 121x27), so the image's own size is scaled
+   as the cell says (-imageScaling) and placed by -imageAlignment. */
+static DSRect_ image_rect(id view, id cell, id img, DSRect_ b) {
+    DSRect_ ir = { 0, 0, 0, 0 };
+    ((void (*)(DSRect_ *, id, SEL, DSRect_))objc_msgSend_stret)(&ir, cell, sel_registerName("imageRectForBounds:"), b);
+    DSSize sz = MSG(DSSize, id, SEL)(img, sel_registerName("size"));
+    unsigned long scaling = MSG(unsigned long, id, SEL)(cell, sel_registerName("imageScaling")),
+                  align = MSG(unsigned long, id, SEL)(cell, sel_registerName("imageAlignment"));
+    if (sz.w <= 0 || sz.h <= 0 || scaling == 1 /* NSImageScaleAxesIndependently */) return ir;
+    CGFloat fit = ir.w / sz.w < ir.h / sz.h ? ir.w / sz.w : ir.h / sz.h, k = 1;
+    if (scaling == 0 /* ProportionallyDown */) k = fit < 1 ? fit : 1;
+    else if (scaling == 3 /* ProportionallyUpOrDown */) k = fit;
+    DSRect_ o = { 0, 0, sz.w * k, sz.h * k };
+    int left = align == 2 || align == 4 || align == 6, right = align == 3 || align == 7 || align == 8,
+        top = align == 1 || align == 2 || align == 3, bottom = align == 5 || align == 6 || align == 7;
+    int flipped = MSG(signed char, id, SEL)(view, sel_registerName("isFlipped"));
+    o.x = left ? ir.x : right ? ir.x + ir.w - o.w : ir.x + (ir.w - o.w) / 2;
+    o.y = (top && flipped) || (bottom && !flipped) ? ir.y : (top || bottom) ? ir.y + ir.h - o.h : ir.y + (ir.h - o.h) / 2;
+    return o;
+}
+/* Fix dm.occurrence.image-art.v1 (above) for an image view that draws its
+   image (Mail's account chooser, IAClickableImageView: not layer-backed):
+   -[NSImageCell drawInteriorWithFrame:inView:], while active and in a listed
+   view, draws the image's unglowed or inked copy where the cell would put the
+   image. The cell, not the view's -drawRect:: a view class given a -drawRect:
+   of its own stops showing its image through a layer (Internet Accounts'
+   IANoHitImageView did), and the layer path is the one that does those. */
+static IMP g_art_cell;
+#define ART_CELL_ENC "v56@0:8{CGRect={CGPoint=dd}{CGSize=dd}}16@48"
+static void imp_art_cell(id self, SEL _cmd, DSRect_ frame, id view) {
+    int how = ds_is_active() && view ? li_listed(view) : 0;
+    id img = how && how != LI_INVERT ? MSG(id, id, SEL)(self, sel_registerName("image")) : (id)0;
+    id art = img ? art_image(img, how) : (id)0;
+    if (art && art != img) {
+        DSRect_ ir = image_rect(view, self, art, frame), zero = { 0, 0, 0, 0 };
+        MSG(void, id, SEL, DSRect_, DSRect_, unsigned long, CGFloat, signed char, id)(art,
+            sel_registerName("drawInRect:fromRect:operation:fraction:respectFlipped:hints:"), ir, zero, 2 /* source over */, 1.0, 1, (id)0);
+        return;
+    }
+    ((void (*)(id, SEL, DSRect_, id))g_art_cell)(self, _cmd, frame, view);
+}
+static void install_artcells(void) {
+    if (g_art_cell) return;
+    Class c = objc_getClass("NSImageCell");
+    Method m = c ? class_getInstanceMethod(c, sel_registerName("drawInteriorWithFrame:inView:")) : 0;
+    if (!m || strcmp(method_getTypeEncoding(m), ART_CELL_ENC) != 0) return;
+    g_art_cell = method_getImplementation(m);
+    if (!class_addMethod(c, method_getName(m), (IMP)imp_art_cell, ART_CELL_ENC))
+        method_setImplementation(m, (IMP)imp_art_cell);
 }
 /* a switch: each listed view's layer contents set again (marked anew) */
 static void li_reset(id v) {

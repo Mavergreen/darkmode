@@ -4,6 +4,7 @@
 #include "ds_syscolor.h"   /* ds_syscolor_resolving */
 #include "ds_fieldcell.h"  /* ds_fieldcell_on_literal_white */
 #include "ds_layerbg.h"    /* ds_layerbg_inside */
+#include "ds_occurrence.h" /* ds_occurrence_inside_darkened */
 #include "ds_palette.h"    /* ds_col_control */
 #include "ds_color.h"      /* ds_color */
 #include "ds_params.h"     /* this app's rows */
@@ -518,6 +519,30 @@ static id lighten_attr(id as, id dflt) {
         }
         i = r.loc + r.len > i ? r.loc + r.len : i + 1;
     }
+    /* and a light shadow turns dark: under dark text on a light pane it is
+       the engraving (Messages' sign-in, white 1 point below), under the text
+       lightened a halo. Darkened, not dropped: a text field with no shadow
+       draws its text smoothed against its background through another path,
+       one that ignores this string (Messages' "Not Now" came out dark). */
+    id skey = (id)CFSTR("NSShadow");   /* NSShadowAttributeName */
+    for (unsigned long i = 0; i < len; ) {
+        NSRange_ r = { i, 1 };
+        id sh = MSG(id, id, SEL, id, unsigned long, NSRange_ *)(as,
+                    sel_registerName("attribute:atIndex:effectiveRange:"), skey, i, &r);
+        if (r.len == 0) r.len = 1;
+        id sc = sh ? MSG(id, id, SEL)(sh, sel_registerName("shadowColor")) : (id)0;
+        id rgb = sc ? MSG(id, id, SEL, id)(sc, sel_registerName("colorUsingColorSpaceName:"), (id)CFSTR("NSCalibratedRGBColorSpace")) : (id)0;
+        if (rgb && (MSG(CGFloat, id, SEL)(rgb, sel_registerName("redComponent")) + MSG(CGFloat, id, SEL)(rgb, sel_registerName("greenComponent"))
+                    + MSG(CGFloat, id, SEL)(rgb, sel_registerName("blueComponent"))) / 3 > 0.5) {
+            if (!copy) copy = MSG(id, id, SEL)(MSG(id, id, SEL)(as, sel_registerName("mutableCopy")), sel_registerName("autorelease"));
+            id dsh = MSG(id, id, SEL)(MSG(id, id, SEL)(sh, sel_registerName("copy")), sel_registerName("autorelease"));
+            id black = MSG(id, Class, SEL, CGFloat, CGFloat)(objc_getClass("NSColor"), sel_registerName("colorWithCalibratedWhite:alpha:"),
+                                                            0, MSG(CGFloat, id, SEL)(rgb, sel_registerName("alphaComponent")));
+            MSG(void, id, SEL, id)(dsh, sel_registerName("setShadowColor:"), black);
+            MSG(void, id, SEL, id, id, NSRange_)(copy, sel_registerName("addAttribute:value:range:"), skey, dsh, r);
+        }
+        i = r.loc + r.len > i ? r.loc + r.len : i + 1;
+    }
     return copy ? copy : as;
 }
 
@@ -558,13 +583,29 @@ static id whiten_attr(id as) {
     return copy ? copy : as;
 }
 
+/* inside a surface ds_layerbg darkens, or on Messages' pane, its own
+   picture darkened (ds_occurrence) */
+static int on_dark_surface(id view) { return ds_layerbg_inside(view) || ds_occurrence_inside_darkened(view); }
+
+/* A button's own title, drawn by its cell, on a dark surface (Messages'
+   "Not Now" and "Sign In": a blue-grey 0.4 engraved white, from
+   +[SetupViewController buttonTitleAttributes]): lightened, its light
+   engraving dropped, as a label there is. Native buttons title light. */
+typedef struct { CGFloat x, y, w, h; } DSTitleRect_;
+#define DRAWTITLE_ENC "{CGRect={CGPoint=dd}{CGSize=dd}}64@0:8@16{CGRect={CGPoint=dd}{CGSize=dd}}24@56"
+static IMP g_btn_title;
+static DSTitleRect_ imp_btn_title(id self, SEL _cmd, id title, DSTitleRect_ frame, id view) {
+    if (title && ds_is_active() && on_dark_surface(view)) title = lighten_attr(title, 0);
+    return ((DSTitleRect_ (*)(id, SEL, id, DSTitleRect_, id))g_btn_title)(self, _cmd, title, frame, view);
+}
+
 static IMP g_cell_attr;
 static id imp_cell_attr(id self, SEL _cmd) {
     id as = ((id (*)(id, SEL))g_cell_attr)(self, _cmd);
     if (!as) return as;
     id cv = MSG(id, id, SEL)(self, sel_registerName("controlView"));
     if (NSELECTION && ds_syscolor_resolving() && in_selected_row(cv)) return whiten_attr(as);
-    if (!ds_syscolor_in_textlayer() || !ds_layerbg_inside(cv)) return as;
+    if (!ds_syscolor_in_textlayer() || !on_dark_surface(cv)) return as;
     return lighten_attr(as, 0);
 }
 
@@ -577,7 +618,7 @@ static IMP g_cell_layerdraw;
 static Ivar g_cell_textcolor;
 static void imp_cell_layerdraw(id self, SEL _cmd, id layer, id gc) {
     id own = ds_is_active() && g_cell_textcolor ? object_getIvar(self, g_cell_textcolor) : (id)0;
-    id light = own && ds_layerbg_inside(MSG(id, id, SEL)(self, sel_registerName("controlView"))) ? lighten(own) : own;
+    id light = own && on_dark_surface(MSG(id, id, SEL)(self, sel_registerName("controlView"))) ? lighten(own) : own;
     if (light != own) object_setIvar(self, g_cell_textcolor, light);
     ((void (*)(id, SEL, id, id))g_cell_layerdraw)(self, _cmd, layer, gc);
     if (light != own) object_setIvar(self, g_cell_textcolor, own);
@@ -977,6 +1018,13 @@ void ds_appviews_install(void) {
         g_cell_attr = method_getImplementation(am);
         if (!class_addMethod(tfc0, method_getName(am), (IMP)imp_cell_attr, "@16@0:8"))
             method_setImplementation(am, (IMP)imp_cell_attr);
+    }
+    Class bc = objc_getClass("NSButtonCell");
+    Method bt = bc ? class_getInstanceMethod(bc, sel_registerName("drawTitle:withFrame:inView:")) : 0;
+    if (bt && !g_btn_title && strcmp(method_getTypeEncoding(bt), DRAWTITLE_ENC) == 0) {
+        g_btn_title = method_getImplementation(bt);
+        if (!class_addMethod(bc, method_getName(bt), (IMP)imp_btn_title, DRAWTITLE_ENC))
+            method_setImplementation(bt, (IMP)imp_btn_title);
     }
     Class tfc = objc_getClass("NSTextFieldCell");
     Method tm = tfc ? class_getInstanceMethod(tfc, sel_registerName("textColor")) : 0;

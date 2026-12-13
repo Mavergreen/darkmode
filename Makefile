@@ -73,8 +73,8 @@ it_webview: it_webview.m it_fixes.h ds_webview.c ds_webview.h ds_remap.c ds_rema
 it_layerbg: it_layerbg.m it_fixes.h ds_layerbg.c ds_layerbg.h ds_remap.c ds_remap.h ds_color.c ds_paint.c ds_coverage.c ds_paint.h ds_palette.h ds_params.c ds_params.h ds_role.c ds_role.h
 	$(CC) $(CFLAGS) $(COCOA) -framework QuartzCore -o $@ it_layerbg.m ds_layerbg.c ds_remap.c ds_color.c ds_paint.c ds_coverage.c ds_params.c ds_role.c
 
-it_appviews: it_appviews.m ds_appviews.c ds_appviews.h ds_layerbg.c ds_layerbg.h ds_fieldcell.c ds_fieldcell.h ds_syscolor.c ds_color.c ds_remap.c ds_remap.h ds_paint.c ds_coverage.c ds_paint.h ds_palette.h ds_params.c ds_params.h ds_role.c ds_role.h
-	$(CC) $(CFLAGS) $(COCOA) -framework QuartzCore -o $@ it_appviews.m ds_appviews.c ds_layerbg.c ds_fieldcell.c ds_syscolor.c ds_color.c ds_remap.c ds_paint.c ds_coverage.c ds_params.c ds_role.c
+it_appviews: it_appviews.m ds_appviews.c ds_appviews.h ds_layerbg.c ds_layerbg.h ds_occurrence.c ds_occurrence.h ds_rebind.c ds_rebind.h ds_fieldcell.c ds_fieldcell.h ds_syscolor.c ds_color.c ds_remap.c ds_remap.h ds_paint.c ds_coverage.c ds_paint.h ds_palette.h ds_params.c ds_params.h ds_role.c ds_role.h
+	$(CC) $(CFLAGS) $(COCOA) -framework QuartzCore -o $@ it_appviews.m ds_appviews.c ds_layerbg.c ds_occurrence.c ds_rebind.c ds_fieldcell.c ds_syscolor.c ds_color.c ds_remap.c ds_paint.c ds_coverage.c ds_params.c ds_role.c
 
 
 GATES_SRC = gates/gate.m gates/harness.m gates/catalogue.m gates/pinned.m
