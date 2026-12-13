@@ -1,0 +1,9 @@
+#!/bin/sh
+# platform: macOS-only -- runs on the installed system before `mavergreen uninstall` removes the tree
+# Back to light first, so no app is left dark with no switch to undo it; a tree under another root
+# leaves the running system alone. Then the mode directory postinstall made (world-writable, outside
+# the tree) goes too.
+root=${MAVERGREEN_ROOT:-/}
+[ "$root" != / ] || /usr/local/mavergreen/darkmode/bin/darkmode light >/dev/null 2>&1 || true
+/bin/rm -rf "${root%/}/Library/Application Support/DarkMode"
+exit 0

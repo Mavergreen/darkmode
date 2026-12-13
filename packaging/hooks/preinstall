@@ -1,0 +1,23 @@
+# darkmode's preinstall hook, embedded by stage_product.sh (ROOT: the target volume, no trailing slash).
+# darkmode is a MIP plugin: refuse, changing nothing, where MIP is missing or older than darkmode needs.
+# @MIP_MIN@ is components/mip/version's MIN, filled in by packaging/build-pkg.sh.
+_dm_mip="$ROOT/usr/share/mip"
+if [ ! -f "$_dm_mip/loader.dylib" ]; then
+    echo "darkmode needs MIP, the Mac Injection Platform for Mavericks: install it from https://mavericksforever.com/#mip, then run this installer again" >&2
+    exit 1
+fi
+# spec: tests/package-hooks-test.sh -- DARKMODE_MIP_RECEIPT_VERSION stands in for the receipt, on a fake
+#   root only: an install to / always asks pkgutil
+_dm_have=
+[ -z "$ROOT" ] || _dm_have=${DARKMODE_MIP_RECEIPT_VERSION:-}
+[ -n "$_dm_have" ] || _dm_have=$(/usr/sbin/pkgutil --volume "$ROOT/" --pkg-info com.Wowfunhappy.MavMIP 2>/dev/null | sed -n 's/^version: //p')
+# older: compared field by field, as numbers (2026.12.08 is MIP's date version)
+if [ -z "$_dm_have" ] || awk -v a="$_dm_have" -v b="@MIP_MIN@" 'BEGIN {
+        n = split(a, x, "."); m = split(b, y, "."); k = n > m ? n : m
+        for (i = 1; i <= k; i++) { if (x[i] + 0 < y[i] + 0) exit 0; if (x[i] + 0 > y[i] + 0) exit 1 }
+        exit 1 }'; then
+    echo "darkmode needs MIP @MIP_MIN@ or newer (installed: ${_dm_have:-a MIP with no com.Wowfunhappy.MavMIP receipt}): update it from https://mavericksforever.com/#mip, then run this installer again" >&2
+    exit 1
+fi
+# the bundle is replaced whole, whatever installed it (install.sh, an earlier package)
+rm -rf "$_dm_mip/Bundles/DarkMode.bundle"

@@ -1,4 +1,5 @@
 #!/bin/sh
+# platform: macOS-only -- the modern Mac host: builds gates/analyze against its Cocoa, drives the 10.9 VM over ssh
 # gates/corpus.sh — run the corpus of challenging apps on the 10.9 VM and
 # ratchet their fault scores (host).
 #   sh gates/corpus.sh [--accept | --accept-worse <app> <reason>] [--probe] (--all | <app>...)
@@ -234,7 +235,7 @@ finish() {   # all but the results, which the host fetches and then removes
 trap finish EXIT; trap 'exit 1' HUP INT TERM
 cd $G/src || exit 1
 PATH=/usr/local/mavergreen/bin:$PATH
-{ shipyard-cmake --preset x86_64 -B $G/build && shipyard-cmake --build $G/build --target DarkMode.bundle; } > $G/build.log 2>&1 || { cat $G/build.log >&2; exit 1; }
+{ shipyard-cmake --preset x86_64 -B $G/build -DDARKMODE_VERSION=0 && shipyard-cmake --build $G/build --target DarkMode.bundle; } > $G/build.log 2>&1 || { cat $G/build.log >&2; exit 1; }
 PROBE=
 if [ -n "$probe" ]; then
     cc -O2 -framework CoreFoundation -o $G/viewtree-post gates/vm/viewtree-post.c || exit 1

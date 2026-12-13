@@ -97,6 +97,20 @@ if(DARKMODE_HOST)
   return()
 endif()
 
+if(NOT DEFINED DARKMODE_VERSION)
+  message(FATAL_ERROR "Set DARKMODE_VERSION to the Shipyard-derived package version (any, such as 0, for a test build)")
+endif()
+
+# The Sparkle updater the package installs beside the tree.
+include(MavericksSparkle)
+mavericks_add_updater_app(
+  PRODUCT darkmode
+  PRODUCT_NAME "darkmode"
+  ICON "${S}/resources/AppIcon.icns"
+  VERSION "${DARKMODE_VERSION}"
+  CONFIRM_TITLE "darkmode updated"
+  CONFIRM_BODY "Apps pick up the new version when they next open.")
+
 set(CF CoreFoundation ApplicationServices)
 set(PAYLOAD_SRC darkmode_payload.c ds_menubar.c ds_statusitems.c ds_dock.c ds_core.c ds_rebind.c ds_paint.c
     ds_textcolor.c ds_toggle.c ds_listbg.c ds_titlebar.c ds_coverage.c ds_remap.c ds_textview.c ds_color.c

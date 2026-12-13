@@ -12,7 +12,7 @@ open window in place.
 
 ## How to build
 
-    shipyard-cmake --preset x86_64 -B build-x86_64 && shipyard-cmake --build build-x86_64
+    shipyard-cmake --preset x86_64 -B build-x86_64 -DDARKMODE_VERSION=0 && shipyard-cmake --build build-x86_64
 
 on any host, with [shipyard](https://github.com/Mavergreen/shipyard). On 10.9,
 `sh tests/vm-check.sh` builds and runs every test (MIP switched off); on a modern Mac,

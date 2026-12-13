@@ -1,4 +1,5 @@
 #!/bin/sh
+# platform: macOS-only -- the modern Mac host: builds gates/analyze against its Cocoa, drives the 10.9 VM over ssh
 # usage: vmshot.sh <bundle-id> [path-to-open] [light]
 # One look-and-fix step on the 10.9.5 VM ("ssh mavericks"), run from the host:
 # build the payload from this tree, refresh the MIP bundle, relaunch the app
@@ -32,7 +33,7 @@ mkdir -p $B
 rsync -a --delete --exclude '*.o' --exclude 'it_*' --exclude 'sanity_checks' "$SRC/" $B/ 2>/dev/null || { rm -rf $B; cp -R "$SRC" $B; }
 cd $B
 PATH=/usr/local/mavergreen/bin:$PATH
-{ shipyard-cmake --preset x86_64 -B $B-x86_64 && shipyard-cmake --build $B-x86_64 --target DarkMode.bundle; } >/tmp/vmshot-build.log 2>&1 || { cat /tmp/vmshot-build.log >&2; exit 1; }
+{ shipyard-cmake --preset x86_64 -B $B-x86_64 -DDARKMODE_VERSION=0 && shipyard-cmake --build $B-x86_64 --target DarkMode.bundle; } >/tmp/vmshot-build.log 2>&1 || { cat /tmp/vmshot-build.log >&2; exit 1; }
 sudo -n rm -rf /usr/share/mip/Bundles/DarkMode.bundle
 sudo -n cp -R $B-x86_64/DarkMode.bundle /usr/share/mip/Bundles/
 "/Library/Application Support/DarkMode/darkmode" $MODE >/dev/null

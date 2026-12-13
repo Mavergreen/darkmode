@@ -1,4 +1,5 @@
 #!/bin/sh
+# platform: host-agnostic
 # tests/host-test.sh — the tests that need no 10.9: on any host the shell-only tests; on a modern
 # Mac also the host tools (preset host) and their tests (label host).
 SRC=$(cd "$(dirname "$0")/.." && pwd)
@@ -24,7 +25,12 @@ if "${CC:-cc}" -std=c99 -O2 -Wall -o "$T/records" proof/records.c >"$T/cc.log" 2
 else
     cat "$T/cc.log"; echo "RECORDS BUILD FAIL: proof/records.c with ${CC:-cc}"; fail=1
 fi
+modern=
 if [ "$(uname -s)" = Darwin ]; then
+    # platform: guarded macOS-only call -- uname said Darwin
+    case "$(sw_vers -productVersion)" in 10.9|10.9.*) ;; *) modern=1 ;; esac
+fi
+if [ -n "$modern" ]; then
     # one build dir per checkout: a cache CMake made from another tree refuses this one
     B=${TMPDIR:-/tmp}/darkmode-host-$(printf %s "$SRC" | cksum | cut -d " " -f 1)
     PATH=/usr/local/mavergreen/bin:$PATH
@@ -32,6 +38,6 @@ if [ "$(uname -s)" = Darwin ]; then
     shipyard-cmake --build "$B" >"$B.build.log" 2>&1 || { tail -40 "$B.build.log"; exit 1; }
     shipyard-ctest --test-dir "$B" -L host --output-on-failure || fail=1
 else
-    echo "host-test: the host tools' other tests (gates/analyze needs macOS's Cocoa): skipped"
+    echo "host-test: the host tools' other tests (gates/analyze needs a modern Mac's Cocoa) are not built here"
 fi
 exit $fail
