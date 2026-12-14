@@ -11,7 +11,7 @@ static int global_sync(void) { return CFPreferencesSynchronize(GLOBAL) ? 0 : 1; 
 
 static CFTypeRef global_get(const char *k) {
     CFStringRef s = key(k);
-    CFTypeRef v = CFPreferencesCopyValue(s, GLOBAL);
+    CFTypeRef v = CFPreferencesCopyAppValue(s, kCFPreferencesAnyApplication);   /* the search list AppKit walks */
     CFRelease(s);
     return v;
 }
