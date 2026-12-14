@@ -135,17 +135,14 @@ jobs:
           path: tests-built
       - uses: Mavergreen/shipyard/.github/actions/install@v1
       - run: cp -R "$SHIPYARD_SCRIPTS" .shipyard-scripts
-      # the guest runs the built tests with the family's own ctest: cmake first, then shipyard (whose
-      # components/cmake/version is the cmake it requires), as their pkgs
+      # the guest runs the built tests with the family's own ctest: shipyard and its cmake require (whose
+      # version is shipyard's components/cmake/version), as their pkgs, requires first
       - name: Stage cmake and shipyard
         run: |
           set -eu
-          mkdir -p deps
-          fetch() { sh "$SHIPYARD_SCRIPTS/fetch-release-pkg.sh" "$@" deps; }
           cm="$(tr -d '[:space:]' < "$SHIPYARD_SCRIPTS/../components/cmake/version")"
-          fetch cmake "$cm" "cmake-$cm.pkg"
           sv="${SHIPYARD_VERSION:?install@v1 named no shipyard release}"
-          fetch shipyard "v$sv" "mavericks-shipyard-$sv.pkg"
+          sh "$SHIPYARD_SCRIPTS/install-products.sh" --fetch-to deps --pin "cmake@$cm" "shipyard@v$sv"
           ls deps
       # MIP, as the mirror keeps it (components/mip/version): fetched and checked here, installed in the guest
       - name: Fetch MIP
@@ -183,7 +180,7 @@ jobs:
             /usr/local/bin/guest-macosx-aqua /bin/sh tests/smoke-mavericks.sh
             # the tests need MIP switched off, and run one file at a time: it_switch times its switches
             sudo touch /usr/share/mip/disabled
-            for p in deps/cmake-*.pkg deps/mavericks-shipyard-*.pkg; do sudo installer -pkg "$p" -target /; done
+            sh deps/install.sh || exit 1
             ln -s "$PWD" /tmp/darkmode-src
             tar -xzf tests-built/darkmode-build.tar.gz -C /tmp
             /usr/local/bin/guest-macosx-aqua /usr/bin/env SHIPYARD_SCRIPTS="$PWD/.shipyard-scripts" \
