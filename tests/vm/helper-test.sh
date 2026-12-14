@@ -1,0 +1,150 @@
+#!/bin/sh
+# platform: macOS-only -- 10.9 VM, Aqua session
+# tests/vm/helper-test.sh <build-dir> — Dark Mode.app running Auto: it switches at sunset and sunrise
+# through the one switch, waits for the user to be idle, notes which place it uses, and leaves the
+# mode alone when Auto is off. Runs the helper's executable directly (never its LaunchAgent) with its
+# test hooks: DM_HELPER_SOURCES (a file: the fake now, then the idle seconds, a line each),
+# DM_HELPER_CITY_PLIST and DM_HELPER_NO_LOCATION=1 (Core Location is never started here, so no
+# prompt). Needs darkmode and Dark Mode.app in <build-dir>. Leaves the user's mode, Auto and the
+# helper's keys as it found them.
+B=${1:-.}
+DM=$B/darkmode HELPER="$B/Dark Mode.app/Contents/MacOS/Dark Mode"
+D=dev.mavergreen.darkmode
+fail=0
+ok() { echo "ok - $1"; }
+bad() { echo "FAIL - $1${2:+ ($2)}"; fail=1; }
+[ -x "$HELPER" ] || { echo "FAIL - no helper at $HELPER"; echo "HELPER FAIL"; exit 1; }
+T=$(mktemp -d "${TMPDIR:-/tmp}/helper-test.XXXXXX") || exit 1
+saved_style=$(defaults read -g AppleInterfaceStyle 2>/dev/null)
+saved_auto=$(defaults read -g AppleInterfaceStyleSwitchesAutomatically 2>/dev/null)
+saved_place=$(defaults read $D AutoPlace 2>/dev/null)
+saved_lat=$(defaults read $D LastLatitude 2>/dev/null)
+saved_lon=$(defaults read $D LastLongitude 2>/dev/null)
+hp=
+stop_helper() { [ -z "$hp" ] || { kill "$hp" 2>/dev/null; wait "$hp" 2>/dev/null; }; hp=; }
+restore() {   # restore <key> <saved value>: the helper's keys, as they were
+    if [ -n "$2" ]; then defaults write $D "$1" "$2"; else defaults delete $D "$1" 2>/dev/null; fi
+}
+cleanup() {
+    stop_helper
+    if [ -n "$saved_style" ]; then defaults write -g AppleInterfaceStyle "$saved_style"; else defaults delete -g AppleInterfaceStyle 2>/dev/null; fi
+    if [ -n "$saved_auto" ]; then defaults write -g AppleInterfaceStyleSwitchesAutomatically -bool "$([ "$saved_auto" = 1 ] && echo true || echo false)"; else defaults delete -g AppleInterfaceStyleSwitchesAutomatically 2>/dev/null; fi
+    restore AutoPlace "$saved_place"; restore LastLatitude "$saved_lat"; restore LastLongitude "$saved_lon"
+    rm -rf "$T"
+}
+trap cleanup EXIT
+trap 'exit 1' INT TERM HUP
+
+# A place with a known sun: 0 N 0 E on the 2026 March equinox, sunrise near 06:00 UTC, sunset near 18:00.
+NIGHT=1773972000   # 2026-03-20 02:00 UTC
+NOON=1774008000    # 2026-03-20 12:00 UTC
+EVENING=1774036800 # 2026-03-20 20:00 UTC
+plist() {   # plist <file> <dict body>
+    printf '<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0"><dict>%s</dict></plist>\n' "$2" > "$1"
+}
+plist "$T/city.plist" '<key>com.apple.preferences.timezone.selected_city</key><dict><key>Name</key><string>Testville</string><key>Latitude</key><string>0</string><key>Longitude</key><string>0</string></dict>'
+plist "$T/nocity.plist" '<key>AppleLocale</key><string>en_US</string>'
+sources() { printf '%s\n%s\n' "$1" "$2" > "$T/src.new" && mv "$T/src.new" "$T/src"; }   # sources <now> <idle>
+start_helper() {   # start_helper <city plist> [env assignments...]: logs to $T/log
+    city=$1; shift
+    : > "$T/log"
+    env DM_HELPER_SOURCES="$T/src" DM_HELPER_NO_LOCATION=1 DM_HELPER_CITY_PLIST="$city" "$@" "$HELPER" 2>"$T/log" &
+    hp=$!
+}
+# within <tenths> <command...>: true as soon as the command is, false once the deadline passes
+within() {
+    n=$1; shift
+    while :; do
+        "$@" && return 0
+        [ "$n" -gt 0 ] || return 1
+        n=$((n-1)); sleep 0.1
+    done
+}
+# holds <tenths> <command...>: true if the command stays true the whole time
+holds() {
+    n=$1; shift
+    while [ "$n" -gt 0 ]; do
+        "$@" || return 1
+        n=$((n-1)); sleep 0.1
+    done
+    "$@"
+}
+status_is() { [ "$("$DM" status)" = "$1" ]; }
+logged() { grep -q -e "$1" "$T/log"; }
+place_is() { [ "$(defaults read $D AutoPlace 2>/dev/null)" = "$1" ]; }
+# the latest step's fake now has reached <t>
+reached() { awk -v t="$1" '/ step now=/ { sub(/.*step now=/, ""); n = $1 + 0 } END { exit !(n >= t) }' "$T/log"; }
+diag() { echo "status '$("$DM" status)'; log: $(tail -3 "$T/log" | tr '\n' ';')"; }
+
+# auto_off_never_switches: Auto off, after sunset, the user long idle: the helper leaves light alone
+"$DM" light
+sources $EVENING 120
+start_helper "$T/city.plist"
+if within 50 logged 'auto off' && holds 50 status_is light; then ok auto_off_never_switches
+else bad auto_off_never_switches "$(diag)"; fi
+stop_helper
+
+# auto_on_applies_at_once: Auto turned on after sunset switches to dark at once, though the user is busy
+"$DM" light
+sources $EVENING 0
+start_helper "$T/city.plist"
+within 50 logged 'auto off'
+"$DM" auto
+if within 30 status_is "dark (auto)"; then ok auto_on_applies_at_once
+else bad auto_on_applies_at_once "$(diag)"; fi
+stop_helper
+
+# scheduled_switch_waits: sunrise passes while the user is busy (idle 5 s): still dark 3 s after it;
+# once the user is idle 120 s, light within 3 s
+"$DM" dark; "$DM" auto
+sources $NIGHT 5
+start_helper "$T/city.plist"
+rise=
+if within 50 logged 'dark=1 immediate=1 -> WAIT recheck='; then
+    rise=$(sed -n 's/.*dark=1 immediate=1 -> WAIT recheck=\([0-9]*\).*/\1/p' "$T/log" | head -1)
+fi
+if [ -z "$rise" ]; then bad scheduled_switch_waits "no sunrise planned; $(diag)"
+else
+    sources $((rise - 1)) 5
+    if ! within 80 reached $((rise + 3)); then bad scheduled_switch_waits "the fake clock did not pass sunrise + 3 s; $(diag)"
+    elif ! status_is "dark (auto)"; then bad scheduled_switch_waits "switched while the user was busy; $(diag)"
+    else
+        sources $((rise - 1)) 120
+        if within 30 status_is "light (auto)"; then ok scheduled_switch_waits
+        else bad scheduled_switch_waits "not light once idle; $(diag)"; fi
+    fi
+fi
+stop_helper
+
+# place_note: no fix and no Date & Time city: the time zone's reference city; a zone with no place:
+# no place, and the mode stays as it was
+tz=$(readlink /etc/localtime | sed 's|.*/zoneinfo/||')
+"$DM" dark; "$DM" auto
+sources $NOON 120
+defaults delete $D AutoPlace 2>/dev/null
+start_helper "$T/nocity.plist"
+if within 50 place_is "Using $tz's reference city"; then p1=1; else p1=0; d1="$(defaults read $D AutoPlace 2>/dev/null)"; fi
+stop_helper
+"$DM" dark; "$DM" auto
+defaults delete $D AutoPlace 2>/dev/null
+start_helper "$T/nocity.plist" TZ=Etc/UTC
+if within 50 place_is "No place: Auto keeps the current mode" && within 30 logged '-> WAIT' && holds 20 status_is "dark (auto)"; then p2=1
+else p2=0; d2="AutoPlace '$(defaults read $D AutoPlace 2>/dev/null)'; $(diag)"; fi
+stop_helper
+if [ $p1 = 1 ] && [ $p2 = 1 ]; then ok place_note
+else bad place_note "reference city: ${d1:-ok}; Etc/UTC: ${d2:-ok}"; fi
+
+# hand_choice_wins: Auto on, then Light by hand: Auto is off and the helper stops switching
+"$DM" light; "$DM" auto
+sources $EVENING 120
+start_helper "$T/city.plist"
+if ! within 30 status_is "dark (auto)"; then bad hand_choice_wins "Auto did not switch to dark first; $(diag)"
+else
+    "$DM" light
+    f=$(defaults read -g AppleInterfaceStyleSwitchesAutomatically 2>/dev/null)
+    if { [ -z "$f" ] || [ "$f" = 0 ]; } && within 30 logged 'auto off' && holds 30 status_is light; then ok hand_choice_wins
+    else bad hand_choice_wins "flag '$f'; $(diag)"; fi
+fi
+stop_helper
+
+if [ $fail = 0 ]; then echo "HELPER OK"; else echo "HELPER FAIL"; exit 1; fi
