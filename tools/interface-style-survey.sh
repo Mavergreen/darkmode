@@ -12,7 +12,8 @@
 # "darkmode" tool (its DM hook) is a stub that only sets or deletes the key;
 # its launched-light captures (light0) and launched-dark captures (dark0)
 # are the two launches compared. LSUIElement apps have a whole-screen
-# capture each launch. New crash reports are collected.
+# capture each launch. New crash reports are collected. It works in its own
+# /tmp/dm-survey on the VM, and quits only the processes it started.
 # Output, one line per app:  <app> <verdict> [detail]
 #   same              no pixel differs (live content, seen differing between
 #                     two captures of one launch, is ignored)
@@ -21,7 +22,8 @@
 #   differs           a window or the menu bar's left half differs: the
 #                     bounding boxes (pixels, x,y,w,h) follow, per state
 #   crash             a crash report written while the key was set
-# Ends by deleting the key and removing /tmp/dmgate on the VM.
+#   no-data           nothing was compared (no window appeared, or not run)
+# Ends by deleting the key and removing /tmp/dm-survey on the VM.
 # Env: VM (default mavericks), OUT (results kept here; default
 # $TMPDIR/interface-style-survey-<time>), APPS (corpus apps to run, default
 # all), CONTROL=1 (the stub never sets the key: both launches have it absent,
@@ -52,32 +54,71 @@ for f in "$G"/gates/corpus/*.corpus; do
     done
 done
 
-cleanup() {
-    $SSH sh -s <<'REMOTE' >/dev/null 2>&1
-for f in /tmp/dmgate/corpus/fixtures/*.teardown.sh; do [ -f "$f" ] && sh "$f"; done
-pkill -9 -x dmgate-Crasher 2>/dev/null
-defaults delete -g AppleInterfaceStyle 2>/dev/null
-rm -rf /tmp/dmgate
-exit 0
-REMOTE
+# Restoring the handoff state, as text run on the VM (by cleanup here, and by
+# the VM half's own traps): stop the survey's driver processes, quit the apps
+# it launched (those not running when it started, $G/before; not Finder or
+# UserNotificationCenter, which stay), tear the fixtures down, delete the key.
+RF=$(mktemp "${TMPDIR:-/tmp}/survey-restore.XXXXXX") || exit 1
+trap 'rm -f "$RF"' EXIT
+cat > "$RF" <<'FN'
+lsui_apps() {
+    for ap in /Applications/*.app /Applications/*/*.app "$HOME"/Applications/*.app; do
+        [ -d "$ap" ] || continue
+        v=$(/usr/libexec/PlistBuddy -c 'Print :LSUIElement' "$ap/Contents/Info.plist" 2>/dev/null) || continue
+        case $v in 1|true|YES|yes) echo "$ap" ;; esac
+    done
 }
+started() {   # the pids of <exe> that were not running when the survey began
+    for p in $(pgrep -x "$1"); do grep -qx "$p" /tmp/dm-survey/before 2>/dev/null || echo "$p"; done
+}
+quit_path() {   # app path: only an instance the survey started
+    exe=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$1/Contents/Info.plist" 2>/dev/null) || return 0
+    bid=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$1/Contents/Info.plist" 2>/dev/null)
+    case $bid in com.apple.finder|com.apple.UserNotificationCenter) return 0 ;; esac
+    [ -f /tmp/dm-survey/before ] && [ -n "$(started "$exe")" ] || return 0
+    osascript -e "tell application id \"$bid\" to quit" >/dev/null 2>&1
+    sleep 1
+    for p in $(started "$exe"); do kill -9 "$p" 2>/dev/null; done
+}
+restore() {
+    pkill -f '/tmp/dm-survey/gates/vm' 2>/dev/null
+    for f in /tmp/dm-survey/gates/corpus/*.corpus; do
+        [ -f "$f" ] || continue
+        bid=$(sed -n 's/^app //p' "$f" | head -1)
+        [ -n "$bid" ] && quit_path "$(mdfind "kMDItemCFBundleIdentifier == '$bid'" | head -1)"
+    done
+    for ap in $(lsui_apps | tr ' ' '?'); do quit_path "$(echo "$ap" | tr '?' ' ')"; done
+    for p in $(started dmgate-Crasher); do kill -9 "$p" 2>/dev/null; done
+    for f in /tmp/dm-survey/gates/corpus/fixtures/*.teardown.sh; do [ -f "$f" ] && sh "$f"; done
+    defaults delete -g AppleInterfaceStyle 2>/dev/null
+    return 0
+}
+FN
+cleanup() {
+    { cat "$RF"; echo "pkill -f 'survey-run'; restore; rm -rf /tmp/dm-survey; exit 0"; } | $SSH sh -s >/dev/null 2>&1
+}
+# a Ctrl-C, a hang-up or a kill leaves the VM as it was found
+trap 'say "interrupted; restoring the VM"; cleanup; exit 1' INT TERM HUP
 cleanup
 NOX=; tar --no-xattrs -cf - -T /dev/null >/dev/null 2>&1 && NOX=--no-xattrs
 (cd "$G" && COPYFILE_DISABLE=1 tar --format ustar $NOX -cf - gates) |
-    $SSH 'mkdir -p /tmp/dmgate && tar xf - -C /tmp/dmgate' || { say "upload failed"; exit 1; }
+    $SSH 'mkdir -p /tmp/dm-survey && tar xf - -C /tmp/dm-survey' || { say "upload failed"; exit 1; }
 
 say "running on $VM (apps:$apps + LSUIElement apps)"
-$SSH sh -s -- "'$apps'" "'$fixtures'" "'${CONTROL:-}'" <<'REMOTE'
+{ cat "$RF"; cat <<'REMOTE'
 set -u
+shift   # survey-run
 apps=$1 fixtures=$2 control=$3
-G=/tmp/dmgate
+G=/tmp/dm-survey
 mkdir -p $G/out $G/bin
-trap 'for f in $G/gates/corpus/fixtures/*.teardown.sh; do [ -f "$f" ] && sh "$f"; done; defaults delete -g AppleInterfaceStyle 2>/dev/null' EXIT
+ps -axo pid= | tr -d ' ' > $G/before   # what ran before: restore quits only what is not here
+trap restore EXIT
+trap 'exit 1' HUP INT TERM
 cc -O2 -framework Foundation -framework ApplicationServices -o $G/winlist $G/gates/vm/winlist.m || exit 1
 # the stub for run-app.sh's DM hook: only the key; every call logged with its time
 cat > $G/dm-stub <<S
 #!/bin/sh
-echo "\$(date +%s) \$1" >> /tmp/dmgate/dmlog
+echo "\$(date +%s) \$1" >> /tmp/dm-survey/dmlog
 [ -n "$control" ] && exit 0
 case \$1 in
     dark) defaults write -g AppleInterfaceStyle Dark ;;
@@ -132,15 +173,16 @@ for ap in /Applications/*.app /Applications/*/*.app "$HOME"/Applications/*.app; 
 done
 exit 0
 REMOTE
+} | $SSH sh -s -- survey-run "'$apps'" "'$fixtures'" "'${CONTROL:-}'"
 st=$?
 [ $st -eq 0 ] || { say "the VM run failed (exit $st)"; cleanup; exit 1; }
-$SSH 'cd /tmp/dmgate/out && tar cf - .' < /dev/null | (cd "$OUT" && tar xf -) || { say "download failed"; cleanup; exit 1; }
+$SSH 'cd /tmp/dm-survey/out && tar cf - .' < /dev/null | (cd "$OUT" && tar xf -) || { say "download failed"; cleanup; exit 1; }
 cleanup
 say "results in $OUT"
 
 # ---- host half: compare ----
 T=$(mktemp -d "${TMPDIR:-/tmp}/survey-imgdiff.XXXXXX") || exit 1
-trap 'rm -rf "$T"' EXIT
+trap 'rm -rf "$T" "$RF"' EXIT
 cat > "$T/imgdiff.m" <<'M'
 // imgdiff <a.png> <b.png> <noise.png> <maskx0> <maskx1> <rightstart>
 // Pixels (any channel off by more than 8) where a and b differ and a and
@@ -213,10 +255,10 @@ int main(int argc, char **argv) { @autoreleasepool {
 M
 cc -O2 -fno-objc-arc -framework Cocoa -w -o "$T/imgdiff" "$T/imgdiff.m" || { say "cannot build the image comparer"; exit 1; }
 
-# scale of the menu bar capture: its pixel width over 1440 pt
 bar_cmp() {   # dir state -> boxes of the menu bar difference, "same" if none
     a=$1/menubar.light0.png b=$1/menubar.dark0.png n=$1/menubar.light1.png
     [ -f "$a" ] && [ -f "$b" ] || { echo same; return; }
+    # scale of the menu bar capture: its pixel width over 1440 pt
     pw=$(sips -g pixelWidth "$a" | awk '/pixelWidth/ {print $2}'); s=$(( pw / 1440 )); [ $s -ge 1 ] || s=1
     "$T/imgdiff" "$a" "$b" "$n" $((1250 * s)) $((1350 * s)) $((720 * s))
 }
@@ -230,7 +272,7 @@ for ad in "$OUT"/*/; do
         crash=$(grep -c '^dark ' "$ad/crash.txt.keyed" 2>/dev/null)
         pw=$(sips -g pixelWidth "$ad/screen.light.png" 2>/dev/null | awk '/pixelWidth/ {print $2}'); s=$(( ${pw:-1440} / 1440 )); [ $s -ge 1 ] || s=1
         r=$("$T/imgdiff" "$ad/screen.light.png" "$ad/screen.dark.png" "$ad/screen.light.2.png" $((1250*s)) $((1350*s)) -1)
-        [ "$r" = same ] || { verdict=differs; detail="screen: $r"; }
+        [ "$r" = same ] || { verdict=differs; detail=" screen: $r"; }
         ;;
     *)
         crash=0
@@ -238,7 +280,7 @@ for ad in "$OUT"/*/; do
         for sd in "$ad"*/; do
             [ -f "$sd/windows.txt" ] || continue
             st=$(basename "$sd")
-            c=$(grep -c '^dark ' "$sd/crash.txt.keyed" 2>/dev/null); crash=$((crash + c))
+            c=$(grep -c '^dark ' "$sd/crash.txt.keyed" 2>/dev/null); crash=$((crash + ${c:-0}))
             while IFS="$(printf '\t')" read -r key geom; do
                 [ -n "$key" ] || continue
                 l=$sd/$key.light0.png d=$sd/$key.dark0.png
@@ -246,6 +288,7 @@ for ad in "$OUT"/*/; do
                     r=$("$T/imgdiff" "$l" "$d" "$sd/$key.light1.png" -1 -1 -1); fi
                 [ "$r" = same ] || { verdict=differs; detail="$detail [$st/$key: $r]"; }
             done < "$sd/windows.txt"
+            [ -s "$sd/windows.txt" ] || detail="$detail ($st: no windows)"
             r=$(bar_cmp "$sd")
             if [ "$r" != same ]; then
                 case $r in *L*) bv=differs ;; *) bv=status-icon-only ;; esac
@@ -254,7 +297,8 @@ for ad in "$OUT"/*/; do
                 detail="$detail [$st/menubar: $r]"
             fi
         done
-        [ -n "$(ls -d "$ad"*/ 2>/dev/null | head -1)" ] && [ -z "$(cat "$ad"/*/windows.txt 2>/dev/null)" ] && detail="$detail (no windows seen)"
+        # nothing compared is no data, never a pass
+        [ -z "$(cat "$ad"/*/windows.txt 2>/dev/null)" ] && [ $verdict = same ] && verdict=no-data
         ;;
     esac
     [ "${crash:-0}" -gt 0 ] && { verdict=crash; detail="$detail [$(cat "$ad"/*/crash.txt.keyed "$ad"/crash.txt.keyed 2>/dev/null | grep '^dark ' | tr '\n' ' ')]"; }
