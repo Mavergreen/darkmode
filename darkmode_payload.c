@@ -65,8 +65,9 @@ static int ds_target_process(void) {
 
    It draws widget-keyed dark artwork (ds_paint_widget) AND swizzles NSColor for
    light text/dark backgrounds. Live dark/light state is driven by the shared
-   mode file (DM_MODE_FILE) plus a Darwin notification (DM_NOTIFY_KEY): on that
-   notification we re-read the file and activate/deactivate accordingly. */
+   user's global preferences (AppleInterfaceStyle, via dm_mode_is_dark) plus a Darwin
+   notification (DM_NOTIFY_KEY): on that notification we re-read the setting and
+   activate/deactivate accordingly. */
 
 static ds_cuidraw_fn g_real = NULL;   /* real CUIDraw (raw addr; bypasses rebind) */
 
@@ -163,11 +164,14 @@ static void ds_system_apply(int dark) {
 /* An app the bundle's parameters list as proven (or every app, until
    Stage 1's switch writes the list) gets the app fixes too; any other app
    the system fixes only, with none of the app fixes' hooks installed. */
+static int g_applied = -1;   /* the mode last applied: 1 dark, 0 light, -1 none yet */
 void dm_activate(void) {
+    g_applied = 1;
     ds_system_apply(1);
     if (ds_params_proven()) app_activate();
 }
 void dm_deactivate(void) {
+    g_applied = 0;
     ds_system_apply(0);
     if (ds_params_proven()) app_deactivate();
 }
@@ -177,10 +181,14 @@ void dm_deactivate(void) {
    can hold the main queue for as long as a modal loop runs inside one of
    its blocks (NSDocumentController presents "could not be opened" so),
    and the switch would wait for the alert's dismissal; the modal loop
-   still runs the common modes' sources. */
+   still runs the common modes' sources. Every setter posts it, the mode changed or not (the menu
+   checkbox, Auto turned on while the mode already matches the sun): only a change is applied, so
+   nothing else redraws every window. */
 static void mode_changed(CFMachPortRef port, void *msg, CFIndex size, void *info) {
     (void)port; (void)msg; (void)size; (void)info;
-    if (dm_mode_is_dark()) dm_activate(); else dm_deactivate();
+    int dark = dm_mode_is_dark();
+    if (dark == g_applied) return;
+    if (dark) dm_activate(); else dm_deactivate();
 }
 static void mode_listen(void) {
     mach_port_t mp = MACH_PORT_NULL;
