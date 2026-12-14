@@ -25,3 +25,7 @@ No upstream release notes: darkmode is its own upstream and records changes in i
 ## Conformance deviations
 
 - install-path:usr/share/mip/Bundles/DarkMode.bundle/*: MIP loads plugins only from /usr/share/mip/Bundles
+- apple-clang:gates/mojave/prepare.sh: records the running macOS's own values, so it compiles against that macOS's SDK; clang22 carries only the 10.9 and 11.3 SDKs. Retired by a shipyard toolchain mode that points clang22 at the host's own SDK
+- apple-clang:reference/dump/capture.sh: records the running macOS's own values, so it compiles against that macOS's SDK; clang22 carries only the 10.9 and 11.3 SDKs. Retired by a shipyard toolchain mode that points clang22 at the host's own SDK
+- apple-clang:gates/reference.sh: records the running macOS's own values, so it compiles against that macOS's SDK; clang22 carries only the 10.9 and 11.3 SDKs. Retired by a shipyard toolchain mode that points clang22 at the host's own SDK
+- apple-clang:gates/test_corpus.sh: builds gates/vm/winlist.m to test its window keys on this Mac, as gates/reference.sh builds the gates; clang22 carries only the 10.9 and 11.3 SDKs. Retired by a shipyard toolchain mode that points clang22 at the host's own SDK
