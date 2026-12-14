@@ -1,0 +1,5 @@
+sysprefs differs [dock/Dock: gone when launched with the key] [dock/menubar: 104,8,288,32L 408,8,72,32L 504,8,320,32L ] [sound/Sound: 1024,48,8,40L ]
+ui-Dashboard differsscreen: 1880,608,56,80L 
+ui-Launchpad same
+ui-Mission_Control differsscreen: 0,0,2504,1800L 2696,0,184,1792L 
+ui-Time_Machine same

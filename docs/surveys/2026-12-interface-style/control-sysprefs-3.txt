@@ -1,0 +1,5 @@
+sysprefs differs [sound/Sound: 1208,280,40,200L 744,288,296,72L 752,392,128,32L 752,432,128,32L 256,472,8,8L 760,472,24,8L 792,472,24,8L ]
+ui-Dashboard differsscreen: 1832,680,96,16L 
+ui-Launchpad same
+ui-Mission_Control same
+ui-Time_Machine differsscreen: 1472,616,336,32L 1816,616,8,32L 
