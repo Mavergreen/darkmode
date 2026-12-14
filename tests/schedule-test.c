@@ -44,8 +44,7 @@ typedef struct {
     ds_place place;
     time_t busy_from, busy_to;   /* idle is 10 s in [busy_from, busy_to), else idle */
     double idle_otherwise;
-    int tz_day3;                 /* set TZ=Asia/Tokyo once now passes this time (0: never) */
-    time_t tz_at;
+    time_t tz_at;                /* run(..., 1) sets TZ=Asia/Tokyo when now reaches this time */
 } sim;
 static time_t sim_now(void *c) { return ((sim *)c)->now; }
 static double sim_idle(void *c)
@@ -85,7 +84,6 @@ static switches run(sim *s, int days, int tz_switch)
     time_t end = s->now + days * 86400L, next;
     int dark;
     memset(&r, 0, sizeof r);
-    ds_sun_is_dark(s->place, s->now, &next);
     dark = ds_sun_is_dark(s->place, s->now, &next);
     for (; s->now < end; s->now += 60) {
         time_t recheck = 0;
@@ -185,6 +183,40 @@ static void tromso_season_edges(void)
     season_edge(p, 2026, 9, 1, 30);
 }
 
+/* *next is never later than the first instant the answer changes: from every half hour of `days` UTC dates,
+   the answer holds (checked every 5 minutes, and a second before *next) until *next. */
+static void next_holds(ds_place p, int y, int m, int d, int days)
+{
+    long t0 = ds_days_from_civil(y, m, d) * 86400L;
+    long t;
+    for (t = t0; t < t0 + days * 86400L; t += 1800) {
+        time_t nx, nx2;
+        int d0 = ds_sun_is_dark(p, (time_t)t, &nx);
+        long s;
+        CHECK(nx > (time_t)t);
+        for (s = t + 300; s < (long)nx; s += 300)
+            if (ds_sun_is_dark(p, (time_t)s, &nx2) != d0) {
+                fail("the answer changes before *next", __LINE__);
+                printf("  from t=%ld (+%ld s) next=%ld, changed by %ld\n", t, (long)nx - t, (long)nx, s);
+                break;
+            }
+        if (s >= (long)nx && ds_sun_is_dark(p, nx - 1, &nx2) != d0) {
+            fail("the answer changes before *next", __LINE__);
+            printf("  from t=%ld next=%ld, changed one second before\n", t, (long)nx);
+        }
+    }
+}
+static void tromso_next_holds(void)
+{
+    ds_place p = { 69.6496, 18.9560 };
+    next_holds(p, 2026, 5, 15, 8);
+    next_holds(p, 2026, 7, 22, 8);
+    next_holds(p, 2026, 11, 20, 10);
+    next_holds(p, 2027, 1, 10, 10);
+    next_holds(p, 2026, 3, 1, 31);
+    next_holds(p, 2026, 9, 1, 30);
+}
+
 static void check_week(const switches *w)
 {
     int i, n = 0;
@@ -204,6 +236,8 @@ static void check_week(const switches *w)
     }
     CHECK(n == 14);
 }
+/* 2026-03-05 to 03-12 holds New York's change to daylight time (03-08), but Auto works in UTC
+   throughout: this case does not exercise that change, it only shows a week's 14 switches */
 static void week_switches(void)
 {
     sim m; switches w;
@@ -259,6 +293,8 @@ static void clock_jump(void)
     m.now += 9 * 3600;
     CHECK(ds_auto_step(&a, 1, 0, &rc) == DS_AUTO_LIGHT);
 }
+/* a regression guard, not evidence: Auto reads no local time today, so this passes by
+   construction; it fails only if something starts to (a TZ change mid-week moves no switch) */
 static void timezone_irrelevant(void)
 {
     sim m, m2; switches a, b; int i;
@@ -275,6 +311,20 @@ static void timezone_irrelevant(void)
     check_week(&b);
     if (keep) { setenv("TZ", keep, 1); free(keep); } else unsetenv("TZ");
     tzset();
+}
+/* an idle time that could not be read (NaN, or negative) counts as no idleness: WAIT, recheck in 60 s */
+static void bad_idle(void)
+{
+    sim m; ds_auto_sources a; time_t rc = 0, rise, set;
+    events(NYC, 2026, 3, 6, &rise, &set);
+    sim_init(&m, set + 3 * 3600);
+    a = sim_sources(&m);
+    m.idle_otherwise = NAN;
+    CHECK(ds_auto_step(&a, 0, 0, &rc) == DS_AUTO_WAIT);
+    CHECK(rc == m.now + 60);
+    m.idle_otherwise = -5;
+    CHECK(ds_auto_step(&a, 0, 0, &rc) == DS_AUTO_WAIT);
+    CHECK(rc == m.now + 60);
 }
 static void no_place(void)
 {
@@ -332,14 +382,23 @@ static void zonetab_parses(void)
     CHECK(ds_zonetab_place("/nonexistent/zone.tab", "America/New_York", &p) == -1);
 }
 
+/* no file or no zone named: no place, not a crash */
+static void zonetab_null(void)
+{
+    ds_place p;
+    CHECK(ds_zonetab_place(NULL, "America/New_York", &p) == -1);
+    CHECK(ds_zonetab_place("/usr/share/zoneinfo/zone.tab", NULL, &p) == -1);
+}
+
 int main(void)
 {
     static const struct { const char *n; void (*f)(void); } cases[] = {
         { "nyc_june", nyc_june }, { "nyc_december", nyc_december }, { "tromso_polar", tromso_polar }, { "tromso_season_edges", tromso_season_edges },
+        { "tromso_next_holds", tromso_next_holds },
         { "week_switches", week_switches }, { "waits_for_idle", waits_for_idle },
         { "wake_is_immediate", wake_is_immediate }, { "clock_jump", clock_jump },
         { "timezone_irrelevant", timezone_irrelevant }, { "no_place", no_place },
-        { "zonetab_parses", zonetab_parses },
+        { "zonetab_parses", zonetab_parses }, { "bad_idle", bad_idle }, { "zonetab_null", zonetab_null },
     };
     size_t i;
     for (i = 0; i < sizeof cases / sizeof *cases; i++) { casename = cases[i].n; cases[i].f(); }

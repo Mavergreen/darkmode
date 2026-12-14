@@ -91,7 +91,7 @@ typedef struct { time_t at; int rises; } event;
 int ds_sun_is_dark(ds_place p, time_t t, time_t *next)
 {
     event ev[6];
-    int n = 0, i, j, dark, status = 0, prev_status = 0;
+    int n = 0, i, j, dark, status = 0, prev_status = 0, next_status = 0;
     long day = (long)(t >= 0 ? t / 86400 : -((-(long)t + 86399) / 86400));
     int k;
     time_t limit;
@@ -103,6 +103,7 @@ int ds_sun_is_dark(ds_place p, time_t t, time_t *next)
         st = ds_sun_events(p.lat, p.lon, y, m, d, &r, &s);
         if (k == 0) status = st;
         if (k == -1) prev_status = st;
+        if (k == 1) next_status = st;
         if (st) continue;
         ev[n].at = (time_t)((double)(day + k) * 86400.0 + floor(r * 60.0 + 0.5)); ev[n++].rises = 1;
         ev[n].at = (time_t)((double)(day + k) * 86400.0 + floor(s * 60.0 + 0.5)); ev[n++].rises = 0;
@@ -126,7 +127,13 @@ int ds_sun_is_dark(ds_place p, time_t t, time_t *next)
     else if (i > 0) dark = !ev[i - 1].rises;
     else if (prev_status) dark = prev_status < 0;   /* before the day's first event, after a polar day */
     else dark = ev[0].rises;             /* before them all: the opposite of the first */
-    if (i < n && ev[i].at - t <= 48 * 3600L) { *next = ev[i].at; return dark; }
-    *next = t + 6 * 3600L;
+    if (i < n && ev[i].at - t <= 48 * 3600L) limit = ev[i].at;
+    else limit = t + 6 * 3600L;
+    /* the next date is up (or down) all day: the answer flips at its midnight, if no event comes first */
+    if (next_status && (next_status < 0) != dark) {
+        time_t midnight = (time_t)((double)(day + 1) * 86400.0);
+        if (midnight < limit) limit = midnight;
+    }
+    *next = limit;
     return dark;
 }

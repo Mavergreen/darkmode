@@ -24,9 +24,12 @@ static int parse_coord(const char *s, int len, int deg, double *out)
 int ds_zonetab_place(const char *path, const char *tz, ds_place *out)
 {
     char line[512];
-    size_t tzlen = strlen(tz);
-    FILE *f = fopen(path, "r");
+    size_t tzlen;
+    FILE *f;
     int rc = -1;
+    if (!path || !tz) return -1;
+    tzlen = strlen(tz);
+    f = fopen(path, "r");
     if (!f) return -1;
     while (fgets(line, sizeof line, f)) {
         char *c1, *c2, *end;
