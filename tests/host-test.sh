@@ -33,6 +33,21 @@ if [ $built -eq 0 ]; then
 else
     cat "$T/cc.log"; echo "RECORDS BUILD FAIL: $whence"; fail=1
 fi
+# tests/schedule-test.c (the sun and the Auto schedule) is plain C too: the same two ways
+if [ -n "${DARKMODE_TEST_BUILD:-}" ]; then
+    cp "$DARKMODE_TEST_BUILD/schedule-test" "$T/schedule-test" 2>"$T/cc2.log"; built=$?
+    whence="$DARKMODE_TEST_BUILD/schedule-test"
+else
+    "${CC:-cc}" -std=c99 -O2 -Wall -I. -o "$T/schedule-test" tests/schedule-test.c ds_sun.c ds_schedule.c \
+        ds_zonetab.c -lm >"$T/cc2.log" 2>&1; built=$?
+    whence="tests/schedule-test.c with ${CC:-cc}"
+fi
+if [ $built -eq 0 ]; then
+    out=$(cd "$T" && ./schedule-test 2>&1) || { printf '%s\n' "$out"; fail=1; }
+    printf '%s\n' "$out" | tail -1
+else
+    cat "$T/cc2.log"; echo "SCHEDULE BUILD FAIL: $whence"; fail=1
+fi
 modern=
 if [ "$(uname -s)" = Darwin ]; then
     # platform: guarded macOS-only call -- uname said Darwin

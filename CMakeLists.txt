@@ -206,6 +206,7 @@ dm_exe(it_reference it_reference.c ds_reference.c)
 dm_exe(it_covreport it_covreport.c reference/report/covreport.c ds_reference.c DEFS COVREPORT_NO_MAIN)
 target_include_directories(it_covreport PRIVATE "${S}/reference/report")
 dm_exe(covreport reference/report/covreport.c ds_reference.c)
+dm_exe(schedule_test tests/schedule-test.c ds_sun.c ds_schedule.c ds_zonetab.c OUTPUT_NAME schedule-test)
 dm_exe(test_menubar test_menubar.c ds_menubar.c ds_statusitems.c ds_rebind.c ds_params.c FRAMEWORKS ${CF} LIBS objc)
 dm_exe(test_statusitems test_statusitems.c ds_statusitems.c ds_menubar.c ds_rebind.c ds_params.c FRAMEWORKS ${CF} LIBS objc)
 dm_exe(test_dock test_dock.c ds_dock.c ds_rebind.c ds_params.c FRAMEWORKS ${CF} LIBS objc)
@@ -241,8 +242,9 @@ dm_test(records-test "sh gates/suite.sh sh proof/test_records.sh")
 dm_test(artifacts-absent "sh gates/suite.sh sh gates/test_artifacts_absent.sh")
 dm_test(records "sh proof/check-records.sh proof/records")
 dm_test(covreport "./it_covreport")
+dm_test(schedule "./schedule-test")
 dm_test(toggle "sh ${S}/tests/vm/toggle-test.sh ${B}")
 
 # Tests that need no Aqua session, only the 10.9 binaries (label host is the host preset's: the modern Mac).
 set_property(TEST sanity rebind_multi menubar-unit statusitems-unit dock-unit reference records-test artifacts-absent
-  records covreport PROPERTY LABELS vm-noaqua)
+  records covreport schedule PROPERTY LABELS vm-noaqua)
