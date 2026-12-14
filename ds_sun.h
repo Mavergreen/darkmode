@@ -1,3 +1,4 @@
+/* platform: host-agnostic */
 #ifndef DS_SUN_H
 #define DS_SUN_H
 /* Sunrise and sunset by NOAA's general solar position equations (the Solar Calculator's), in plain
