@@ -140,7 +140,9 @@ add_custom_command(TARGET darkmode_payload POST_BUILD
           sh "${MAVERICKS_SHARED_DIR}/scripts/assert_binary_compatible.sh" "$<TARGET_FILE:darkmode_payload>"
   VERBATIM COMMENT "compat guard: assert darkmode_payload is 10.9-safe")
 
-dm_exe(darkmode_cli darkmode.c ds_toggle.c OUTPUT_NAME darkmode)
+dm_exe(darkmode_cli darkmode.c ds_toggle.c FRAMEWORKS ${CF} OUTPUT_NAME darkmode)
+dm_exe(notelisten tests/vm/notelisten.c FRAMEWORKS ${CF})
+dm_exe(winlum tests/vm/winlum.c FRAMEWORKS ${CF})
 mavericks_assert_binary_compatible(darkmode_cli)
 
 dm_exe(records proof/records.c OUT proof)
@@ -184,7 +186,7 @@ foreach(t it_redraw it_switch)
   dm_exe(${t} ${t}.m FRAMEWORKS Cocoa QuartzCore PAYLOAD)
 endforeach()
 dm_exe(it_textfield it_textfield.m FRAMEWORKS Cocoa FLAGS -fobjc-arc PAYLOAD)
-dm_exe(it_earlyload it_earlyload.m FRAMEWORKS Cocoa FLAGS -fobjc-arc PAYLOAD)
+dm_exe(it_earlyload it_earlyload.m ds_toggle.c FRAMEWORKS Cocoa FLAGS -fobjc-arc PAYLOAD)
 dm_exe(it_iconview it_iconview.m ds_iconview.c ds_color.c ds_paint.c ds_coverage.c FRAMEWORKS Cocoa Quartz)
 dm_exe(it_titlebar it_titlebar.m ds_titlebar.c ds_paint.c ds_coverage.c FRAMEWORKS Cocoa QuartzCore)
 dm_exe(it_webview it_webview.m ds_webview.c ds_remap.c ds_color.c ds_paint.c ds_coverage.c ds_params.c FRAMEWORKS Cocoa WebKit)
@@ -239,6 +241,7 @@ dm_test(records-test "sh gates/suite.sh sh proof/test_records.sh")
 dm_test(artifacts-absent "sh gates/suite.sh sh gates/test_artifacts_absent.sh")
 dm_test(records "sh proof/check-records.sh proof/records")
 dm_test(covreport "./it_covreport")
+dm_test(toggle "sh ${S}/tests/vm/toggle-test.sh ${B}")
 
 # Tests that need no Aqua session, only the 10.9 binaries (label host is the host preset's: the modern Mac).
 set_property(TEST sanity rebind_multi menubar-unit statusitems-unit dock-unit reference records-test artifacts-absent
