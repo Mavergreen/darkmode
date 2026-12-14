@@ -145,6 +145,15 @@ dm_exe(notelisten tests/vm/notelisten.c FRAMEWORKS ${CF})
 dm_exe(winlum tests/vm/winlum.c FRAMEWORKS ${CF})
 mavericks_assert_binary_compatible(darkmode_cli)
 
+# Dark Mode.app, the per-user helper that runs Auto (its LaunchAgent: packaging/dev.mavergreen.darkmode.helper.plist).
+dm_exe(dark_mode_app helper/main.m helper/DMHelper.m helper/DMPlace.m ds_toggle.c ds_schedule.c ds_sun.c ds_zonetab.c
+  OUTPUT_NAME "Dark Mode" FRAMEWORKS Cocoa CoreLocation IOKit ${CF} FLAGS -fobjc-arc)
+target_include_directories(dark_mode_app PRIVATE "${S}/helper")
+set_target_properties(dark_mode_app PROPERTIES MACOSX_BUNDLE TRUE
+  MACOSX_BUNDLE_INFO_PLIST "${S}/helper/Info.plist"
+  MACOSX_BUNDLE_SHORT_VERSION_STRING "${DARKMODE_VERSION}" MACOSX_BUNDLE_BUNDLE_VERSION "${DARKMODE_VERSION}")
+mavericks_assert_binary_compatible(dark_mode_app)
+
 dm_exe(records proof/records.c OUT proof)
 # The bundle step runs records on the building host, which may be Linux: a build of its own with the
 # host's compiler (records is plain C), beside the 10.9 one the tests run. No -Werror: a warning
@@ -244,6 +253,7 @@ dm_test(records "sh proof/check-records.sh proof/records")
 dm_test(covreport "./it_covreport")
 dm_test(schedule "./schedule-test")
 dm_test(toggle "sh ${S}/tests/vm/toggle-test.sh ${B}")
+dm_test(helper "sh ${S}/tests/vm/helper-test.sh ${B}")
 
 # Tests that need no Aqua session, only the 10.9 binaries (label host is the host preset's: the modern Mac).
 set_property(TEST sanity rebind_multi menubar-unit statusitems-unit dock-unit reference records-test artifacts-absent
