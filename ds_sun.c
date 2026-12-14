@@ -91,9 +91,10 @@ typedef struct { time_t at; int rises; } event;
 int ds_sun_is_dark(ds_place p, time_t t, time_t *next)
 {
     event ev[6];
-    int n = 0, i, j, dark, status = 0;
+    int n = 0, i, j, dark, status = 0, prev_status = 0;
     long day = (long)(t >= 0 ? t / 86400 : -((-(long)t + 86399) / 86400));
     int k;
+    time_t limit;
     for (k = -1; k <= 1; k++) {
         int y, m, d;
         double r, s;
@@ -101,6 +102,7 @@ int ds_sun_is_dark(ds_place p, time_t t, time_t *next)
         ds_civil_from_days(day + k, &y, &m, &d);
         st = ds_sun_events(p.lat, p.lon, y, m, d, &r, &s);
         if (k == 0) status = st;
+        if (k == -1) prev_status = st;
         if (st) continue;
         ev[n].at = (time_t)((double)(day + k) * 86400.0 + floor(r * 60.0 + 0.5)); ev[n++].rises = 1;
         ev[n].at = (time_t)((double)(day + k) * 86400.0 + floor(s * 60.0 + 0.5)); ev[n++].rises = 0;
@@ -110,13 +112,21 @@ int ds_sun_is_dark(ds_place p, time_t t, time_t *next)
         for (j = i - 1; j >= 0 && ev[j].at > e.at; j--) ev[j + 1] = ev[j];
         ev[j + 1] = e;
     }
-    if (n == 0) dark = status < 0;       /* no event in three days: the day's own answer */
-    else {
-        for (i = 0; i < n && ev[i].at <= t; i++) ;
-        if (i > 0) dark = !ev[i - 1].rises;
-        else dark = ev[0].rises;         /* before them all: the opposite of the first */
-        if (i < n && ev[i].at - t <= 48 * 3600L) { *next = ev[i].at; return dark; }
+    for (i = 0; i < n && ev[i].at <= t; i++) ;
+    if (status) {
+        /* a day that is up (or down) all day is light (or dark) for its whole span, whatever its
+           neighbours' events say; the next thing to look at is the day's end */
+        dark = status < 0;
+        limit = (time_t)((double)(day + 1) * 86400.0);
+        if (i < n && ev[i].at < limit) limit = ev[i].at;
+        *next = limit;
+        return dark;
     }
+    if (n == 0) dark = 0;                /* unreachable: only polar days have no events */
+    else if (i > 0) dark = !ev[i - 1].rises;
+    else if (prev_status) dark = prev_status < 0;   /* before the day's first event, after a polar day */
+    else dark = ev[0].rises;             /* before them all: the opposite of the first */
+    if (i < n && ev[i].at - t <= 48 * 3600L) { *next = ev[i].at; return dark; }
     *next = t + 6 * 3600L;
     return dark;
 }

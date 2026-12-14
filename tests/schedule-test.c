@@ -146,6 +146,45 @@ static void tromso_polar(void)
     { time_t nx; CHECK(ds_sun_is_dark(m.place, m.now, &nx) == 1); }
 }
 
+/* Hourly over `days` UTC dates from y-m-d: on a date that is up (or down) all day the answer is light
+   (or dark) all day, whatever its neighbours hold; on a date with events it is light exactly from that
+   date's sunrise to its sunset. Returns the number of dates that were all-up or all-down. */
+static int season_edge(ds_place p, int y, int m, int d, int days)
+{
+    long day0 = ds_days_from_civil(y, m, d);
+    int i, h, polar = 0;
+    for (i = 0; i < days; i++) {
+        int yy, mm, dd;
+        double r, st;
+        long base;
+        int status;
+        ds_civil_from_days(day0 + i, &yy, &mm, &dd);
+        status = ds_sun_events(p.lat, p.lon, yy, mm, dd, &r, &st);
+        base = (day0 + i) * 86400L;
+        polar += status != 0;
+        for (h = 0; h < 24; h++) {
+            time_t t = (time_t)(base + h * 3600L), nx;
+            int dark = ds_sun_is_dark(p, t, &nx);
+            int want = status ? status < 0
+                              : !(t >= (time_t)floor(base + r * 60.0 + 0.5) && t < (time_t)floor(base + st * 60.0 + 0.5));
+            if (dark != want) { fail("season edge disagrees with that date's events", __LINE__);
+                                printf("  %04d-%02d-%02d %02d:00 UTC: dark=%d want %d\n", yy, mm, dd, h, dark, want); }
+            CHECK(nx > t);
+        }
+    }
+    return polar;
+}
+static void tromso_season_edges(void)
+{
+    ds_place p = { 69.6496, 18.9560 };
+    CHECK(season_edge(p, 2026, 5, 15, 8) > 0);     /* midnight sun begins */
+    CHECK(season_edge(p, 2026, 7, 22, 8) > 0);     /* and ends */
+    CHECK(season_edge(p, 2026, 11, 20, 10) > 0);   /* polar night begins */
+    CHECK(season_edge(p, 2027, 1, 10, 10) > 0);    /* and ends */
+    season_edge(p, 2026, 3, 1, 31);
+    season_edge(p, 2026, 9, 1, 30);
+}
+
 static void check_week(const switches *w)
 {
     int i, n = 0;
@@ -261,21 +300,42 @@ static void zonetab_parses(void)
     if (fd < 0) return;
     f = fdopen(fd, "w");
     fputs("# comment\nUS\t+404251-0740023\tAmerica/New_York\tEastern (most areas)\n"
-          "JP\t+353916+1394441\tAsia/Tokyo\n", f);
+          "JP\t+353916+1394441\tAsia/Tokyo\n"
+          "AU\t-3352+15113\tAustralia/Sydney\tNew South Wales\n"          /* DDMM, south and east */
+          "US\t+4043-07400\tAmerica/DDMM\n"                               /* DDMM, north and west */
+          "XX\t+40x3-07400\tBad/Letter\n"                                  /* malformed coordinate */
+          "XX\t+4043-0740\tBad/Length\n"
+          "XX\t4043-07400\tBad/NoSign\n"
+          "XX\t+4043\tBad/OnePart\n"
+          "XX\tBad/TooFew\n"
+          "Bad/NoTabs\n", f);
     fclose(f);
     CHECK(ds_zonetab_place(path, "America/New_York", &p) == 0);
     CHECK(fabs(p.lat - 40.7142) < 0.0001 && fabs(p.lon - -74.0064) < 0.0001);
     CHECK(ds_zonetab_place(path, "Asia/Tokyo", &p) == 0);
     CHECK(fabs(p.lat - 35.6544) < 0.0001 && fabs(p.lon - 139.7447) < 0.0001);
+    CHECK(ds_zonetab_place(path, "Australia/Sydney", &p) == 0);
+    CHECK(fabs(p.lat - -33.8667) < 0.0001 && fabs(p.lon - 151.2167) < 0.0001);
+    CHECK(ds_zonetab_place(path, "America/DDMM", &p) == 0);
+    CHECK(fabs(p.lat - 40.7167) < 0.0001 && fabs(p.lon - -74.0) < 0.0001);
+    p.lat = p.lon = 7;
+    CHECK(ds_zonetab_place(path, "Bad/Letter", &p) == -1);
+    CHECK(ds_zonetab_place(path, "Bad/Length", &p) == -1);
+    CHECK(ds_zonetab_place(path, "Bad/NoSign", &p) == -1);
+    CHECK(ds_zonetab_place(path, "Bad/OnePart", &p) == -1);
+    CHECK(ds_zonetab_place(path, "Bad/TooFew", &p) == -1);
+    CHECK(ds_zonetab_place(path, "Bad/NoTabs", &p) == -1);
+    CHECK(p.lat == 7 && p.lon == 7);   /* nothing misread */
     CHECK(ds_zonetab_place(path, "Etc/UTC", &p) == -1);
-    CHECK(ds_zonetab_place("/nonexistent/zone.tab", "America/New_York", &p) == -1);
     unlink(path);
+    CHECK(ds_zonetab_place(path, "America/New_York", &p) == -1);   /* the file is gone */
+    CHECK(ds_zonetab_place("/nonexistent/zone.tab", "America/New_York", &p) == -1);
 }
 
 int main(void)
 {
     static const struct { const char *n; void (*f)(void); } cases[] = {
-        { "nyc_june", nyc_june }, { "nyc_december", nyc_december }, { "tromso_polar", tromso_polar },
+        { "nyc_june", nyc_june }, { "nyc_december", nyc_december }, { "tromso_polar", tromso_polar }, { "tromso_season_edges", tromso_season_edges },
         { "week_switches", week_switches }, { "waits_for_idle", waits_for_idle },
         { "wake_is_immediate", wake_is_immediate }, { "clock_jump", clock_jump },
         { "timezone_irrelevant", timezone_irrelevant }, { "no_place", no_place },
