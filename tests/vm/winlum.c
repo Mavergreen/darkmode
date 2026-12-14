@@ -4,25 +4,25 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* winlum <owner-name> — on a 10.9 Mac: the mean brightness (0 black .. 1 white) of the body of
-   that app's largest on-screen document window (the middle of it, below the title bar),
+/* winlum <pid> — on a 10.9 Mac: the mean brightness (0 black .. 1 white) of the body of
+   that process's largest on-screen document window (the middle of it, below the title bar),
    printed as %.3f. Exit 1 if the app has no such window. */
 
 int main(int argc, char **argv) {
-    if (argc != 2) { fprintf(stderr, "usage: winlum owner-name\n"); return 2; }
+    if (argc != 2) { fprintf(stderr, "usage: winlum pid\n"); return 2; }
     CFArrayRef list = CGWindowListCopyWindowInfo(kCGWindowListOptionOnScreenOnly, kCGNullWindowID);
     if (!list) return 1;
     CGRect best = CGRectZero;
     CGWindowID bestid = 0;
     for (CFIndex i = 0; i < CFArrayGetCount(list); i++) {
         CFDictionaryRef d = CFArrayGetValueAtIndex(list, i);
-        char owner[256] = "";
-        CFStringRef o = CFDictionaryGetValue(d, kCGWindowOwnerName);
-        if (o) CFStringGetCString(o, owner, sizeof owner, kCFStringEncodingUTF8);
+        int pid = -1;
+        CFNumberRef p = CFDictionaryGetValue(d, kCGWindowOwnerPID);
+        if (p) CFNumberGetValue(p, kCFNumberIntType, &pid);
         int layer = -1;
         CFNumberRef l = CFDictionaryGetValue(d, kCGWindowLayer);
         if (l) CFNumberGetValue(l, kCFNumberIntType, &layer);
-        if (strcmp(owner, argv[1]) || layer != 0) continue;
+        if (pid != atoi(argv[1]) || layer != 0) continue;
         CGRect r;
         if (!CGRectMakeWithDictionaryRepresentation(CFDictionaryGetValue(d, kCGWindowBounds), &r)) continue;
         if (r.size.width * r.size.height <= best.size.width * best.size.height) continue;

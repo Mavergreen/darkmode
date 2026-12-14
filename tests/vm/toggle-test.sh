@@ -2,9 +2,10 @@
 # platform: macOS-only -- 10.9 VM, Aqua session
 # tests/vm/toggle-test.sh <build-dir> — the one switch, per user: `darkmode` sets and reads
 # Apple's keys in the running user's global preferences, tells everyone, and the payload follows.
-# Needs the built darkmode, notelisten, winlum, it_switch and DarkMode.bundle in
+# Needs the built darkmode, notelisten, winlum (given a pid), it_switch and DarkMode.bundle in
 # <build-dir>, and passwordless sudo for the cases that make a user or install the bundle (those say
-# SKIP without it). Leaves the user's mode, MIP's state and the installed bundle as it found them.
+# SKIP without it). Leaves the user's mode and Auto (restored through darkmode, so running apps hear
+# it), MIP's state (on or off) and the installed bundle as it found them.
 B=${1:-.}
 DM=$B/darkmode NL=$B/notelisten WL=$B/winlum
 fail=0
@@ -15,20 +16,23 @@ T=$(mktemp -d "${TMPDIR:-/tmp}/toggle-test.XXXXXX") || exit 1
 saved_style=$(defaults read -g AppleInterfaceStyle 2>/dev/null)
 saved_auto=$(defaults read -g AppleInterfaceStyleSwitchesAutomatically 2>/dev/null)
 MIP=/usr/share/mip BUNDLE=$MIP/Bundles/DarkMode.bundle
-mip_touched=0 dmtest_made=0
+if [ -e $MIP/disabled ]; then mip_was_off=1; else mip_was_off=0; fi
+mip_touched=0 dmtest_made=0 te_pid=
 cleanup() {
-    pkill -x TextEdit 2>/dev/null
+    [ -z "$te_pid" ] || kill "$te_pid" 2>/dev/null
     if [ $mip_touched = 1 ]; then
+        sudo -n touch $MIP/disabled   # off while the bundle is swapped back
         sudo -n rm -rf "$BUNDLE" 2>/dev/null
         [ ! -d "$T/orig.bundle" ] || sudo -n cp -R "$T/orig.bundle" "$BUNDLE"
-        sudo -n touch $MIP/disabled
+        [ $mip_was_off = 1 ] || sudo -n rm -f $MIP/disabled
     fi
     if [ $dmtest_made = 1 ]; then
         sudo -n dscl . -delete /Users/dmtest 2>/dev/null
         sudo -n rm -rf /Users/dmtest
     fi
-    if [ -n "$saved_style" ]; then defaults write -g AppleInterfaceStyle "$saved_style"; else defaults delete -g AppleInterfaceStyle 2>/dev/null; fi
-    if [ -n "$saved_auto" ]; then defaults write -g AppleInterfaceStyleSwitchesAutomatically -bool "$([ "$saved_auto" = 1 ] && echo true || echo false)"; else defaults delete -g AppleInterfaceStyleSwitchesAutomatically 2>/dev/null; fi
+    # through darkmode: it posts, so running apps follow rather than staying drawn as the test left them
+    if [ "$saved_style" = Dark ]; then "$DM" dark; else "$DM" light; fi
+    [ "$saved_auto" != 1 ] || "$DM" auto
     sudo -n rm -rf "$T" 2>/dev/null; rm -rf "$T"
 }
 trap cleanup EXIT
@@ -60,7 +64,7 @@ f=$(auto)
 
 # both_notifications
 "$DM" light
-"$NL" dev.mavergreen.darkmode.changed AppleInterfaceThemeChangedNotification 2 > "$T/notes" &
+"$NL" dev.mavergreen.darkmode.changed AppleInterfaceThemeChangedNotification 4 > "$T/notes" &
 lp=$!
 n=0; while ! grep -q ready "$T/notes" 2>/dev/null && [ $n -lt 20 ]; do sleep 0.1; n=$((n+1)); done
 "$DM" dark
@@ -69,25 +73,28 @@ if grep -qx 'darwin dev.mavergreen.darkmode.changed' "$T/notes" && grep -qx 'dis
     ok both_notifications
 else bad both_notifications "heard: $(tr '\n' ';' < "$T/notes")"; fi
 
-# payload_follows: it_switch, the setting its only input
+# payload_follows: it_switch's modal case, where every switch is the setting alone (dm_set_mode: the
+# preference and both notifications), the payload following by the notification. Not its timing case:
+# the `switch` test holds that, and a 100 ms bound on 20 windows is load's to break, not the setting's.
 "$DM" light
-if out=$(cd "$B" && sh gates/suite.sh ./it_switch 2>&1); then ok payload_follows; else bad payload_follows "$out"; fi
+if out=$(cd "$B" && IT_CASE=modal sh gates/suite.sh ./it_switch 2>&1); then ok payload_follows; else bad payload_follows "$out"; fi
 
 # sandboxed_follows: TextEdit with the payload, MIP on
-# settle <dark|light>: TextEdit's body brightness, sampled each half second for up to 3 s until it is that dark/light
+# settle <dark|light>: TextEdit's body brightness, sampled every 0.2 s until it is that dark/light or
+# 3 s have passed (the spec's bound); prints the last value
 settle() {
-    n=0
+    t0=$(date +%s); n=0
     while :; do
-        v=$("$WL" TextEdit)
+        v=$("$WL" "$te_pid")
         awk -v v="${v:-0.5}" -v w="$1" 'BEGIN{exit !((w == "dark" && v < 0.4) || (w == "light" && v > 0.6))}' && break
-        n=$((n+1)); [ $n -lt 6 ] || break
-        sleep 0.5
+        n=$((n+1)); [ $n -lt 15 ] || break
+        sleep 0.2
     done
     echo "$v"
 }
 sandboxed() {
-    if ! have_sudo || [ ! -f $MIP/loader.dylib ] || [ ! -d "$B/DarkMode.bundle" ]; then
-        skip sandboxed_follows "needs sudo, MIP and a built DarkMode.bundle"; return
+    if ! have_sudo || [ ! -f $MIP/loader.dylib ] || [ ! -d "$B/DarkMode.bundle" ] || [ ! -d "$BUNDLE" ]; then
+        skip sandboxed_follows "needs sudo, MIP, a built DarkMode.bundle and an installed one to put back"; return
     fi
     "$DM" light
     sudo -n cp -R "$BUNDLE" "$T/orig.bundle" || { bad sandboxed_follows "cannot save the installed bundle"; return; }
@@ -95,15 +102,31 @@ sandboxed() {
     sudo -n rm -rf "$BUNDLE"; sudo -n cp -R "$B/DarkMode.bundle" "$BUNDLE"
     sudo -n rm -f $MIP/disabled
     echo hello > "$T/doc.txt"
-    open -a TextEdit "$T/doc.txt"
-    n=0; while [ $n -lt 20 ] && ! "$WL" TextEdit >/dev/null 2>&1; do sleep 0.5; n=$((n+1)); done
-    sleep 1
-    l0=$("$WL" TextEdit)
+    # a TextEdit of our own (-n), found as the one process that was not there before: another
+    # session's TextEdit is neither measured nor quit
+    before=$(pgrep -x TextEdit | tr '\n' ' ')
+    open -n -a TextEdit "$T/doc.txt"
+    n=0
+    while [ $n -lt 50 ] && [ -z "$te_pid" ]; do
+        for p in $(pgrep -x TextEdit); do case " $before" in *" $p "*) ;; *) te_pid=$p ;; esac; done
+        n=$((n+1)); [ -n "$te_pid" ] || sleep 0.2
+    done
+    # its window, drawn light (the payload is in from launch): wait for that, up to 15 s
+    l0=; n=0
+    while [ $n -lt 50 ]; do
+        l0=$("$WL" "${te_pid:-0}" 2>/dev/null)
+        awk -v v="${l0:-0}" 'BEGIN{exit !(v > 0.6)}' && break
+        n=$((n+1)); sleep 0.3
+    done
+    sleep 1   # the payload's listener is in the run loop by the first window; a beat more for the load
     "$DM" dark; l1=$(settle dark)
     "$DM" light; l2=$(settle light)
-    pkill -x TextEdit; sleep 1
-    sudo -n touch $MIP/disabled
-    sudo -n rm -rf "$BUNDLE"; sudo -n cp -R "$T/orig.bundle" "$BUNDLE"; mip_touched=0
+    [ -z "$te_pid" ] || kill "$te_pid" 2>/dev/null; te_pid=
+    sleep 1
+    sudo -n touch $MIP/disabled   # off while the bundle is swapped back
+    sudo -n rm -rf "$BUNDLE"; sudo -n cp -R "$T/orig.bundle" "$BUNDLE"
+    [ $mip_was_off = 1 ] || sudo -n rm -f $MIP/disabled
+    mip_touched=0
     if awk -v a="${l0:-0}" -v b="${l1:-1}" -v c="${l2:-0}" 'BEGIN{exit !(a > 0.6 && b < 0.4 && c > 0.6)}'; then ok sandboxed_follows
     else bad sandboxed_follows "TextEdit body brightness light $l0, dark $l1, light again $l2"; fi
 }
@@ -119,20 +142,42 @@ if have_sudo; then
     else bad root_refused "exit $st, message '$msg', root's key '$after'"; fi
 else skip root_refused "needs sudo"; fi
 
-# other_user_untouched
+# root_status_says_whose: `sudo darkmode status` prints root's own mode, and says so on stderr
 if have_sudo; then
+    out=$(sudo -n "$DM" status 2>"$T/err"); st=$?
+    if [ $st = 0 ] && [ "$out" = light ] &&
+       [ "$(cat "$T/err")" = "darkmode: this is root's own mode; for a user's: sudo -u USER darkmode status" ]; then
+        ok root_status_says_whose
+    else bad root_status_says_whose "exit $st, stdout '$out', stderr '$(cat "$T/err")'"; fi
+else skip root_status_says_whose "needs sudo"; fi
+
+# other_user_untouched
+if ! have_sudo; then skip other_user_untouched "needs sudo"
+elif dscl . -read /Users/dmtest >/dev/null 2>&1 || [ -e /Users/dmtest ]; then
+    skip other_user_untouched "a user or home named dmtest already exists; not touching it"
+else
+    uid=600; used=$(dscl . -list /Users UniqueID | awk '{print $2}')
+    while echo "$used" | grep -qx "$uid"; do uid=$((uid+1)); done
     "$DM" light
     sudo -n dscl . -create /Users/dmtest && dmtest_made=1
     sudo -n dscl . -create /Users/dmtest UserShell /bin/sh
-    sudo -n dscl . -create /Users/dmtest UniqueID 598
+    sudo -n dscl . -create /Users/dmtest UniqueID "$uid"
     sudo -n dscl . -create /Users/dmtest PrimaryGroupID 20
     sudo -n dscl . -create /Users/dmtest NFSHomeDirectory /Users/dmtest
-    sudo -n mkdir -p /Users/dmtest && sudo -n chown dmtest:staff /Users/dmtest
+    # the new record is looked up through the directory service's cache: wait until it resolves
+    n=0; while [ $n -lt 50 ] && ! id dmtest >/dev/null 2>&1; do sleep 0.2; n=$((n+1)); done
+    sudo -n mkdir -p /Users/dmtest/Library/Preferences && sudo -n chown -R dmtest:staff /Users/dmtest
     sudo -n -u dmtest "$DM" dark; st=$?
-    theirs=$(sudo -n -u dmtest "$DM" status)
+    # its own setting, read where it was written: wait until it says dark (up to 5 s)
+    n=0; theirs=
+    while [ $n -lt 25 ]; do
+        theirs=$(sudo -n -u dmtest "$DM" status)
+        [ "$theirs" = dark ] && break
+        n=$((n+1)); sleep 0.2
+    done
     mine=$("$DM" status)
     if [ $st = 0 ] && [ "$theirs" = dark ] && [ "$mine" = light ] && [ -z "$(style)" ]; then ok other_user_untouched
-    else bad other_user_untouched "dmtest's exit $st and key '$theirs'; this user's status '$mine'"; fi
-else skip other_user_untouched "needs sudo"; fi
+    else bad other_user_untouched "dmtest's exit $st and status '$theirs'; this user's status '$mine'"; fi
+fi
 
 if [ $fail = 0 ]; then echo "TOGGLE OK"; else echo "TOGGLE FAIL"; exit 1; fi
