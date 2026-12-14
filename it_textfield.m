@@ -158,7 +158,7 @@ int main(int argc, char **argv) { @autoreleasepool {
     void (*act)(void) = dlsym(h, "dm_activate"), (*deact)(void) = dlsym(h, "dm_deactivate");
     p_is_active = dlsym(h, "ds_is_active");
     if (!act || !deact || !p_is_active) { printf("missing payload symbols\nTEXTFIELD FAIL\n"); return 1; }
-    deact();   /* the constructor follows the machine's mode file; start light */
+    deact();   /* the constructor follows the user's mode; start light */
 
     NSView *before = panel();
     NSBitmapImageRep *light0 = render(before);
