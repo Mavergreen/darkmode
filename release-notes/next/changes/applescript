@@ -1,1 +1,1 @@
-AppleScript switches the mode with tell application "Dark Mode" to set dark mode to true, and scripts compiled on later macOS against System Events run too.
+AppleScript switches the mode with tell application "Dark Mode" to set dark mode to true; scripts compiled on later macOS for System Events work too, once it restarts after installing.

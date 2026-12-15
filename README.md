@@ -20,6 +20,10 @@ on any host, with [shipyard](https://github.com/Mavergreen/shipyard). On 10.9,
 
 ## How to use
 
+System Preferences ▸ General gains a Dark Mode row under Appearance: Light,
+Dark or Auto, and "Show Dark Mode in menu bar", for a menu-bar item that
+offers the same three. In a shell, as yourself (not with sudo):
+
     darkmode dark | light | auto | toggle | status
 
 `auto` switches at sunset and sunrise (Dark Mode.app, started at login, does it).
@@ -48,6 +52,19 @@ Events started after darkmode was installed). 10.9's AppleScript cannot
 compile it from text, because it reads System Events' terms from a file that
 says nothing of Dark Mode; written on 10.9, the same property is
 `«property thme» of appearance preferences`.
+
+## How to remove
+
+    sudo mavergreen uninstall darkmode
+
+turns everyone logged in back to Light first. Each user's own settings stay
+behind, read by nothing once darkmode is gone (a third-party app written for
+Yosemite's dark menu bar might still read the first); to remove them, as that
+user:
+
+    defaults delete -g AppleInterfaceStyle
+    defaults delete -g AppleInterfaceStyleSwitchesAutomatically
+    defaults delete dev.mavergreen.darkmode
 
 ## How it is proven
 
