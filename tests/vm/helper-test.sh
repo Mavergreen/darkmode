@@ -147,4 +147,19 @@ else
 fi
 stop_helper
 
+# hand_choice_unnotified: Light by hand is written, and the helper's next step runs before the
+# notification reaches it (here the notification never comes: `defaults` writes the keys alone). The
+# step must see Auto off and leave the hand choice alone, not switch back to the sun's dark.
+"$DM" light; "$DM" auto
+sources $EVENING 120
+start_helper "$T/city.plist"
+if ! within 30 status_is "dark (auto)"; then bad hand_choice_unnotified "Auto did not switch to dark first; $(diag)"
+else
+    defaults delete -g AppleInterfaceStyleSwitchesAutomatically
+    defaults delete -g AppleInterfaceStyle
+    if within 30 logged 'auto off' && holds 30 status_is light; then ok hand_choice_unnotified
+    else bad hand_choice_unnotified "$(diag)"; fi
+fi
+stop_helper
+
 if [ $fail = 0 ]; then echo "HELPER OK"; else echo "HELPER FAIL"; exit 1; fi
