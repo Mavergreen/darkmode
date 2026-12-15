@@ -7,11 +7,13 @@
 # synthesized mouse click at its frame, the pop-up's item by synthesized keys (click: only when the
 # topmost window there is this System Preferences'). Needs darkmode, click, menu-shown, viewtree-post,
 # gates/vm/viewtree.dylib, Dark Mode.app and DarkMode.bundle in <build-dir>; passwordless sudo, MIP
-# installed and an installed bundle to put back; and System Preferences not running (one already
-# running is the user's, untouched): without them, SKIP (exit 77). It quits only the instance it
-# started. Leaves as it found them: the user's mode and Auto (restored through darkmode, so running
-# apps hear it), ShowInMenuBar, AutoPlace, AppleAquaColorVariant, System Preferences' saved window
-# frame, MIP's state, the installed bundle and the coverage flag.
+# installed, and System Preferences not running (one already running is the user's, untouched):
+# without them, SKIP (exit 77). No other Dark Mode may run (its LaunchAgent, a stray): Auto turned on
+# here would have a real helper ask for the location, so the test fails first, touching nothing. It
+# quits only the instance it started. Leaves as it found them: the user's mode and Auto (restored
+# through darkmode, so running apps hear it), ShowInMenuBar, AutoPlace, AppleAquaColorVariant, System
+# Preferences' saved window frame, MIP's state, the installed bundle (or none), the coverage flag and
+# its directory (made here, root's and 755, only when missing: a package install has none).
 # KEEP_TREE=<file>: launch 1's view tree is kept there. LANGS: the localizations localized_rows opens
 # System Preferences in (only as a launch argument, -AppleLanguages; default "de fr ru ja ms": ms has
 # a caption on two lines' height beside the pop-up), e.g. every
@@ -40,10 +42,19 @@ COV="/Library/Application Support/DarkMode/coverage"
 for f in darkmode click menu-shown viewtree-post gates/vm/viewtree.dylib "Dark Mode.app/Contents/MacOS/Dark Mode"; do
     [ -e "$B/$f" ] || { echo "FAIL - no $B/$f"; echo "PREFPANE FAIL"; exit 1; }
 done
-if ! have_sudo || [ ! -f $MIP/loader.dylib ] || [ ! -d "$B/DarkMode.bundle" ] || [ ! -d "$BUNDLE" ]; then
-    skip_all "needs sudo, MIP, a built DarkMode.bundle and an installed one to put back"
+if ! have_sudo || [ ! -f $MIP/loader.dylib ] || [ ! -d "$B/DarkMode.bundle" ]; then
+    skip_all "needs sudo, MIP and a built DarkMode.bundle"
 fi
 pgrep -x "$SP" >/dev/null && skip_all "System Preferences is already running: that one is the user's"
+# another helper would locate for real once Auto is on (a location prompt left on screen) and would
+# switch too; the test's own helper runs with its no-location hook
+if other=$(pgrep -x "Dark Mode"); then
+    echo "FAIL - another Dark Mode is running (pid $(echo $other)): unload its LaunchAgent or quit it first"
+    echo "PREFPANE FAIL"; exit 1
+fi
+# Core Location's agents before the run: one started during it is the run's (no_location_prompt)
+cla_before=" $(pgrep -x CoreLocationAgent | tr '\n' ' ') "
+cla_new() { for c in $(pgrep -x CoreLocationAgent); do case $cla_before in *" $c "*) ;; *) echo "$c" ;; esac; done; }
 
 T=$(mktemp -d "${TMPDIR:-/tmp}/prefpane-test.XXXXXX") || exit 1
 # what this test runs (osascript loads the payload too, coverage on) logs under $T, removed at the end
@@ -58,6 +69,7 @@ FRAME="NSWindow Frame Main Window Frame SystemPreferencesApp 8.0"
 saved_frame=$(defaults read com.apple.systempreferences "$FRAME" 2>/dev/null)
 if [ -e $MIP/disabled ]; then mip_was_off=1; else mip_was_off=0; fi
 if [ -e "$COV" ]; then cov_was=1; else cov_was=0; fi
+COVDIR=$(dirname "$COV") covdir_made=0
 if [ -e "$APPTMP/dm-widgets" ]; then widgets_were=1; else widgets_were=0; fi
 mip_touched=0 sp= pids= hp=
 HELPER="$B/Dark Mode.app/Contents/MacOS/Dark Mode"
@@ -80,6 +92,9 @@ cleanup() {
         [ $mip_was_off = 1 ] || sudo -n rm -f $MIP/disabled
     fi
     [ $cov_was = 1 ] || sudo -n rm -f "$COV"
+    [ $covdir_made = 0 ] || sudo -n rm -rf "$COVDIR"
+    # a location prompt this run raised (none should): not left on screen
+    for c in $(cla_new); do kill "$c" 2>/dev/null; done
     for p in $pids; do rm -f "$APPTMP/dm-coverage-$p.log"; done
     [ $widgets_were = 1 ] || rm -rf "$APPTMP/dm-widgets"
     # System Preferences (quit by now) writes its frame on quit: the one it had
@@ -124,11 +139,18 @@ pane_is_general() { pane_is com.apple.preference.general; }
 pane_is() { [ "$(osa "tell application \"$SP\" to id of current pane" 2>/dev/null)" = "$1" ]; }
 
 # this build's bundle installed, MIP on, coverage on (the probe answers only then)
-sudo -n cp -R "$BUNDLE" "$T/orig.bundle" || { bad setup "cannot save the installed bundle"; echo "PREFPANE FAIL"; exit 1; }
+if [ -d "$BUNDLE" ]; then
+    sudo -n cp -R "$BUNDLE" "$T/orig.bundle" || { bad setup "cannot save the installed bundle"; echo "PREFPANE FAIL"; exit 1; }
+fi
 mip_touched=1
 sudo -n touch $MIP/disabled   # off while the bundle is swapped
-sudo -n rm -rf "$BUNDLE"; sudo -n cp -R "$B/DarkMode.bundle" "$BUNDLE"; sudo -n rm -f $MIP/disabled
-sudo -n touch "$COV"
+sudo -n rm -rf "$BUNDLE"; sudo -n mkdir -p "$(dirname "$BUNDLE")"; sudo -n cp -R "$B/DarkMode.bundle" "$BUNDLE"; sudo -n rm -f $MIP/disabled
+# the coverage flag's directory: the dev install's, absent after a package install
+if [ ! -d "$COVDIR" ]; then
+    sudo -n mkdir -m 755 "$COVDIR" || { bad setup "cannot make $COVDIR"; echo "PREFPANE FAIL"; exit 1; }
+    covdir_made=1
+fi
+sudo -n touch "$COV" || { bad setup "cannot write $COV"; echo "PREFPANE FAIL"; exit 1; }
 
 # open_general [<language>]: System Preferences launched (none ran before: the new one is ours) on
 # General; in that localization, given only as a launch argument (the user's languages untouched)
@@ -343,7 +365,7 @@ fi
 # 2 s (Dark Mode.app run directly with its test hooks: a fake clock, no Core Location, a Date & Time
 # city of its own, as tests/vm/helper-test.sh runs it)
 place_shown() { controls "$1" > "$1.c"; [ "$(awk -F'|' '$2 == "NSTextField" && $3 ~ /^Using / { print $3; exit }' "$1.c")" = "Using Testville (Date & Time)" ]; }
-if pgrep -x "Dark Mode" >/dev/null; then bad place_follows "another Dark Mode is running: its LaunchAgent, or a stray"
+if pgrep -x "Dark Mode" >/dev/null; then bad place_follows "another Dark Mode is running: a stray started during the run"
     bad place_hidden_when_auto_off "not run: another Dark Mode is running"
 else
     defaults delete $D AutoPlace 2>/dev/null
@@ -415,5 +437,10 @@ else
     else bad opened_dark "status '$("$DM" status)'; Light/Dark/Auto states $(state_of "$T/c3" Light)/$(state_of "$T/c3" Dark)/$(state_of "$T/c3" Auto)"; fi
 fi
 quit_sp
+
+# no_location_prompt: Auto was on several times, with only the no-location helper about: no Core
+# Location agent (its prompt) started during the run
+new=$(cla_new | tr '\n' ' ')
+if [ -z "$new" ]; then ok no_location_prompt; else bad no_location_prompt "CoreLocationAgent ${new}started during the run (killed)"; fi
 
 if [ $fail = 0 ]; then echo "PREFPANE OK"; else echo "PREFPANE FAIL"; exit 1; fi
