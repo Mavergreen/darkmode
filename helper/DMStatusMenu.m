@@ -29,6 +29,7 @@ static NSImage *dm_icon(void)
     NSMenu *_menu;
     NSMenuItem *_light, *_dark, *_auto;
     NSStatusItem *_item;
+    BOOL _menuOpen;          /* the item's menu is open: the item is not removed under it */
     int _notifyToken;
 }
 
@@ -70,13 +71,17 @@ static NSImage *dm_icon(void)
 - (NSStatusItem *)statusItem { return _item; }
 
 /* Read fresh, never cached: the settings change under us (the CLI, the pane, Auto's own switches). */
-- (void)refresh
+- (void)refreshChecks
 {
     BOOL autoOn = dm_auto_is_on() != 0, dark = dm_mode_is_dark() != 0;
     _light.state = !autoOn && !dark ? NSOnState : NSOffState;
     _dark.state = !autoOn && dark ? NSOnState : NSOffState;
     _auto.state = autoOn ? NSOnState : NSOffState;
+}
 
+- (void)refresh
+{
+    [self refreshChecks];
     BOOL shown = dm_menu_shown() != 0;
     if (shown && !_item) {
         _item = [[NSStatusBar systemStatusBar] statusItemWithLength:NSSquareStatusItemLength];
@@ -84,22 +89,36 @@ static NSImage *dm_icon(void)
         _item.highlightMode = YES;
         _item.toolTip = @"Dark Mode";
         _item.menu = _menu;
-    } else if (!shown && _item) {
+    } else if (!shown && _item && !_menuOpen) {
         [[NSStatusBar systemStatusBar] removeStatusItem:_item];
         _item = nil;
     }
 }
 
-/* NSMenuDelegate: the checks as they are when the menu opens */
-- (void)menuNeedsUpdate:(NSMenu *)menu
+/* NSMenuDelegate: the checks as they are when the menu opens. While it is open the item stays (the
+   checkbox turned off meanwhile takes effect once it closes). */
+- (void)menuWillOpen:(NSMenu *)menu
 {
     (void)menu;
-    [self refresh];
+    _menuOpen = YES;
+}
+- (void)menuNeedsUpdate:(NSMenu *)menu   /* the checks only: the item is not touched as its menu opens */
+{
+    (void)menu;
+    [self refreshChecks];
+}
+- (void)menuDidClose:(NSMenu *)menu
+{
+    (void)menu;
+    _menuOpen = NO;
+    __weak DMStatusMenu *weakSelf = self;
+    dispatch_async(dispatch_get_main_queue(), ^{ [weakSelf refresh]; });   /* after AppKit is done with it */
 }
 
-- (void)chooseLight:(id)sender { (void)sender; dm_set_mode(0); [self refresh]; }
-- (void)chooseDark:(id)sender { (void)sender; dm_set_mode(1); [self refresh]; }
-- (void)chooseAuto:(id)sender { (void)sender; dm_set_auto(1); [self refresh]; }
+/* The setting only: the checks move when its notification comes back (refresh), as for any change. */
+- (void)chooseLight:(id)sender { (void)sender; dm_set_mode(0); }
+- (void)chooseDark:(id)sender { (void)sender; dm_set_mode(1); }
+- (void)chooseAuto:(id)sender { (void)sender; dm_set_auto(1); }
 
 - (void)openGeneral:(id)sender
 {
