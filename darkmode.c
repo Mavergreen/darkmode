@@ -4,7 +4,7 @@
 #include <unistd.h>
 
 int main(int argc, char **argv){
-    const char *cmd = argc>1 ? argv[1] : "status";
+    const char *cmd = argc>1 ? argv[1] : "";   /* no argument: the usage line, as for an unknown one */
     int known = !strcmp(cmd,"dark") || !strcmp(cmd,"light") || !strcmp(cmd,"auto") || !strcmp(cmd,"toggle");
     if (known && geteuid() == 0) {
         fprintf(stderr,"darkmode: run as the user whose mode to change (sudo -u USER darkmode ...)\n");
