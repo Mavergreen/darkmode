@@ -1,9 +1,9 @@
 # darkmode's postinstall hook, embedded by stage_product.sh (ROOT: the target volume, no trailing slash).
-# spec: tests/package-hooks-test.sh -- stat, ps, id, launchctl, chroot and darkmode are found on PATH,
-#   the system's after the caller's, so the test's stubs stand in for the running system
+# build-pkg.sh puts packaging/sessions.sh after this line, as tests/package-hooks-test.sh does.
 _dm_sup="$ROOT/Library/Application Support/DarkMode"
 _dm_agent="$ROOT/Library/LaunchAgents/dev.mavergreen.darkmode.helper.plist"
-PATH="$PATH:/usr/bin:/bin:/usr/sbin:/sbin:$ROOT/usr/local/mavergreen/darkmode/bin"
+_dm_sw=${DM_HOOK_BIN:+$DM_HOOK_BIN/darkmode}
+_dm_sw=${_dm_sw:-$ROOT/usr/local/mavergreen/darkmode/bin/darkmode}
 # install.sh's switch and its link: the package's switch is /usr/local/mavergreen/bin/darkmode
 if [ -L "$ROOT/usr/local/bin/darkmode" ] && [ "$(readlink "$ROOT/usr/local/bin/darkmode")" = "/Library/Application Support/DarkMode/darkmode" ]; then
     rm -f "$ROOT/usr/local/bin/darkmode"
@@ -12,17 +12,6 @@ fi
 _dm_live=0
 _dm_dev=$(stat -f %d "$ROOT/" 2>/dev/null)
 [ -z "$_dm_dev" ] || [ "$_dm_dev" != "$(stat -f %d / 2>/dev/null)" ] || _dm_live=1
-# Each logged-in user's session, "<loginwindow pid> <uid>"; the login window's own (root's) is no one's.
-_dm_sessions() {
-    ps -axo pid=,uid=,comm= 2>/dev/null | awk '$2 != 0 && ($3 == "loginwindow" || $3 ~ /\/loginwindow$/) { print $1, $2 }'
-}
-# platform: as the user, in their session: a root installer's own launchctl talks to its own
-#   bootstrap, not the user's Aqua one, and the switch writes only the user's own setting (it refuses root)
-_dm_as() {   # _dm_as <loginwindow pid> <uid> <command>...
-    _dm_g=$(id -g "$2") || return 1
-    _dm_p=$1 _dm_u=$2; shift 2
-    launchctl bsexec "$_dm_p" chroot -u "$_dm_u" -g "$_dm_g" / "$@" < /dev/null
-}
 # 1. The dev install's machine-wide mode file: dark carries over to the console user's own setting,
 #    then the file goes.
 if [ $_dm_live = 1 ] && [ "$(cat "$_dm_sup/mode" 2>/dev/null)" = dark ]; then
@@ -30,18 +19,17 @@ if [ $_dm_live = 1 ] && [ "$(cat "$_dm_sup/mode" 2>/dev/null)" = dark ]; then
     if [ -n "$_dm_cu" ] && [ "$_dm_cu" != root ]; then
         _dm_cuid=$(stat -f %u /dev/console 2>/dev/null)
         _dm_lw=$(_dm_sessions | awk -v u="$_dm_cuid" '$2 == u { print $1; exit }')
-        _dm_sw=$(command -v darkmode)
-        if [ -z "$_dm_lw" ] || [ -z "$_dm_sw" ] || ! _dm_as "$_dm_lw" "$_dm_cuid" "$_dm_sw" dark > /dev/null 2>&1; then
+        if [ -z "$_dm_lw" ] || [ ! -x "$_dm_sw" ] || ! _dm_as "$_dm_lw" "$_dm_cuid" "$_dm_sw" dark > /dev/null 2>&1; then
             echo "darkmode: could not keep $_dm_cu in dark mode; choose Dark in System Preferences > General" >&2
         fi
     fi
 fi
 rm -rf "$_dm_sup"
-# 2. Dark Mode.app in every logged-in user's session, unloaded first so an upgrade runs the new one.
+# 2. Dark Mode.app in every logged-in user's session, stopped first so an upgrade runs the new one.
 #    Best-effort: launchd starts it at each login anyway.
 if [ $_dm_live = 1 ]; then
     _dm_sessions | while read -r _dm_lw _dm_uid; do
-        _dm_as "$_dm_lw" "$_dm_uid" launchctl unload -S Aqua "$_dm_agent" > /dev/null 2>&1
+        _dm_stop_helper "$_dm_lw" "$_dm_uid" "$_dm_agent"
         _dm_as "$_dm_lw" "$_dm_uid" launchctl load -S Aqua "$_dm_agent" > /dev/null 2>&1 ||
             echo "darkmode: Dark Mode.app did not start for user $_dm_uid now; it starts at the next login" >&2
     done
