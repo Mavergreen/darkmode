@@ -119,7 +119,8 @@ static id target(void) {
     return g_target = t;
 }
 
-/* Changes made elsewhere (the CLI, the menu bar, the helper) while the pane is open. */
+/* Changes made elsewhere while the pane is open: the mode, Auto and ShowInMenuBar (the CLI, the menu
+   bar, the helper: DM_NOTIFY_KEY) and the helper's place note (DM_PLACE_NOTE), on one port. */
 static void changed(CFMachPortRef port, void *msg, CFIndex size, void *info) {
     (void)port; (void)msg; (void)size; (void)info;
     refresh();
@@ -131,6 +132,7 @@ static void listen(void) {
     mach_port_t mp = MACH_PORT_NULL;
     int token;
     if (notify_register_mach_port(DM_NOTIFY_KEY, &mp, 0, &token) != NOTIFY_STATUS_OK) return;
+    notify_register_mach_port(DM_PLACE_NOTE, &mp, NOTIFY_REUSE, &token);
     CFMachPortRef port = CFMachPortCreateWithPort(NULL, mp, changed, NULL, NULL);
     if (!port) return;
     CFRunLoopSourceRef src = CFMachPortCreateRunLoopSource(NULL, port, 0);

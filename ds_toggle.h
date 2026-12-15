@@ -8,6 +8,8 @@
 #define DM_AUTO_KEY    "AppleInterfaceStyleSwitchesAutomatically"  /* global domain */
 #define DM_MENU_KEY    "ShowInMenuBar"   /* DM_DOMAIN, default 1 */
 #define DM_PLACE_KEY   "AutoPlace"       /* DM_DOMAIN, string the helper writes, the pane shows */
+#define DM_PLACE_NOTE  "dev.mavergreen.darkmode.place"   /* Darwin: the helper wrote DM_PLACE_KEY (only the pane
+                                                            listens: no app redraws, the helper re-plans nothing) */
 #define DM_COVERAGE_FILE "/Library/Application Support/DarkMode/coverage"
 
 /* The mode is the current user's, in the global preferences, under Apple's keys.
