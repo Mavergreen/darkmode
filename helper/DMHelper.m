@@ -16,23 +16,35 @@ static double real_now(void)
     return tv.tv_sec + tv.tv_usec / 1e6;
 }
 
-/* Seconds since the last keyboard or mouse event: IOHIDSystem's HIDIdleTime, in ns. */
+/* Seconds since the last keyboard or mouse event: IOHIDSystem's HIDIdleTime, in ns. If IOKit cannot
+   say, 0 (the user never looks idle: a due switch waits for wake or login, never lands mid-work),
+   logged once. */
 static double hid_idle_seconds(void)
 {
-    double secs = 0;
+    static BOOL logged;
+    double secs = -1;
     io_service_t hid = IOServiceGetMatchingService(kIOMasterPortDefault, IOServiceMatching("IOHIDSystem"));
-    if (!hid) return 0;
-    CFTypeRef v = IORegistryEntryCreateCFProperty(hid, CFSTR("HIDIdleTime"), kCFAllocatorDefault, 0);
-    if (v) {
-        uint64_t ns = 0;
-        if (CFGetTypeID(v) == CFNumberGetTypeID()) CFNumberGetValue(v, kCFNumberSInt64Type, &ns);
-        else if (CFGetTypeID(v) == CFDataGetTypeID() && CFDataGetLength(v) == sizeof ns)
-            CFDataGetBytes(v, CFRangeMake(0, sizeof ns), (UInt8 *)&ns);
-        secs = ns / 1e9;
-        CFRelease(v);
+    if (hid) {
+        CFTypeRef v = IORegistryEntryCreateCFProperty(hid, CFSTR("HIDIdleTime"), kCFAllocatorDefault, 0);
+        if (v) {
+            uint64_t ns = 0;
+            BOOL ok = NO;
+            if (CFGetTypeID(v) == CFNumberGetTypeID()) ok = CFNumberGetValue(v, kCFNumberSInt64Type, &ns);
+            else if (CFGetTypeID(v) == CFDataGetTypeID() && CFDataGetLength(v) == sizeof ns) {
+                CFDataGetBytes(v, CFRangeMake(0, sizeof ns), (UInt8 *)&ns);
+                ok = YES;
+            }
+            if (ok) secs = ns / 1e9;
+            CFRelease(v);
+        }
+        IOObjectRelease(hid);
     }
-    IOObjectRelease(hid);
-    return secs;
+    if (secs >= 0) return secs;
+    if (!logged) {
+        logged = YES;
+        NSLog(@"Dark Mode: cannot read the idle time (IOHIDSystem HIDIdleTime): Auto switches only at wake and login");
+    }
+    return 0;
 }
 
 /* What one step sees, gathered before ds_auto_step asks for it. */
@@ -93,16 +105,31 @@ static int view_place(void *ctx, ds_place *out)
         (void)token;
         [weakSelf settingChanged];
     });
-    NSNotificationCenter *ws = [[NSWorkspace sharedWorkspace] notificationCenter];
-    [ws addObserver:self selector:@selector(woke:) name:NSWorkspaceDidWakeNotification object:nil];
+    /* on the main queue, where everything of the helper's runs: Foundation does not promise which
+       thread posts the clock and time-zone notifications */
     NSNotificationCenter *nc = [NSNotificationCenter defaultCenter];
-    [nc addObserver:self selector:@selector(clockChanged:) name:NSSystemClockDidChangeNotification object:nil];
-    [nc addObserver:self selector:@selector(zoneChanged:) name:NSSystemTimeZoneDidChangeNotification object:nil];
+    NSOperationQueue *main = [NSOperationQueue mainQueue];
+    [[[NSWorkspace sharedWorkspace] notificationCenter] addObserverForName:NSWorkspaceDidWakeNotification object:nil
+        queue:main usingBlock:^(NSNotification *n) {
+        (void)n;
+        [weakSelf replan:YES];   /* wake: the right mode before the user starts working */
+    }];
+    [nc addObserverForName:NSSystemClockDidChangeNotification object:nil queue:main usingBlock:^(NSNotification *n) {
+        (void)n;
+        [weakSelf replan:NO];
+    }];
+    [nc addObserverForName:NSSystemTimeZoneDidChangeNotification object:nil queue:main usingBlock:^(NSNotification *n) {
+        (void)n;
+        [NSTimeZone resetSystemTimeZone];
+        [weakSelf replan:NO];
+    }];
 
     _autoOn = dm_auto_is_on();
     _menuShown = dm_menu_shown() != 0;
     if (_autoOn) {
-        [self replan:YES];   /* keepLocating: no question at login unless already answered yes */   /* login: the right mode before the user starts working */
+        /* login: the right mode before the user starts working (and no location question at login
+           unless the user already said yes: keepLocating) */
+        [self replan:YES];
     } else {
         [self log:@"auto off"];
     }
@@ -147,14 +174,6 @@ static int view_place(void *ctx, ds_place *out)
     [self replan:![_noteWritten isEqualToString:@"Using your location"]];
 }
 
-- (void)woke:(NSNotification *)n { (void)n; [self replan:YES]; }
-- (void)clockChanged:(NSNotification *)n { (void)n; [self replan:NO]; }
-- (void)zoneChanged:(NSNotification *)n
-{
-    (void)n;
-    [NSTimeZone resetSystemTimeZone];
-    [self replan:NO];
-}
 
 - (void)cancelTimer
 {
