@@ -115,7 +115,7 @@ set(CF CoreFoundation ApplicationServices)
 set(PAYLOAD_SRC darkmode_payload.c ds_menubar.c ds_statusitems.c ds_dock.c ds_core.c ds_rebind.c ds_paint.c
     ds_textcolor.c ds_toggle.c ds_listbg.c ds_titlebar.c ds_coverage.c ds_remap.c ds_textview.c ds_color.c
     ds_syscolor.c ds_fieldcell.c ds_iconview.c ds_appviews.c ds_scroller.c ds_segment.c ds_layerbg.c
-    ds_occurrence.c ds_webview.c ds_params.c ds_role.c ds_refresh.c ds_prefpane.c)
+    ds_occurrence.c ds_webview.c ds_params.c ds_role.c ds_refresh.c ds_prefpane.c ds_sysevents.c)
 
 # The payload MIP loads into each app: pure C, GC-neutral (System Preferences on 10.9 is
 # garbage-collected, and an __objc_imageinfo section would mark it otherwise).

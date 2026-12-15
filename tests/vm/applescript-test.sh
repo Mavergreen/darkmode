@@ -7,6 +7,15 @@
 # at noon, a city at 0 N 0 E, no Core Location: no prompt), then checked to be the only Dark Mode and
 # the one at the build's path. Needs darkmode and Dark Mode.app in <build-dir>, in an Aqua session.
 # Leaves the user's mode, Auto and the helper's keys as it found them; quits only the helper it began.
+# sysevents_compiled: Mojave's own line, `tell application "System Events" to tell appearance
+# preferences to set dark mode to true`, compiled on Mojave 10.14.6 (tests/fixtures/
+# sysevents-dark-mode.scpt: there, `osacompile -o sysevents-dark-mode.scpt -e '<that line>'`), run here
+# through the payload in System Events (MIP on, this build's DarkMode.bundle). 10.9's AppleScript cannot
+# compile the term itself (System Events' terms come from its static sdef), so no case runs it as text.
+# Needs passwordless sudo, MIP installed, DarkMode.bundle in <build-dir> and an installed one to put
+# back, and System Events not running (one already running is the user's: the payload is not in it,
+# and it is not restarted); without them that case is SKIPped. It quits only the System Events it
+# started, and puts back MIP's state and the installed bundle.
 B=${1:-.}
 DM=$B/darkmode APP=$(cd "$B" && pwd)/"Dark Mode.app"
 HELPER="$APP/Contents/MacOS/Dark Mode"
@@ -28,6 +37,10 @@ saved_place=$(defaults read $D AutoPlace 2>/dev/null)
 saved_lat=$(defaults read $D LastLatitude 2>/dev/null)
 saved_lon=$(defaults read $D LastLongitude 2>/dev/null)
 hp=
+MIP=/usr/share/mip BUNDLE=/usr/share/mip/Bundles/DarkMode.bundle
+SE="System Events" FIX=$(cd "$(dirname "$0")/.." && pwd)/fixtures/sysevents-dark-mode.scpt
+mip_touched=0 se=
+if [ -e $MIP/disabled ]; then mip_was_off=1; else mip_was_off=0; fi
 # a second helper osascript may launch (a stale LaunchServices entry): any Dark Mode not running
 # before the test (none: it refuses above) and not the one it began. Quit too, within 3 s, or killed.
 before=$(pgrep -x "Dark Mode" | tr '\n' ' ')
@@ -43,14 +56,27 @@ quit_strays() {
 restore() {   # restore <key> <saved value> [<type flag>]: the helper's keys, as they were
     if [ -n "$2" ]; then defaults write $D "$1" ${3:-} "$2"; else defaults delete $D "$1" 2>/dev/null; fi
 }
+gone() { ! kill -0 "$1" 2>/dev/null; }
+quit_se() {   # the System Events this test started, by its pid: quit within 5 s, or killed
+    [ -n "$se" ] || return 0
+    osascript -e "tell application \"$SE\" to quit" >/dev/null 2>&1
+    within 50 gone "$se" || { kill "$se" 2>/dev/null; within 30 gone "$se" || kill -9 "$se" 2>/dev/null; }
+    se=
+}
 cleanup() {
     [ -z "$hp" ] || { kill "$hp" 2>/dev/null; wait "$hp" 2>/dev/null; }
     quit_strays
+    quit_se
+    if [ $mip_touched = 1 ]; then
+        sudo -n touch $MIP/disabled
+        sudo -n rm -rf "$BUNDLE"; [ ! -d "$T/orig.bundle" ] || sudo -n cp -R "$T/orig.bundle" "$BUNDLE"
+        [ $mip_was_off = 1 ] || sudo -n rm -f $MIP/disabled
+    fi
     "$LSREG" -u "$APP" 2>/dev/null
     if [ -n "$saved_style" ]; then defaults write -g AppleInterfaceStyle "$saved_style"; else defaults delete -g AppleInterfaceStyle 2>/dev/null; fi
     if [ -n "$saved_auto" ]; then defaults write -g AppleInterfaceStyleSwitchesAutomatically -bool "$([ "$saved_auto" = 1 ] && echo true || echo false)"; else defaults delete -g AppleInterfaceStyleSwitchesAutomatically 2>/dev/null; fi
     restore AutoPlace "$saved_place"; restore LastLatitude "$saved_lat" -float; restore LastLongitude "$saved_lon" -float
-    rm -rf "$T"
+    sudo -n rm -rf "$T" 2>/dev/null; rm -rf "$T"
 }
 trap cleanup EXIT
 trap 'exit 1' INT TERM HUP
@@ -128,6 +154,35 @@ elif ! as 'set automatic to true' || ! within 30 status_is "light (auto)"; then 
 elif ! why=$(bad_value_leaves "light (auto)"); then bad helper_bad_value "with Auto on: $why"
 elif ours; then ok helper_bad_value
 else bad helper_bad_value "not ours: $(diag)"; fi
+"$DM" light
+
+# sysevents_compiled: the line Mojave compiled, run here, sets dark by hand, as on Mojave: from Auto
+# (noon: light) to dark, Auto off; System Events then says true for Mojave's property
+se_get() { out=$(osascript -e "tell application \"$SE\" to get «property thme» of appearance preferences" 2>&1); }
+if [ "$(sudo -n id -u 2>/dev/null)" != 0 ] || [ ! -f $MIP/loader.dylib ] || [ ! -d "$B/DarkMode.bundle" ] || [ ! -d "$BUNDLE" ]; then
+    echo "SKIP - sysevents_compiled (needs sudo, MIP, a built DarkMode.bundle and an installed one to put back)"
+elif pgrep -x "$SE" >/dev/null; then
+    echo "SKIP - sysevents_compiled (System Events is already running: that one is the user's)"
+elif [ ! -f "$FIX" ]; then bad sysevents_compiled "no fixture at $FIX"
+else
+    # this build's bundle installed, MIP on: in System Events from its launch
+    if sudo -n cp -R "$BUNDLE" "$T/orig.bundle"; then
+        mip_touched=1
+        sudo -n touch $MIP/disabled   # off while the bundle is swapped
+        sudo -n rm -rf "$BUNDLE"; sudo -n cp -R "$B/DarkMode.bundle" "$BUNDLE"; sudo -n rm -f $MIP/disabled
+        "$DM" auto
+    fi
+    if [ $mip_touched != 1 ]; then bad sysevents_compiled "cannot save the installed bundle"
+    elif ! within 30 status_is "light (auto)"; then bad sysevents_compiled "Auto did not apply light first; $(diag)"
+    else
+        out=$(osascript "$FIX" 2>&1); ran=$?
+        se=$(pgrep -x "$SE" | head -1)   # none ran before: the one osascript launched is ours
+        loaded=$([ -n "$se" ] && lsof -p "$se" 2>/dev/null | grep -c "$BUNDLE/Contents/MacOS/darkmode")
+        if [ $ran = 0 ] && within 30 status_is dark && se_get && [ "$out" = true ]; then ok sysevents_compiled
+        else bad sysevents_compiled "ran $ran; payload in System Events ${se:-(none)}: ${loaded:-0}; $(diag)"; fi
+    fi
+    quit_se
+fi
 "$DM" light
 
 if [ $fail = 0 ]; then echo "APPLESCRIPT OK"; else echo "APPLESCRIPT FAIL"; exit 1; fi

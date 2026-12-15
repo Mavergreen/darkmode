@@ -31,6 +31,24 @@ Location Services comes back on, as long as Auto stays on and you stay logged
 in. If Auto was already on before Dark Mode.app first ran, it does not ask at
 login: turn Auto off and on again to be asked.
 
+## AppleScript
+
+On 10.9, write:
+
+    tell application "Dark Mode" to set dark mode to true
+
+`get dark mode` and `set dark mode to not dark mode` work too, and
+`set automatic to true` turns Auto on, which Mojave's own syntax cannot say.
+Setting `dark mode` is a choice by hand: Auto turns off.
+
+Mojave's own line, `tell application "System Events" to tell appearance
+preferences to set dark mode to true`, runs on 10.9 only as a script compiled
+on Mojave: darkmode answers it in System Events (MIP on, System
+Events started after darkmode was installed). 10.9's AppleScript cannot
+compile it from text, because it reads System Events' terms from a file that
+says nothing of Dark Mode; written on 10.9, the same property is
+`«property thme» of appearance preferences`.
+
 ## How it is proven
 
 Each fix the payload makes is a named unit (`proof/fixes.json`, held to
