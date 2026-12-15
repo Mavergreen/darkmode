@@ -226,6 +226,7 @@ static int view_place(void *ctx, ds_place *out)
     CFPreferencesSetValue(CFSTR(DM_PLACE_KEY), (__bridge CFStringRef)note, CFSTR(DM_DOMAIN),
                           kCFPreferencesCurrentUser, kCFPreferencesAnyHost);
     CFPreferencesSynchronize(CFSTR(DM_DOMAIN), kCFPreferencesCurrentUser, kCFPreferencesAnyHost);
+    notify_post(DM_PLACE_NOTE);   /* the General pane's note, if it is open */
     _noteWritten = note;
     [self log:@"place %@", note];
 }
