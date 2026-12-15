@@ -2,10 +2,11 @@
 # platform: macOS-only -- runs on the 10.9 VM, in its Aqua session
 # Installs darkmode as a MIP plugin (https://github.com/Wowfunhappy/MIP), as root:
 #   /usr/share/mip/Bundles/DarkMode.bundle   the payload; MIP loads it into the apps targets.conf allows
-#   /Library/Application Support/DarkMode/   the `darkmode` switch and its mode file
+#   /Library/Application Support/DarkMode/   the `darkmode` switch (each user's mode is their own setting),
+#                                            linked from /usr/local/bin; the package's postinstall removes both
 #   /usr/local/mavergreen/darkmode/libexec/Dark Mode.app and /Library/LaunchAgents/dev.mavergreen.darkmode.helper.plist
 #                                            the helper and its agent, where the package puts them, started now
-#                                            in the console user's session
+#                                            in every logged-in user's session, as the package's postinstall does
 # MIP must already be installed.
 set -e
 DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -19,10 +20,10 @@ rm -rf "$MIP/Bundles/DarkMode.bundle"
 mkdir -p "$MIP/Bundles"
 cp -R "$B/DarkMode.bundle" "$MIP/Bundles/"
 mkdir -p "$DEST"
-cp "$B/darkmode" "$DEST/darkmode"      # the dark|light|toggle|status CLI
-[ -f "$DEST/mode" ] || echo light > "$DEST/mode"
-# DEV: make the support dir user-writable so `darkmode` (non-root) can write the mode file.
-chmod -R a+rwX "$DEST"
+cp "$B/darkmode" "$DEST/darkmode"      # the dark|light|auto|toggle|status CLI
+# an earlier install.sh's machine-wide mode file, which nothing reads now, and its world-writable directory
+rm -f "$DEST/mode"
+chmod 755 "$DEST"
 # Convenience symlink so `darkmode dark|light` works from any shell on PATH.
 mkdir -p /usr/local/bin && ln -sf "$DEST/darkmode" /usr/local/bin/darkmode || true
 HELPER="/usr/local/mavergreen/darkmode/libexec/Dark Mode.app"
@@ -32,13 +33,10 @@ mkdir -p "$(dirname "$HELPER")"
 cp -R "$B/Dark Mode.app" "$HELPER"
 cp "$DIR/packaging/dev.mavergreen.darkmode.helper.plist" "$AGENT"
 chmod 644 "$AGENT"
-# platform: as the console user, in their session (the package's postinstall does the same for each user):
-#   root's own launchctl would load it into root's bootstrap, not the Aqua session
-uid=$(stat -f %u /dev/console)
-lw=$(ps -axo pid=,uid=,comm= | awk -v u="$uid" '$2 == u && $3 ~ /\/loginwindow$/ { print $1; exit }')
-if [ "$uid" != 0 ] && [ -n "$lw" ]; then
-    launchctl bsexec "$lw" chroot -u "$uid" -g "$(id -g "$uid")" / launchctl unload -S Aqua "$AGENT" 2>/dev/null || true
-    launchctl bsexec "$lw" chroot -u "$uid" -g "$(id -g "$uid")" / launchctl load -S Aqua "$AGENT" ||
-        echo "install.sh: Dark Mode.app did not start now; it starts at the next login" >&2
-fi
+. "$DIR/packaging/sessions.sh"
+_dm_sessions | while read -r lw uid; do
+    _dm_stop_helper "$lw" "$uid" "$AGENT"
+    _dm_as "$lw" "$uid" launchctl load -S Aqua "$AGENT" ||
+        echo "install.sh: Dark Mode.app did not start for user $uid now; it starts at the next login" >&2
+done
 echo "installed. Apps load darkmode when they next launch. Use: darkmode dark | darkmode light"
