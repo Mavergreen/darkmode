@@ -146,12 +146,15 @@ dm_exe(winlum tests/vm/winlum.c FRAMEWORKS ${CF})
 mavericks_assert_binary_compatible(darkmode_cli)
 
 # Dark Mode.app, the per-user helper that runs Auto (its LaunchAgent: packaging/dev.mavergreen.darkmode.helper.plist).
-dm_exe(dark_mode_app helper/main.m helper/DMHelper.m helper/DMStatusMenu.m helper/DMPlace.m helper/dm_locate.c ds_toggle.c ds_schedule.c ds_sun.c ds_zonetab.c
+dm_exe(dark_mode_app helper/main.m helper/DMHelper.m helper/DMScripting.m helper/DMStatusMenu.m helper/DMPlace.m helper/dm_locate.c ds_toggle.c ds_schedule.c ds_sun.c ds_zonetab.c
   OUTPUT_NAME "Dark Mode" FRAMEWORKS Cocoa CoreLocation IOKit ${CF} FLAGS -fobjc-arc)
 target_include_directories(dark_mode_app PRIVATE "${S}/helper")
 set_target_properties(dark_mode_app PROPERTIES MACOSX_BUNDLE TRUE
   MACOSX_BUNDLE_INFO_PLIST "${S}/helper/Info.plist"
   MACOSX_BUNDLE_SHORT_VERSION_STRING "${DARKMODE_VERSION}" MACOSX_BUNDLE_BUNDLE_VERSION "${DARKMODE_VERSION}")
+# Its dictionary (Info.plist OSAScriptingDefinition), in the bundle's Resources.
+target_sources(dark_mode_app PRIVATE "${S}/helper/DarkMode.sdef")
+set_source_files_properties("${S}/helper/DarkMode.sdef" PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
 mavericks_assert_binary_compatible(dark_mode_app)
 # Its menu-bar item, built in-process from the helper's sources (the vm test helper-menu).
 dm_exe(it_helper_menu it_helper_menu.m helper/DMStatusMenu.m ds_toggle.c FRAMEWORKS Cocoa ${CF} FLAGS -fobjc-arc)
@@ -259,6 +262,7 @@ dm_test(schedule "./schedule-test")
 dm_test(locate "./locate-test")
 dm_test(toggle "sh ${S}/tests/vm/toggle-test.sh ${B}")
 dm_test(helper "sh ${S}/tests/vm/helper-test.sh ${B}")
+dm_test(applescript "sh ${S}/tests/vm/applescript-test.sh ${B}")
 dm_test(helper-menu "sh gates/suite.sh ./it_helper_menu ./darkmode")
 
 # Tests that need no Aqua session, only the 10.9 binaries (label host is the host preset's: the modern Mac).
