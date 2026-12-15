@@ -12,10 +12,15 @@
 # sysevents-dark-mode.scpt: there, `osacompile -o sysevents-dark-mode.scpt -e '<that line>'`), run here
 # through the payload in System Events (MIP on, this build's DarkMode.bundle). 10.9's AppleScript cannot
 # compile the term itself (System Events' terms come from its static sdef), so no case runs it as text.
-# Needs passwordless sudo, MIP installed, DarkMode.bundle in <build-dir> and an installed one to put
-# back, and System Events not running (one already running is the user's: the payload is not in it,
-# and it is not restarted); without them that case is SKIPped. It quits only the System Events it
-# started, and puts back MIP's state and the installed bundle.
+# sysevents_dictionary: in that same System Events, the payload in it, Apple's own dictionary still
+# answers: appearance preferences' own properties, and other classes (processes, dock preferences,
+# the startup disk).
+# Those two need passwordless sudo, MIP installed, DarkMode.bundle in <build-dir> and an installed one
+# to put back, and System Events not running (one already running is the user's: the payload is not in
+# it, and it is not restarted); without them they are skipped, and so is the test (exit 77) once the
+# others pass. It quits only the System Events it started (any running after it began them, none
+# having run before), and puts back MIP's state and the installed bundle.
+# Last line: APPLESCRIPT OK / APPLESCRIPT FAIL / APPLESCRIPT SKIP: <why>.
 B=${1:-.}
 DM=$B/darkmode APP=$(cd "$B" && pwd)/"Dark Mode.app"
 HELPER="$APP/Contents/MacOS/Dark Mode"
@@ -39,7 +44,7 @@ saved_lon=$(defaults read $D LastLongitude 2>/dev/null)
 hp=
 MIP=/usr/share/mip BUNDLE=/usr/share/mip/Bundles/DarkMode.bundle
 SE="System Events" FIX=$(cd "$(dirname "$0")/.." && pwd)/fixtures/sysevents-dark-mode.scpt
-mip_touched=0 se=
+mip_touched=0 se= se_ours= op= skipped=
 if [ -e $MIP/disabled ]; then mip_was_off=1; else mip_was_off=0; fi
 # a second helper osascript may launch (a stale LaunchServices entry): any Dark Mode not running
 # before the test (none: it refuses above) and not the one it began. Quit too, within 3 s, or killed.
@@ -57,13 +62,18 @@ restore() {   # restore <key> <saved value> [<type flag>]: the helper's keys, as
     if [ -n "$2" ]; then defaults write $D "$1" ${3:-} "$2"; else defaults delete $D "$1" 2>/dev/null; fi
 }
 gone() { ! kill -0 "$1" 2>/dev/null; }
-quit_se() {   # the System Events this test started, by its pid: quit within 5 s, or killed
+quit_se() {   # the System Events this test started: quit within 5 s, or killed. None ran before the
+              # cases began (they refuse otherwise), so any running now is theirs, even one whose pid
+              # the case had not yet read (a signal while the fixture ran)
+    [ -n "$se_ours" ] || return 0
+    [ -n "$se" ] || se=$(pgrep -x "$SE" | head -1)
     [ -n "$se" ] || return 0
     osascript -e "tell application \"$SE\" to quit" >/dev/null 2>&1
     within 50 gone "$se" || { kill "$se" 2>/dev/null; within 30 gone "$se" || kill -9 "$se" 2>/dev/null; }
     se=
 }
 cleanup() {
+    [ -z "$op" ] || { kill "$op" 2>/dev/null; wait "$op" 2>/dev/null; }
     [ -z "$hp" ] || { kill "$hp" 2>/dev/null; wait "$hp" 2>/dev/null; }
     quit_strays
     quit_se
@@ -159,12 +169,18 @@ else bad helper_bad_value "not ours: $(diag)"; fi
 # sysevents_compiled: the line Mojave compiled, run here, sets dark by hand, as on Mojave: from Auto
 # (noon: light) to dark, Auto off; System Events then says true for Mojave's property
 se_get() { out=$(osascript -e "tell application \"$SE\" to get «property thme» of appearance preferences" 2>&1); }
+se_has() {   # se_has <expression> <text>...: System Events' answer to get <expression>, holding each <text>
+    out=$(osascript -e "tell application \"$SE\" to get $1" 2>&1) || { echo "get $1: '$out'"; return 1; }
+    shift
+    for want; do case "$out" in *"$want"*) ;; *) echo "no '$want' in '$out'"; return 1 ;; esac; done
+}
 if [ "$(sudo -n id -u 2>/dev/null)" != 0 ] || [ ! -f $MIP/loader.dylib ] || [ ! -d "$B/DarkMode.bundle" ] || [ ! -d "$BUNDLE" ]; then
-    echo "SKIP - sysevents_compiled (needs sudo, MIP, a built DarkMode.bundle and an installed one to put back)"
+    skipped="needs sudo, MIP, a built DarkMode.bundle and an installed one to put back"
 elif pgrep -x "$SE" >/dev/null; then
-    echo "SKIP - sysevents_compiled (System Events is already running: that one is the user's)"
+    skipped="System Events is already running: that one is the user's"
 elif [ ! -f "$FIX" ]; then bad sysevents_compiled "no fixture at $FIX"
 else
+    se_ours=1
     # this build's bundle installed, MIP on: in System Events from its launch
     if sudo -n cp -R "$BUNDLE" "$T/orig.bundle"; then
         mip_touched=1
@@ -175,14 +191,28 @@ else
     if [ $mip_touched != 1 ]; then bad sysevents_compiled "cannot save the installed bundle"
     elif ! within 30 status_is "light (auto)"; then bad sysevents_compiled "Auto did not apply light first; $(diag)"
     else
-        out=$(osascript "$FIX" 2>&1); ran=$?
-        se=$(pgrep -x "$SE" | head -1)   # none ran before: the one osascript launched is ours
+        osascript "$FIX" >"$T/fix.out" 2>&1 & op=$!
+        within 100 eval 'se=$(pgrep -x "$SE" | head -1); [ -n "$se" ]'
+        wait $op; ran=$?; op=
+        out=$(cat "$T/fix.out")
         loaded=$([ -n "$se" ] && lsof -p "$se" 2>/dev/null | grep -c "$BUNDLE/Contents/MacOS/darkmode")
         if [ $ran = 0 ] && within 30 status_is dark && se_get && [ "$out" = true ]; then ok sysevents_compiled
         else bad sysevents_compiled "ran $ran; payload in System Events ${se:-(none)}: ${loaded:-0}; $(diag)"; fi
+
+        # sysevents_dictionary: Apple's own terms, in the System Events the payload is in
+        if [ "${loaded:-0}" -lt 1 ]; then bad sysevents_dictionary "the payload is not in System Events ${se:-(none)}"
+        elif ! why=$(se_has "properties of appearance preferences" "class:appearance preferences object" \
+                            "appearance:" "highlight color:" "font smoothing:" "scroll bar action:" "recent applications limit:"); then
+            bad sysevents_dictionary "$why"
+        elif ! why=$(se_has "name of every process" "Finder" "Dock" "System Events"); then bad sysevents_dictionary "$why"
+        elif ! why=$(se_has "properties of dock preferences" "class:dock preferences object" "dock size:"); then bad sysevents_dictionary "$why"
+        elif ! why=$(se_has "name of startup disk" "$(diskutil info / | awk -F': *' '/Volume Name/ { print $2 }')"); then bad sysevents_dictionary "$why"
+        else ok sysevents_dictionary; fi
     fi
-    quit_se
+    quit_se; se_ours=
 fi
 "$DM" light
+if [ -n "$skipped" ]; then echo "SKIP - sysevents_compiled ($skipped)"; echo "SKIP - sysevents_dictionary ($skipped)"; fi
 
+if [ $fail = 0 ] && [ -n "$skipped" ]; then echo "APPLESCRIPT SKIP: $skipped"; exit 77; fi
 if [ $fail = 0 ]; then echo "APPLESCRIPT OK"; else echo "APPLESCRIPT FAIL"; exit 1; fi
