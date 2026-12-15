@@ -1,0 +1,22 @@
+Location prompt, 10.9.5 VM, 2026-12-14 (task 4, step 5)
+
+Dark Mode.app (dev.mavergreen.darkmode.helper) installed at
+/usr/local/mavergreen/darkmode/libexec/, its LaunchAgent loaded into the Aqua session
+(launchctl bsexec <loginwindow> ... load -S Aqua: a plain ssh `launchctl load` says
+"nothing found to load", the agent being LimitLoadToSessionType Aqua), mode light,
+then `darkmode auto`. Core Location's prompt (CoreLocationAgent) came up at once:
+
+  "Dark Mode" would like to use your current location.
+  Dark Mode uses your location to switch at sunset and sunrise.
+  [?]                                  [Don't Allow]  [OK]
+
+It names the bundle's CFBundleName and shows NSLocationUsageDescription; the icon is
+the generic application icon (the bundle has none yet). While the prompt was unanswered,
+Auto ran on the fallback: AutoPlace "Using New York (Date & Time)", and it switched to
+dark at once (6:59 PM in New York).
+
+The prompt was captured on screen; the capture is not kept here (Apple's UI: reference/ARTIFACTS.md).
+regenerate: on the 10.9 VM, with Dark Mode.app's agent loaded as above and its location entry
+undecided in /var/db/locationd/clients.plist, `darkmode light; darkmode auto`, then
+`screencapture -x <file>` from the console user's session (ssh answers there) while the prompt shows;
+answer nothing, and `killall CoreLocationAgent` to take the prompt away.
