@@ -39,11 +39,14 @@ APPTMP=$(getconf DARWIN_USER_TEMP_DIR)
 saved_style=$(defaults read -g AppleInterfaceStyle 2>/dev/null)
 saved_auto=$(defaults read -g AppleInterfaceStyleSwitchesAutomatically 2>/dev/null)
 saved_menu=$(defaults read $D ShowInMenuBar 2>/dev/null)
+saved_place=$(defaults read $D AutoPlace 2>/dev/null)
 saved_variant=$(defaults read -g AppleAquaColorVariant 2>/dev/null)
 if [ -e $MIP/disabled ]; then mip_was_off=1; else mip_was_off=0; fi
 if [ -e "$COV" ]; then cov_was=1; else cov_was=0; fi
 if [ -e "$APPTMP/dm-widgets" ]; then widgets_were=1; else widgets_were=0; fi
-mip_touched=0 sp= pids=
+mip_touched=0 sp= pids= hp=
+HELPER="$B/Dark Mode.app/Contents/MacOS/Dark Mode"
+stop_helper() { [ -z "$hp" ] || { kill "$hp" 2>/dev/null; wait "$hp" 2>/dev/null; }; hp=; }
 quit_sp() {   # the System Preferences this test started, by its pid
     [ -n "$sp" ] || return 0
     osascript -e "tell application \"$SP\" to quit" >/dev/null 2>&1
@@ -51,6 +54,7 @@ quit_sp() {   # the System Preferences this test started, by its pid
     sp=
 }
 cleanup() {
+    stop_helper
     quit_sp
     rm -f "$APPTMP/viewtree-hooks"
     if [ $mip_touched = 1 ]; then
@@ -63,6 +67,7 @@ cleanup() {
     [ $widgets_were = 1 ] || rm -rf "$APPTMP/dm-widgets"
     if [ -n "$saved_style" ]; then defaults write -g AppleInterfaceStyle "$saved_style"; else defaults delete -g AppleInterfaceStyle 2>/dev/null; fi
     if [ -n "$saved_auto" ]; then defaults write -g AppleInterfaceStyleSwitchesAutomatically -bool "$([ "$saved_auto" = 1 ] && echo true || echo false)"; else defaults delete -g AppleInterfaceStyleSwitchesAutomatically 2>/dev/null; fi
+    if [ -n "$saved_place" ]; then defaults write $D AutoPlace -string "$saved_place"; else defaults delete $D AutoPlace 2>/dev/null; fi
     if [ -n "$saved_menu" ]; then defaults write $D ShowInMenuBar -bool "$([ "$saved_menu" = 1 ] && echo true || echo false)"; else defaults delete $D ShowInMenuBar 2>/dev/null; fi
     if [ -n "$saved_variant" ]; then defaults write -g AppleAquaColorVariant -int "$saved_variant"; else defaults delete -g AppleAquaColorVariant 2>/dev/null; fi
     sudo -n rm -rf "$T" 2>/dev/null; rm -rf "$T"
@@ -246,6 +251,37 @@ else
     controls "$T/tree4" > "$T/c4"
     why=$(row_check "$T/c4")
     if [ -z "$why" ]; then ok shown_again; else bad shown_again "$(echo "$why" | tr '\n' ';')"; fi
+fi
+
+# place_follows: the helper notes a new place while the pane is open -> Auto's note shows it within
+# 2 s (Dark Mode.app run directly with its test hooks: a fake clock, no Core Location, a Date & Time
+# city of its own, as tests/vm/helper-test.sh runs it)
+place_shown() { controls "$1" > "$1.c"; [ "$(awk -F'|' '$2 == "NSTextField" && $3 ~ /^Using / { print $3; exit }' "$1.c")" = "Using Testville (Date & Time)" ]; }
+if [ ! -x "$HELPER" ]; then bad place_follows "no helper at $HELPER"
+elif pgrep -x "Dark Mode" >/dev/null; then bad place_follows "another Dark Mode is running: its LaunchAgent, or a stray"
+else
+    defaults delete $D AutoPlace 2>/dev/null
+    "$DM" light; "$DM" auto
+    printf '<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict><key>com.apple.preferences.timezone.selected_city</key><dict><key>Name</key><string>Testville</string><key>Latitude</key><string>0</string><key>Longitude</key><string>0</string></dict></dict></plist>\n' > "$T/city.plist"
+    printf '1774008000\n0\n\n' > "$T/src"   # 2026-03-20 12:00 UTC: noon at 0 N 0 E, light stays light
+    env DM_HELPER_SOURCES="$T/src" DM_HELPER_NO_LOCATION=1 DM_HELPER_CITY_PLIST="$T/city.plist" "$HELPER" 2>"$T/hlog" &
+    hp=$!
+    if ! within 100 grep -q 'place Using Testville' "$T/hlog"; then bad place_follows "the helper noted no place: $(tail -3 "$T/hlog" | tr '\n' ';')"
+    else
+        t0=$(now) n=0 shown=0 took=
+        while [ $n -lt 5 ]; do
+            n=$((n+1))
+            probe "$T/tree-p" || continue
+            at=$(read_at "$T/tree-p"); [ -n "$at" ] || break
+            took=$(awk -v a="$at" -v b="$t0" 'BEGIN { printf "%.1f", a - b }')
+            place_shown "$T/tree-p" && { shown=1; break; }
+            awk -v t="$took" 'BEGIN { exit !(t > 2) }' && break
+        done
+        if [ $shown = 1 ] && awk -v t="$took" 'BEGIN { exit !(t <= 2) }'; then ok place_follows
+        else bad place_follows "note '$(awk -F'|' '$2 == "NSTextField" && $3 ~ /^Using / { print $3; exit }' "$T/tree-p.c" 2>/dev/null)' read ${took:-?} s after the helper wrote it"; fi
+    fi
+    stop_helper
+    "$DM" light
 fi
 quit_sp
 
