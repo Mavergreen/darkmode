@@ -266,6 +266,7 @@ dm_test(locate "./locate-test")
 dm_test(toggle "sh ${S}/tests/vm/toggle-test.sh ${B}")
 dm_test(helper "sh ${S}/tests/vm/helper-test.sh ${B}")
 dm_test(applescript "sh ${S}/tests/vm/applescript-test.sh ${B}")
+set_tests_properties(applescript PROPERTIES SKIP_RETURN_CODE 77)   # no MIP, or System Events already running
 dm_test(helper-menu "sh gates/suite.sh ./it_helper_menu ./darkmode")
 dm_test(prefpane "sh ${S}/tests/vm/prefpane-test.sh ${B}")
 set_tests_properties(prefpane PROPERTIES SKIP_RETURN_CODE 77)   # no MIP, or System Preferences already open
