@@ -44,6 +44,10 @@ have_sudo() { sudo -n true 2>/dev/null; }
 "$DM" light
 [ -z "$(style)" ] && ok "start light" || bad "start light"
 
+# no_argument_is_usage: a bare `darkmode` is a mistake, not a question: the usage line, exit 2
+msg=$("$DM" 2>&1 >/dev/null); st=$?
+[ $st = 2 ] && [ "$msg" = "usage: darkmode dark|light|auto|toggle|status" ] && ok no_argument_is_usage || bad no_argument_is_usage "exit $st, stderr '$msg'"
+
 # dark_sets_key
 "$DM" dark
 [ "$(style)" = Dark ] && ok dark_sets_key || bad dark_sets_key "AppleInterfaceStyle is '$(style)'"
