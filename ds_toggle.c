@@ -95,5 +95,6 @@ int dm_set_menu_shown(int on) {
     CFPreferencesSetAppValue(k, on ? kCFBooleanTrue : kCFBooleanFalse, d);
     int failed = CFPreferencesAppSynchronize(d) ? 0 : 1;
     CFRelease(d); CFRelease(k);
-    return finish(failed);
+    notify_post(DM_NOTIFY_KEY);   /* ours alone: the theme did not change, so no app is told it did */
+    return failed;
 }
