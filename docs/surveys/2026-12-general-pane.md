@@ -20,12 +20,14 @@ its Dark thumbnail stayed selected), captured in light, then switched back to
 Dark and System Preferences quit. Mojave was left in Dark, System Preferences
 not running, its last pane General (it may already have been).
 
-Screenshots, cropped to the window, at 1x: `2026-12-general-pane/mojave-light.png`,
-`mojave-dark.png`; 10.9.5's pane as it is, `mavericks-stock.png`; and 10.9.5's
-pane with the row (darkmode, this task), `mavericks-row-light.png`,
-`mavericks-row-dark.png`: the 10.9.5 VM at 2x, this branch's payload, the
-helper's place note set by hand for the capture (`AutoPlace` "Using New York
-(Date & Time)", removed after), Light chosen in one and Dark in the other.
+The captures were measured, then left out of the repo (they show Apple's UI;
+spec §6 and `reference/ARTIFACTS.md`): what they showed is the text below.
+regenerate: Mojave's, on the Mojave VM, as above (`screencapture -o -l <id>`,
+the id from `gates/vm/winlist <System Preferences' pid>`), once in Dark and once
+in Light; 10.9.5's, on the 10.9.5 VM, the pane as it is with MIP off, and the
+row with `SHOTS=<dir> LANGS="en de ms" sh tests/vm/prefpane-test.sh <build-dir>`
+(`<dir>/general-<lang>.png`, light, its place line the test's fake helper's),
+or by hand with `darkmode dark` and the same `screencapture -o -l <id>`.
 
 ## Mojave's General pane
 
@@ -81,7 +83,7 @@ Control sizes, as drawn:
 
 ## 10.9.5's General pane
 
-`mavericks-stock.png`. Window 668 x 497. "Appearance:" is already taken: a
+Window 668 x 497. "Appearance:" is already taken: a
 two-item pop-up (Blue, Graphite) with "For Buttons, Menus, and Windows" beside
 it, Mojave's accent colour's ancestor. Then Highlight color and Sidebar icon
 size (pop-ups), a separator, the scroll-bar radios (two NSMatrix groups), a
@@ -127,3 +129,38 @@ frames move).
 - The pane grows by 84 points, and every control of Apple's below the pop-up's
   row moves down as much: Highlight color then sits 26 under the checkbox,
   Mojave's 25.5 between a pop-up and the checkbox under it.
+
+As built (10.9.5, this branch's payload, captured in light and in dark, the
+place line set by hand to "Using New York (Date & Time)"): the window is
+668 x 581. Centres, from the window's top: the pop-up 89, the radios 121,
+the note's lines 143 and 157 (under Auto's title), the checkbox 179,
+Highlight color 205. The labels' colons line up; in dark the row draws like
+the rest of the pane (light text, the radios' and checkbox's dark artwork).
+
+## The row in 10.9's other localizations
+
+Appearance.prefPane has 32 localizations besides English. System Preferences
+was opened in each, by launch argument only (`-AppleLanguages '(<lang>)'`;
+the user's languages untouched), with this payload. The row was there in
+every one, below the two-item pop-up, inside the window and over nothing of
+Apple's (`tests/vm/prefpane-test.sh`, `localized_rows`, with
+`LANGS` set to all 32; by default it runs de, fr, ru, ja and ms).
+
+- Malay (ms) is the one localization where a view of the pop-up's row reaches
+  below the pop-up: the caption "Untuk Butang, Menu dan Tetingkap", one line
+  drawn in a frame two lines tall, ends 9 points under the pop-up. The first
+  rule (a view may end at most 4 points under the pop-up) refused that pane, so
+  the row was missing. The rule now goes by what stays in the row: a view
+  whose centre is at the pop-up's row or above stays, however far down it
+  reaches, and the row starts under the lowest of them. In Malay the caption
+  ends 1 point above the row's top, so nothing moves. A view that would move
+  down with what is below yet begins in the row or above it (a box or a
+  separator beside the pop-up) is still an unexpected layout: no row.
+- Italian ("Documenti, app e server", past the right edge) and Turkish ("Kenar
+  çubuğu simge boyutu:", 2 points past the left edge) have labels of Apple's
+  outside the window's sides. That is 10.9's own layout: the row moves nothing
+  sideways.
+- The row's own strings are English in every localization.
+
+German and Malay were also captured with the row, in light (`SHOTS`, above):
+the row sat under the pop-up as in English, its strings English.

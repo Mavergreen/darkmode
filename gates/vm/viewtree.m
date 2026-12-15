@@ -165,9 +165,16 @@ static void classes(void) {
 /* A test's hook, asked for by a file "viewtree-hooks" in the app's temp dir
    (tests/vm/prefpane-test.sh): the payload's ds_prefpane_add_row, twice, on a
    bare NSView that is in no window: "HOOK ds_prefpane_add_row bare <r> <r> ...";
-   then on a view whose box spans the two-item pop-up's row: "HOOK ... across <r> ...". */
+   then on a view whose box spans the two-item pop-up's row: "HOOK ... across <r> ..."; then beside
+   a caption reaching under the pop-up: "HOOK ... tall <r> ours <n> under <0|1>". Last (though
+   asked first, so that the one line the payload logs is its): ds_prefpane_hookable on the real LookPref and on NSObject (no -willSelect, as a General pane of
+   another build might be): "HOOK ds_prefpane_hookable LookPref <r> NSObject <r>" ("absent" if the
+   payload has no such function). */
 static void hooks(NSString *tmp) {
     if (![[NSFileManager defaultManager] fileExistsAtPath:[tmp stringByAppendingPathComponent:@"viewtree-hooks"]]) return;
+    /* hookable first: the payload logs one unexpected layout per process, so the line logged is its */
+    int (*hookable)(Class) = (int (*)(Class))dlsym(RTLD_DEFAULT, "ds_prefpane_hookable");
+    int lp = hookable ? hookable(objc_getClass("LookPref")) : -1, no = hookable ? hookable([NSObject class]) : -1;
     int (*add)(id) = (int (*)(id))dlsym(RTLD_DEFAULT, "ds_prefpane_add_row");
     if (!add) { fprintf(g_out, "HOOK ds_prefpane_add_row absent\n"); return; }
     NSView *bare = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 400, 300)];
@@ -184,6 +191,22 @@ static void hooks(NSString *tmp) {
     fprintf(g_out, "HOOK ds_prefpane_add_row across %d subviews %lu box %s frame %s\n", c, (unsigned long)[[across subviews] count],
             [NSStringFromRect([box frame]) UTF8String], [NSStringFromRect([across frame]) UTF8String]);
     [pop release]; [box release]; [across release];
+    /* a two-item pop-up and, beside it, a caption reaching 20 points under it (as one wrapped by a
+       localization): a row, every control of it (tags 0x444d5001...) under the caption */
+    NSView *tall = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 400, 300)];
+    pop = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(150, 260, 140, 26) pullsDown:NO];
+    [pop addItemsWithTitles:@[ @"Blue", @"Graphite" ]];
+    NSTextField *cap = [[NSTextField alloc] initWithFrame:NSMakeRect(295, 240, 100, 44)];   /* 16 to 60 down */
+    [tall addSubview:pop]; [tall addSubview:cap];
+    int t = add(tall);
+    CGFloat h = [tall frame].size.height, cap_bottom = h - NSMinY([cap frame]), first = h;
+    unsigned long ours = 0;
+    for (NSView *v in [tall subviews])
+        if ([v tag] >= 0x444d5001 && [v tag] <= 0x444d5007) { ours++; if (h - NSMaxY([v frame]) < first) first = h - NSMaxY([v frame]); }
+    fprintf(g_out, "HOOK ds_prefpane_add_row tall %d ours %lu under %d\n", t, ours, first >= cap_bottom);
+    [pop release]; [cap release]; [tall release];
+    if (!hookable) { fprintf(g_out, "HOOK ds_prefpane_hookable absent\n"); return; }
+    fprintf(g_out, "HOOK ds_prefpane_hookable LookPref %d NSObject %d\n", lp, no);
 }
 
 static void dump(void) {
