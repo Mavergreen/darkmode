@@ -26,7 +26,11 @@
 	<true/>
 	<key>NSLocationUsageDescription</key>
 	<string>Dark Mode uses your location to switch at sunset and sunrise.</string>
+	<key>NSAppleScriptEnabled</key>
+	<true/>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
+	<key>OSAScriptingDefinition</key>
+	<string>DarkMode.sdef</string>
 </dict>
 </plist>
