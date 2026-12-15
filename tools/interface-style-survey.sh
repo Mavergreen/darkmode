@@ -23,7 +23,9 @@
 #                     bounding boxes (pixels, x,y,w,h) follow, per state
 #   crash             a crash report written while the key was set
 #   no-data           nothing was compared (no window appeared, or not run)
-# Ends by deleting the key and removing /tmp/dm-survey on the VM.
+# Ends by putting the mode back as it was found, light (`darkmode light` when
+# darkmode is installed, so running apps and a helper hear it; else the key
+# deleted) and removing /tmp/dm-survey on the VM.
 # Env: VM (default mavericks), OUT (results kept here; default
 # $TMPDIR/interface-style-survey-<time>), APPS (corpus apps to run, default
 # all), CONTROL=1 (the stub never sets the key: both launches have it absent,
@@ -36,9 +38,12 @@ OUT=${OUT:-${TMPDIR:-/tmp}/interface-style-survey-$(date +%Y%m%d-%H%M%S)}
 mkdir -p "$OUT" || exit 1
 say() { echo "survey: $*" >&2; }
 
+# light and Auto off, with no Dark Mode helper to switch it during the run: what restore() puts back
 $SSH sh -s -- preflight <<'REMOTE'
 [ -e /usr/share/mip/disabled ] || { echo "survey: MIP is not switched off (/usr/share/mip/disabled)" >&2; exit 3; }
 defaults read -g AppleInterfaceStyle >/dev/null 2>&1 && { echo "survey: AppleInterfaceStyle is already set" >&2; exit 3; }
+[ "$(defaults read -g AppleInterfaceStyleSwitchesAutomatically 2>/dev/null)" != 1 ] || { echo "survey: Auto is on" >&2; exit 3; }
+pgrep -x "Dark Mode" >/dev/null && { echo "survey: a Dark Mode helper is running" >&2; exit 3; }
 exit 0
 REMOTE
 st=$?
@@ -57,7 +62,8 @@ done
 # Restoring the handoff state, as text run on the VM (by cleanup here, and by
 # the VM half's own traps): stop the survey's driver processes, quit the apps
 # it launched (those not running when it started, $G/before; not Finder or
-# UserNotificationCenter, which stay), tear the fixtures down, delete the key.
+# UserNotificationCenter, which stay), tear the fixtures down, put the mode
+# back to light.
 RF=$(mktemp "${TMPDIR:-/tmp}/survey-restore.XXXXXX") || exit 1
 trap 'rm -f "$RF"' EXIT
 cat > "$RF" <<'FN'
@@ -90,7 +96,13 @@ restore() {
     for ap in $(lsui_apps | tr ' ' '?'); do quit_path "$(echo "$ap" | tr '?' ' ')"; done
     for p in $(started dmgate-Crasher); do kill -9 "$p" 2>/dev/null; done
     for f in /tmp/dm-survey/gates/corpus/fixtures/*.teardown.sh; do [ -f "$f" ] && sh "$f"; done
+    # light, as preflight found it: the key the stub set deleted, then darkmode (when there is one)
+    # told light, which posts, so running apps and a helper hear it (deleting the key alone tells no
+    # one, and an older darkmode on PATH may not touch the key at all)
     defaults delete -g AppleInterfaceStyle 2>/dev/null
+    for dm in /usr/local/mavergreen/bin/darkmode /usr/local/bin/darkmode; do
+        [ -x "$dm" ] && "$dm" light && return 0
+    done
     return 0
 }
 FN

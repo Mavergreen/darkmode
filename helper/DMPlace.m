@@ -67,8 +67,15 @@ static BOOL coordinate(id v, double lo, double hi, double *out)
     return self;
 }
 
+/* DM_HELPER_AUTH=denied (tests/vm/helper-test.sh) stands for the user's "Don't Allow". Under
+   DM_HELPER_NO_LOCATION=1 the test stands in for Core Location, and its fixes for an allowed one's:
+   the machine's own answer is not asked (a guest with Location Services off says denied, and would
+   drop them). */
 static dm_loc_auth auth_now(void)
 {
+    const char *h = getenv("DM_HELPER_AUTH"), *nl = getenv("DM_HELPER_NO_LOCATION");
+    if (h && !strcmp(h, "denied")) return DM_LOC_DENIED;
+    if (nl && !strcmp(nl, "1")) return DM_LOC_AUTHORIZED;
     switch ([CLLocationManager authorizationStatus]) {
     case kCLAuthorizationStatusAuthorized:    return DM_LOC_AUTHORIZED;
     case kCLAuthorizationStatusNotDetermined: return DM_LOC_NOT_DETERMINED;
@@ -124,6 +131,7 @@ static dm_loc_auth auth_now(void)
 - (void)takeFixLatitude:(double)lat longitude:(double)lon
 {
     if (!(lat >= -90 && lat <= 90 && lon >= -180 && lon <= 180)) return;
+    if (auth_now() == DM_LOC_DENIED) return;   /* the user said no: not kept, not used */
     _fix.lat = lat; _fix.lon = lon;
     _haveFix = YES;
     domain_set(DM_LAT_KEY, @(lat));
@@ -170,14 +178,27 @@ static dm_loc_auth auth_now(void)
     return name;
 }
 
+/* The user denied the location: a fix kept from before is not used, and goes (the last fix is kept
+   so that a Mac off Wi-Fi keeps its schedule, not to outlive a "Don't Allow"). */
+- (void)forgetFix
+{
+    _haveFix = NO;
+    domain_sync();
+    if (!domain_get(DM_LAT_KEY) && !domain_get(DM_LON_KEY)) return;
+    domain_set(DM_LAT_KEY, nil);
+    domain_set(DM_LON_KEY, nil);
+    domain_sync();
+}
+
 - (BOOL)resolve:(ds_place *)out note:(NSString **)note
 {
-    if (_haveFix) {
+    if (auth_now() == DM_LOC_DENIED) [self forgetFix];
+    else if (_haveFix) {
         *out = _fix;
         *note = @"Using your location";
         return YES;
     }
-    if (!_noLocation && [self storedFix:out]) {
+    else if (!_noLocation && [self storedFix:out]) {
         *note = @"Using your location";
         return YES;
     }
