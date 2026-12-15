@@ -194,7 +194,10 @@ leftovers() {
     ssh "$VM" sh -s -- leftovers <<'REMOTE'
 pkill -9 -x dmgate-Crasher 2>/dev/null
 sudo -n rm -f "/Library/Application Support/DarkMode/coverage" /usr/share/mip/dmgate-vt-*.dylib
-"/Library/Application Support/DarkMode/darkmode" light >/dev/null 2>&1
+# the coverage flag's directory, when a run made it (its marker says so)
+[ ! -e "/Library/Application Support/DarkMode/.made-by-corpus" ] || sudo -n rm -rf "/Library/Application Support/DarkMode"
+# light: what `darkmode light` writes (the run's own darkmode may not be built yet, or any more)
+defaults delete -g AppleInterfaceStyle 2>/dev/null; defaults delete -g AppleInterfaceStyleSwitchesAutomatically 2>/dev/null
 T=$(getconf DARWIN_USER_TEMP_DIR)
 rm -f "$T"/dm-coverage-*.log "$T"/*/dm-coverage-*.log
 rm -rf "$T"/dm-widgets "$T"/*/dm-widgets
@@ -223,11 +226,16 @@ apps=$1 fixtures=$2 probe=$3 switching=$4
 [ "$6" = default ] || { MOMENTS=$6; export MOMENTS; }
 set -- $5; SWITCHES=$1 CAP=$2 MARGIN=$3 TRIES=$4 KEEP=$5; export SWITCHES CAP MARGIN TRIES KEEP
 G=/tmp/dmgate
-DM="/Library/Application Support/DarkMode/darkmode"
+# this tree's darkmode, built beside the bundle: the switch the payload follows
+DM=$G/build/darkmode; export DM
 COV="/Library/Application Support/DarkMode/coverage"
+# its directory: the dev install's, absent after a package install; made here (root's, 755) only when
+# missing, marked so that this run or a later one's leftovers removes it
+COVDIR=$(dirname "$COV")
 finish() {   # all but the results, which the host fetches and then removes
     for f in $G/corpus/fixtures/*.teardown.sh; do [ -f "$f" ] && sh "$f"; done
     sudo -n rm -f "$COV" /usr/share/mip/dmgate-vt-*.dylib; "$DM" light >/dev/null 2>&1
+    [ ! -e "$COVDIR/.made-by-corpus" ] || sudo -n rm -rf "$COVDIR"
     T=$(getconf DARWIN_USER_TEMP_DIR)
     rm -f "$T"/dm-coverage-*.log "$T"/*/dm-coverage-*.log
     rm -rf "$T"/dm-widgets "$T"/*/dm-widgets "$G/src" "$G/corpus" "$G/winlist" "$G/aqua" "$G/space" "$G/same" "$G/dmgate-AX.app" "$G/build.log" "$G/build"
@@ -235,7 +243,7 @@ finish() {   # all but the results, which the host fetches and then removes
 trap finish EXIT; trap 'exit 1' HUP INT TERM
 cd $G/src || exit 1
 PATH=/usr/local/mavergreen/bin:$PATH
-{ shipyard-cmake --preset x86_64 -B $G/build -DDARKMODE_VERSION=0 && shipyard-cmake --build $G/build --target DarkMode.bundle; } > $G/build.log 2>&1 || { cat $G/build.log >&2; exit 1; }
+{ shipyard-cmake --preset x86_64 -B $G/build -DDARKMODE_VERSION=0 && shipyard-cmake --build $G/build --target DarkMode.bundle darkmode_cli; } > $G/build.log 2>&1 || { cat $G/build.log >&2; exit 1; }
 PROBE=
 if [ -n "$probe" ]; then
     cc -O2 -framework CoreFoundation -o $G/viewtree-post gates/vm/viewtree-post.c || exit 1
@@ -246,7 +254,10 @@ cc -O2 -framework Foundation -framework ApplicationServices -o $G/winlist gates/
 sudo -n rm -rf /usr/share/mip/Bundles/DarkMode.bundle && sudo -n cp -R $G/build/DarkMode.bundle /usr/share/mip/Bundles/ || exit 1
 # the system processes load the payload only at launch: restart them so the run has its system fixes
 killall SystemUIServer NotificationCenter Dock 2>/dev/null; sleep 6
-sudo -n touch "$COV"
+if [ ! -d "$COVDIR" ]; then
+    { sudo -n mkdir -m 755 "$COVDIR" && sudo -n touch "$COVDIR/.made-by-corpus"; } || { echo "corpus: cannot make $COVDIR for the coverage flag" >&2; exit 1; }
+fi
+sudo -n touch "$COV" || { echo "corpus: cannot write $COV: the run would have no coverage" >&2; exit 1; }
 for f in $fixtures; do sh $G/corpus/fixtures/$f.setup.sh || { echo "corpus: fixture $f: setup failed" >&2; exit 1; }; done
 if [ -n "$switching" ]; then
     cc -O2 -fobjc-arc -framework Foundation -o $G/aqua gates/vm/aqua.m || exit 1

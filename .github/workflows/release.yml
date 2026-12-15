@@ -178,6 +178,13 @@ jobs:
             sudo rm -f /usr/share/mip/disabled
             sudo installer -pkg "$pkg" -target /
             /usr/local/bin/guest-macosx-aqua /bin/sh tests/smoke-mavericks.sh
+            # the helper tests start their own Dark Mode.app and refuse while the installed one runs: its
+            # agent is unloaded in the session (without -w, so nothing is written to launchd's overrides)
+            /usr/local/bin/guest-macosx-aqua /bin/launchctl unload -S Aqua /Library/LaunchAgents/dev.mavergreen.darkmode.helper.plist
+            n=0; while pgrep -f '^/usr/local/mavergreen/darkmode/libexec/Dark Mode\.app/Contents/MacOS/Dark Mode$' > /dev/null; do
+              [ "$n" -lt 10 ] || { echo 'FAIL: Dark Mode.app still runs after its agent was unloaded' >&2; exit 1; }
+              sleep 1; n=$((n + 1))
+            done
             # the tests need MIP switched off, and run one file at a time: it_switch times its switches
             sudo touch /usr/share/mip/disabled
             sh deps/install.sh || exit 1

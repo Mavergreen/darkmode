@@ -115,7 +115,7 @@ set(CF CoreFoundation ApplicationServices)
 set(PAYLOAD_SRC darkmode_payload.c ds_menubar.c ds_statusitems.c ds_dock.c ds_core.c ds_rebind.c ds_paint.c
     ds_textcolor.c ds_toggle.c ds_listbg.c ds_titlebar.c ds_coverage.c ds_remap.c ds_textview.c ds_color.c
     ds_syscolor.c ds_fieldcell.c ds_iconview.c ds_appviews.c ds_scroller.c ds_segment.c ds_layerbg.c
-    ds_occurrence.c ds_webview.c ds_params.c ds_role.c ds_refresh.c)
+    ds_occurrence.c ds_webview.c ds_params.c ds_role.c ds_refresh.c ds_prefpane.c ds_sysevents.c)
 
 # The payload MIP loads into each app: pure C, GC-neutral (System Preferences on 10.9 is
 # garbage-collected, and an __objc_imageinfo section would mark it otherwise).
@@ -140,8 +140,28 @@ add_custom_command(TARGET darkmode_payload POST_BUILD
           sh "${MAVERICKS_SHARED_DIR}/scripts/assert_binary_compatible.sh" "$<TARGET_FILE:darkmode_payload>"
   VERBATIM COMMENT "compat guard: assert darkmode_payload is 10.9-safe")
 
-dm_exe(darkmode_cli darkmode.c ds_toggle.c OUTPUT_NAME darkmode)
+dm_exe(darkmode_cli darkmode.c ds_toggle.c FRAMEWORKS ${CF} OUTPUT_NAME darkmode)
+dm_exe(notelisten tests/vm/notelisten.c FRAMEWORKS ${CF})
+dm_exe(winlum tests/vm/winlum.c FRAMEWORKS ${CF})
+dm_exe(click tests/vm/click.c FRAMEWORKS ApplicationServices)
+dm_exe(menu_shown tests/vm/menu-shown.c ds_toggle.c FRAMEWORKS CoreFoundation OUTPUT_NAME menu-shown)
+dm_exe(viewtree_post gates/vm/viewtree-post.c FRAMEWORKS CoreFoundation OUTPUT_NAME viewtree-post)
 mavericks_assert_binary_compatible(darkmode_cli)
+
+# Dark Mode.app, the per-user helper that runs Auto (its LaunchAgent: packaging/dev.mavergreen.darkmode.helper.plist).
+dm_exe(dark_mode_app helper/main.m helper/DMHelper.m helper/DMScripting.m helper/DMStatusMenu.m helper/DMPlace.m helper/dm_locate.c ds_toggle.c ds_schedule.c ds_sun.c ds_zonetab.c
+  OUTPUT_NAME "Dark Mode" FRAMEWORKS Cocoa CoreLocation IOKit ${CF} FLAGS -fobjc-arc)
+target_include_directories(dark_mode_app PRIVATE "${S}/helper")
+set_target_properties(dark_mode_app PROPERTIES MACOSX_BUNDLE TRUE
+  MACOSX_BUNDLE_INFO_PLIST "${S}/helper/Info.plist"
+  MACOSX_BUNDLE_SHORT_VERSION_STRING "${DARKMODE_VERSION}" MACOSX_BUNDLE_BUNDLE_VERSION "${DARKMODE_VERSION}")
+# Its dictionary (Info.plist OSAScriptingDefinition), in the bundle's Resources.
+target_sources(dark_mode_app PRIVATE "${S}/helper/DarkMode.sdef")
+set_source_files_properties("${S}/helper/DarkMode.sdef" PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
+mavericks_assert_binary_compatible(dark_mode_app)
+# Its menu-bar item, built in-process from the helper's sources (the vm test helper-menu).
+dm_exe(it_helper_menu it_helper_menu.m helper/DMStatusMenu.m ds_toggle.c FRAMEWORKS Cocoa ${CF} FLAGS -fobjc-arc)
+target_include_directories(it_helper_menu PRIVATE "${S}/helper")
 
 dm_exe(records proof/records.c OUT proof)
 # The bundle step runs records on the building host, which may be Linux: a build of its own with the
@@ -156,7 +176,7 @@ add_custom_target(records_host ALL DEPENDS "${B}/proof/records-host")
 file(GLOB DM_RECORDS CONFIGURE_DEPENDS "${S}/proof/apps/*.json")
 add_custom_command(OUTPUT "${B}/DarkMode.bundle/Contents/Info.plist"
   COMMAND sh build/bundle.sh "${B}/proof/records-host" darkmode.dylib DarkMode.bundle
-  DEPENDS darkmode_payload records_host "${B}/proof/records-host" "${S}/targets.conf" "${S}/mipbundle.sh" "${S}/build/bundle.sh"
+  DEPENDS darkmode_payload records_host "${B}/proof/records-host" "${S}/targets.conf" "${S}/mipbundle.sh" "${S}/build/bundle.sh" "${S}/resources/darkmode-systemevents.sdef"
           "${S}/proof/fixes.json" "${S}/proof/apps" ${DM_RECORDS}
   WORKING_DIRECTORY "${B}" VERBATIM)
 add_custom_target(DarkMode.bundle ALL DEPENDS "${B}/DarkMode.bundle/Contents/Info.plist")
@@ -184,7 +204,7 @@ foreach(t it_redraw it_switch)
   dm_exe(${t} ${t}.m FRAMEWORKS Cocoa QuartzCore PAYLOAD)
 endforeach()
 dm_exe(it_textfield it_textfield.m FRAMEWORKS Cocoa FLAGS -fobjc-arc PAYLOAD)
-dm_exe(it_earlyload it_earlyload.m FRAMEWORKS Cocoa FLAGS -fobjc-arc PAYLOAD)
+dm_exe(it_earlyload it_earlyload.m ds_toggle.c FRAMEWORKS Cocoa FLAGS -fobjc-arc PAYLOAD)
 dm_exe(it_iconview it_iconview.m ds_iconview.c ds_color.c ds_paint.c ds_coverage.c FRAMEWORKS Cocoa Quartz)
 dm_exe(it_titlebar it_titlebar.m ds_titlebar.c ds_paint.c ds_coverage.c FRAMEWORKS Cocoa QuartzCore)
 dm_exe(it_webview it_webview.m ds_webview.c ds_remap.c ds_color.c ds_paint.c ds_coverage.c ds_params.c FRAMEWORKS Cocoa WebKit)
@@ -204,6 +224,8 @@ dm_exe(it_reference it_reference.c ds_reference.c)
 dm_exe(it_covreport it_covreport.c reference/report/covreport.c ds_reference.c DEFS COVREPORT_NO_MAIN)
 target_include_directories(it_covreport PRIVATE "${S}/reference/report")
 dm_exe(covreport reference/report/covreport.c ds_reference.c)
+dm_exe(schedule_test tests/schedule-test.c ds_sun.c ds_schedule.c ds_zonetab.c OUTPUT_NAME schedule-test)
+dm_exe(locate_test tests/locate-test.c helper/dm_locate.c OUTPUT_NAME locate-test)
 dm_exe(test_menubar test_menubar.c ds_menubar.c ds_statusitems.c ds_rebind.c ds_params.c FRAMEWORKS ${CF} LIBS objc)
 dm_exe(test_statusitems test_statusitems.c ds_statusitems.c ds_menubar.c ds_rebind.c ds_params.c FRAMEWORKS ${CF} LIBS objc)
 dm_exe(test_dock test_dock.c ds_dock.c ds_rebind.c ds_params.c FRAMEWORKS ${CF} LIBS objc)
@@ -239,7 +261,17 @@ dm_test(records-test "sh gates/suite.sh sh proof/test_records.sh")
 dm_test(artifacts-absent "sh gates/suite.sh sh gates/test_artifacts_absent.sh")
 dm_test(records "sh proof/check-records.sh proof/records")
 dm_test(covreport "./it_covreport")
+dm_test(schedule "./schedule-test")
+dm_test(locate "./locate-test")
+dm_test(toggle "sh ${S}/tests/vm/toggle-test.sh ${B}")
+dm_test(helper "sh ${S}/tests/vm/helper-test.sh ${B}")
+dm_test(applescript "sh ${S}/tests/vm/applescript-test.sh ${B} helper")
+dm_test(applescript-sysevents "sh ${S}/tests/vm/applescript-test.sh ${B} sysevents")
+set_tests_properties(applescript-sysevents PROPERTIES SKIP_RETURN_CODE 77)   # no MIP, or System Events already running
+dm_test(helper-menu "sh gates/suite.sh ./it_helper_menu ./darkmode")
+dm_test(prefpane "sh ${S}/tests/vm/prefpane-test.sh ${B}")
+set_tests_properties(prefpane PROPERTIES SKIP_RETURN_CODE 77)   # no MIP, or System Preferences already open
 
 # Tests that need no Aqua session, only the 10.9 binaries (label host is the host preset's: the modern Mac).
 set_property(TEST sanity rebind_multi menubar-unit statusitems-unit dock-unit reference records-test artifacts-absent
-  records covreport PROPERTY LABELS vm-noaqua)
+  records covreport schedule locate PROPERTY LABELS vm-noaqua)

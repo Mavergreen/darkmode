@@ -1,6 +1,7 @@
 #import <Cocoa/Cocoa.h>
 #import <QuartzCore/QuartzCore.h>
 #include <dlfcn.h>
+#include <notify.h>
 #include "it_grab.h"
 #include "it_fixes.h"
 
@@ -16,6 +17,8 @@
    switch with 20 windows open is quick (IT_CASE=time; prints "refresh <ms>"):
    its own work under 100 ms, and its drawing no more than a plain redraw
    of the same windows (x1.25 + 10 ms): each window drawn once.
+   And a notification that changes no mode (the menu checkbox's, Auto turned on while the mode
+   already matches the sun) redraws nothing (IT_CASE=same).
    Env: IT_SAVE=<dir> keeps every grab as <case>.<way>.<launched|switched>.<n>.png;
         IT_CASE=<name> runs only that case. */
 
@@ -549,7 +552,7 @@ static void state_cases(void) {
    opened": NSDocumentController presents it from a main-queue block, so
    the alert's modal loop runs inside that block and the main queue is
    held until it is dismissed. The switch arrives as it does from the
-   darkmode tool, the mode file written and the notification posted
+   darkmode tool, the user's mode set and the notifications posted
    (dm_set_mode). Made in one mode (the switch to `to`, if `to` >= 0, half
    a second in), grabbed a second later, then dismissed; the timers run in
    the modal loop's mode, not off the held queue. */
@@ -588,6 +591,31 @@ static NSBitmapImageRep *alert_grab(int made_dark, int to) {
     grab = nil;
     wait_s(0.3);   /* the posted switch, delivered late if it was held */
     return g;
+}
+/* a view that counts its draws */
+@interface Counted : NSView @end
+@implementation Counted { @public int draws; }
+- (void)drawRect:(NSRect)r { (void)r; draws++; [[NSColor whiteColor] set]; NSRectFill([self bounds]); }
+@end
+/* the switch's notification with the mode unchanged: no window redrawn; with it changed, redrawn */
+static void same_cases(void) {
+    for (int dark = 1; dark >= 0; dark--) {
+        NSWindow *w = window_at(g_frame, NSTitledWindowMask);
+        Counted *v = [[Counted alloc] initWithFrame:[[w contentView] bounds]];
+        [w setContentView:v];
+        g_setmode(dark); wait_s(0.5);
+        [w orderFront:nil]; [w display]; wait_s(0.3);
+        int before = v->draws;
+        notify_post("dev.mavergreen.darkmode.changed"); wait_s(0.5);
+        char lab[120];
+        snprintf(lab, sizeof lab, "%s, the notification again: nothing redrawn (draws %d -> %d)", dark ? "dark" : "light", before, v->draws);
+        expect(lab, v->draws == before);
+        g_setmode(!dark); wait_s(0.5);
+        snprintf(lab, sizeof lab, "%s to %s by the notification: redrawn", dark ? "dark" : "light", dark ? "light" : "dark");
+        expect(lab, v->draws > before);
+        [w orderOut:nil];
+    }
+    g_setmode(0); wait_s(0.3);
 }
 static void modal_cases(void) {
     for (int to_dark = 1; to_dark >= 0; to_dark--) {
@@ -689,5 +717,10 @@ int main(int argc, char **argv) { @autoreleasepool {
             expect("an image the app set on its own sublayer survives the switches", g_pic.contents == g_pic_image);
     }
     if (!only || !strcmp(only, "state")) state_cases();
+    if (!only || !strcmp(only, "same")) same_cases();
+    /* a case asked for by a name no case has ran nothing: that is a failure, not a pass */
+    int known = !only || !strcmp(only, "time") || !strcmp(only, "modal") || !strcmp(only, "state") || !strcmp(only, "same");
+    for (size_t i = 0; only && !known && i < sizeof g_cases / sizeof g_cases[0]; i++) known = !strcmp(only, g_cases[i].name);
+    if (!known) { printf("IT_CASE=%s: no such case\n", only); g_fail = 1; }
     g_deact();
 } printf("%s\n", g_fail ? "ITSWITCH FAIL" : "ITSWITCH OK"); return g_fail; }

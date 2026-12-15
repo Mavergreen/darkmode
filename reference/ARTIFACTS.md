@@ -13,6 +13,7 @@ command below when it is absent, and carries on without it.
 | `reference/catalogues/macos-<ver>.dark` | `sh reference/dump/capture.sh` | macOS 10.14+ |
 | `reference/mojave-10.14/controls/`, `bar/`, `apps/`, `apps-macos-<ver>.txt`, `settings.txt` | `sh gates/mojave/kit.sh`, then on the Mojave VM `sh run.sh` (catalogue, reference, bar, native) | a 10.14.6 VM |
 | `gates/reference/apps-macos-<ver>.txt` | copy of `reference/mojave-10.14/apps-macos-<ver>.txt`, made by `gates/native.sh` | a 10.14.6 VM |
+| `docs/surveys/<survey>/*.png` (screenshots a survey describes; its text carries what they showed) | the survey's own `regenerate:` line | the VM the survey names |
 | `gates/widgets/<widget>-normal.png` (the catalogue's pinned entries: 10.9's CoreUI artwork, as TextEdit's format bar draws it) | `OUT=<dir> sh gates/corpus.sh textedit` on the host, then copy `<dir>/textedit/widgets/<widget>-normal.png` into `gates/widgets/` | the 10.9 VM, driven from the host |
 
 What reads them, and what it does without them:

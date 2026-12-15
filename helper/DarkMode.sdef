@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE dictionary SYSTEM "file://localhost/System/Library/DTDs/sdef.dtd">
+<!-- platform: macOS-only (an XML comment may not hold a double hyphen): Dark Mode.app's dictionary, for 10.9's Cocoa scripting -->
+<!-- The Standard Suite is the part of 10.9's CocoaStandard.sdef a helper with no documents or
+     windows has: the application's name, frontmost and version, and quit (the whole suite, included,
+     names a "saveable file format" type such an app does not define, and Cocoa logs a warning).
+     `dark mode` has the code of Mojave's System Events `dark mode` (appearance preferences object,
+     'thme', boolean, read/write), so the term means one thing in both dictionaries; `automatic` has
+     the code System Events gives its one boolean property of that name ('auto', the network
+     interface's), the same on 10.9 and later. DMScripting.m answers both. -->
+<dictionary title="Dark Mode Terminology">
+
+	<suite name="Standard Suite" code="????" description="Common classes and commands for all applications.">
+		<command name="quit" code="aevtquit" description="Quit the application.">
+			<cocoa class="NSQuitCommand"/>
+		</command>
+		<class name="application" code="capp" description="The application's top-level scripting object.">
+			<cocoa class="NSApplication"/>
+			<property name="name" code="pnam" type="text" access="r" description="The name of the application."/>
+			<property name="frontmost" code="pisf" type="boolean" access="r" description="Is this the active application?">
+				<cocoa key="isActive"/>
+			</property>
+			<property name="version" code="vers" type="text" access="r" description="The version number of the application."/>
+			<responds-to command="quit">
+				<cocoa method="handleQuitScriptCommand:"/>
+			</responds-to>
+		</class>
+	</suite>
+
+	<suite name="Dark Mode Suite" code="DrkM" description="Dark Mode's appearance: light or dark, and Auto.">
+		<class-extension extends="application" description="Dark Mode's appearance settings.">
+			<property name="dark mode" code="thme" type="boolean" access="rw"
+				description="Is the appearance dark? Setting it is a choice by hand: it turns automatic off.">
+				<cocoa key="darkMode"/>
+			</property>
+			<property name="automatic" code="auto" type="boolean" access="rw"
+				description="Does the appearance switch between light and dark at sunset and sunrise?">
+				<cocoa key="automatic"/>
+			</property>
+		</class-extension>
+	</suite>
+
+</dictionary>

@@ -1,13 +1,19 @@
 # darkmode's postinstall hook, embedded by stage_product.sh (ROOT: the target volume, no trailing slash).
-_dm_sup="$ROOT/Library/Application Support/DarkMode"
-# install.sh's switch and its link: the package's switch is /usr/local/mavergreen/bin/darkmode
-if [ -L "$ROOT/usr/local/bin/darkmode" ] && [ "$(readlink "$ROOT/usr/local/bin/darkmode")" = "/Library/Application Support/DarkMode/darkmode" ]; then
-    rm -f "$ROOT/usr/local/bin/darkmode"
+# build-pkg.sh puts packaging/sessions.sh after this line, as tests/package-hooks-test.sh does.
+_dm_agent="$ROOT/Library/LaunchAgents/dev.mavergreen.darkmode.helper.plist"
+# Users' sessions belong to the running system: touched only when the target is the boot volume.
+_dm_live=0
+_dm_dev=$(stat -f %d "$ROOT/" 2>/dev/null)
+[ -z "$_dm_dev" ] || [ "$_dm_dev" != "$(stat -f %d / 2>/dev/null)" ] || _dm_live=1
+# 1. Dark Mode.app in every logged-in user's session, stopped first so an upgrade runs the new one.
+#    Best-effort: launchd starts it at each login anyway.
+if [ $_dm_live = 1 ]; then
+    _dm_sessions | while read -r _dm_lw _dm_uid; do
+        _dm_stop_helper "$_dm_lw" "$_dm_uid" "$_dm_agent"
+        _dm_as "$_dm_lw" "$_dm_uid" launchctl load -S Aqua "$_dm_agent" > /dev/null 2>&1 ||
+            echo "darkmode: Dark Mode.app did not start for user $_dm_uid now; it starts at the next login" >&2
+    done
 fi
-rm -f "$_dm_sup/darkmode"
-# The mode file the switch writes and the payload reads. Temporary: every user may write it until
-# the per-user switch replaces it.
-mkdir -p "$_dm_sup"
-[ -f "$_dm_sup/mode" ] || echo light > "$_dm_sup/mode"
-chmod -R a+rwX "$_dm_sup"
+# 2. What is left to the user.
 [ ! -e "$ROOT/usr/share/mip/disabled" ] || echo "MIP is switched off (/usr/share/mip/disabled): darkmode will not load until it is on"
+echo "Apps already open pick up the new payload when next launched"

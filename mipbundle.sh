@@ -9,7 +9,13 @@
 #   allow: lines -> MIPBundleNames, a whitelist; with no allow: lines,
 #                   MIPUseBlacklistMode and an empty MIPBundleNames load us everywhere else.
 # MIPSupportsGC: the payload is pure C with no __objc_imageinfo (the Makefile checks).
+# Contents/Resources/SystemEvents.bundle: resources/darkmode-systemevents.sdef as its scripting
+# definition (DarkMode.sdef, named by OSAScriptingDefinition), for the payload in System Events to load
+# with the public -[NSScriptSuiteRegistry loadSuitesFromBundle:]. A bundle of its own, with no
+# executable and never loaded, so no other app's registry finds it among its loaded bundles.
 set -e
+SDEF=$(dirname "$0")/resources/darkmode-systemevents.sdef
+[ -f "$SDEF" ] || { echo "$0: no $SDEF" >&2; exit 2; }
 DYLIB=$1; CONF=$2; OUT=$3; PROOF=${4:-}
 [ -f "$DYLIB" ] && [ -f "$CONF" ] && [ -n "$OUT" ] || { echo "usage: $0 <dylib> <targets.conf> <out.bundle>" >&2; exit 2; }
 
@@ -52,6 +58,25 @@ $NAMES
 	<array>
 $(array block)
 	</array>
+</dict>
+</plist>
+EOF
+SE=$OUT/Contents/Resources/SystemEvents.bundle/Contents
+mkdir -p "$SE/Resources"
+cp "$SDEF" "$SE/Resources/DarkMode.sdef"
+cat > "$SE/Info.plist" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleIdentifier</key>
+	<string>dev.mavergreen.darkmode.payload.systemevents</string>
+	<key>CFBundlePackageType</key>
+	<string>BNDL</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>OSAScriptingDefinition</key>
+	<string>DarkMode.sdef</string>
 </dict>
 </plist>
 EOF

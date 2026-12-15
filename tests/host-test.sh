@@ -33,6 +33,34 @@ if [ $built -eq 0 ]; then
 else
     cat "$T/cc.log"; echo "RECORDS BUILD FAIL: $whence"; fail=1
 fi
+# tests/schedule-test.c (the sun and the Auto schedule) is plain C too: the same two ways
+if [ -n "${DARKMODE_TEST_BUILD:-}" ]; then
+    cp "$DARKMODE_TEST_BUILD/schedule-test" "$T/schedule-test" 2>"$T/cc2.log"; built=$?
+    whence="$DARKMODE_TEST_BUILD/schedule-test"
+else
+    "${CC:-cc}" -std=c99 -O2 -Wall -I. -o "$T/schedule-test" tests/schedule-test.c ds_sun.c ds_schedule.c \
+        ds_zonetab.c -lm >"$T/cc2.log" 2>&1; built=$?
+    whence="tests/schedule-test.c with ${CC:-cc}"
+fi
+if [ $built -eq 0 ]; then
+    out=$(cd "$T" && ./schedule-test 2>&1) || { printf '%s\n' "$out"; fail=1; }
+    printf '%s\n' "$out" | tail -1
+else
+    cat "$T/cc2.log"; echo "SCHEDULE BUILD FAIL: $whence"; fail=1
+fi
+# the dictionaries Cocoa scripting reads on 10.9 (the payload's in System Events, the helper's): valid
+# against sdef.dtd. A bad one would not raise on 10.9 (the registry logs it and skips it), but System
+# Events would then have no dark mode, and nothing but a log line would say so: it fails here instead.
+DTD=/System/Library/DTDs/sdef.dtd
+if [ -f "$DTD" ] && command -v xmllint >/dev/null; then
+    if out=$(xmllint --noout --dtdvalid "$DTD" resources/darkmode-systemevents.sdef helper/DarkMode.sdef 2>&1); then
+        echo "SDEF OK"
+    else
+        printf '%s\n' "$out"; echo "SDEF FAIL"; fail=1
+    fi
+else
+    echo "SDEF SKIP: needs xmllint and $DTD"
+fi
 modern=
 if [ "$(uname -s)" = Darwin ]; then
     # platform: guarded macOS-only call -- uname said Darwin

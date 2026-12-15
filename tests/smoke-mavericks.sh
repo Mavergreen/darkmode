@@ -12,9 +12,29 @@ actual="$(/usr/libexec/PlistBuddy -c 'Print :version' "$prefix/mavergreen.plist"
   printf 'FAIL: expected package version %s, installed %s\n' "$DARKMODE_EXPECTED_VERSION" "$actual" >&2
   exit 1
 }
-# MIP switched off, as the tests need it, leaves nothing to load: skip. CI runs this first with MIP on,
-# where a skip fails the step.
-[ ! -e /usr/share/mip/disabled ] || { echo 'SKIP: MIP is switched off (/usr/share/mip/disabled): nothing would load' >&2; exit 77; }
+# The tests' own setup (MIP switched off, the installed helper's agent unloaded so the helper tests
+# run their own: release.yml) leaves nothing here to check: skip. CI runs this first, with MIP on and
+# the helper running, where a skip fails the step.
+[ ! -e /usr/share/mip/disabled ] || { echo 'SKIP: MIP is switched off (/usr/share/mip/disabled), as for the tests: nothing to check' >&2; exit 77; }
+# Dark Mode.app runs in this session: the postinstall loaded its agent for every logged-in user. Its
+# whole command line is its executable alone, as the hooks' stray-helper match (packaging/sessions.sh)
+# expects.
+helper='^/usr/local/mavergreen/darkmode/libexec/Dark Mode\.app/Contents/MacOS/Dark Mode$'
+waited=0
+until pgrep -u "$(id -u)" -f "$helper" > /dev/null; do
+  [ "$waited" -lt 10 ] || {
+    echo "FAIL: Dark Mode.app is not running for $(id -un) within 10 s (running: $(pgrep -l -u "$(id -u)" -f 'Dark Mode' | tr '\n' ' '))" >&2
+    exit 1
+  }
+  sleep 1
+  waited=$((waited + 1))
+done
+# the switch answers as the user
+st="$("$dm" status)" || { echo "FAIL: $dm status failed" >&2; exit 1; }
+case "$st" in
+  light|dark|'light (auto)'|'dark (auto)') ;;
+  *) echo "FAIL: $dm status said '$st'" >&2; exit 1 ;;
+esac
 [ "$("$dm" status)" = light ] || { echo "FAIL: a fresh install is not light ($dm status: $("$dm" status))" >&2; exit 1; }
 trap 'osascript -e "tell application \"TextEdit\" to quit" >/dev/null 2>&1 || true; "$dm" light >/dev/null 2>&1 || true' EXIT
 "$dm" dark

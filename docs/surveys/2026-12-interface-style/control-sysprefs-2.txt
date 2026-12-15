@@ -1,0 +1,5 @@
+sysprefs same
+ui-Dashboard differsscreen: 1848,640,88,64L 
+ui-Launchpad same
+ui-Mission_Control same
+ui-Time_Machine same

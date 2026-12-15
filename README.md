@@ -20,7 +20,51 @@ on any host, with [shipyard](https://github.com/Mavergreen/shipyard). On 10.9,
 
 ## How to use
 
-    darkmode dark | light | toggle | status
+System Preferences ▸ General gains a Dark Mode row under Appearance: Light,
+Dark or Auto, and "Show Dark Mode in menu bar", for a menu-bar item that
+offers the same three. In a shell, as yourself (not with sudo):
+
+    darkmode dark | light | auto | toggle | status
+
+`auto` switches at sunset and sunrise (Dark Mode.app, started at login, does it).
+Choosing light or dark by hand turns Auto off. Dark Mode asks for your location
+when you turn Auto on; until you allow it, or without Location Services, it uses
+the city chosen in Date & Time, else your time zone's. If you turn Auto on while
+Location Services is off, and have not answered before, Dark Mode asks when
+Location Services comes back on, as long as Auto stays on and you stay logged
+in. If Auto was already on before Dark Mode.app first ran, it does not ask at
+login: turn Auto off and on again to be asked.
+
+## AppleScript
+
+On 10.9, write:
+
+    tell application "Dark Mode" to set dark mode to true
+
+`get dark mode` and `set dark mode to not dark mode` work too, and
+`set automatic to true` turns Auto on, which Mojave's own syntax cannot say.
+Setting `dark mode` is a choice by hand: Auto turns off.
+
+Mojave's own line, `tell application "System Events" to tell appearance
+preferences to set dark mode to true`, runs on 10.9 only as a script compiled
+on Mojave: darkmode answers it in System Events (MIP on, System
+Events started after darkmode was installed). 10.9's AppleScript cannot
+compile it from text, because it reads System Events' terms from a file that
+says nothing of Dark Mode; written on 10.9, the same property is
+`«property thme» of appearance preferences`.
+
+## How to remove
+
+    sudo mavergreen uninstall darkmode
+
+turns everyone logged in back to Light first. Each user's own settings stay
+behind, read by nothing once darkmode is gone (a third-party app written for
+Yosemite's dark menu bar might still read the first); to remove them, as that
+user:
+
+    defaults delete -g AppleInterfaceStyle
+    defaults delete -g AppleInterfaceStyleSwitchesAutomatically
+    defaults delete dev.mavergreen.darkmode
 
 ## How it is proven
 

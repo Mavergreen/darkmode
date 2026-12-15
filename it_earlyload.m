@@ -13,8 +13,8 @@
    payload that waits for the main queue lets that frame draw light.
 
    Simulated by loading darkmode.dylib right after -[NSApplication init]
-   returns. The mode file is written directly (no notification, so other
-   processes are not told) and restored afterwards.
+   returns. The user's mode is set dark through the API (dm_apply_mode, which
+   notifies; the other processes just follow) and restored afterwards.
    Last line: EARLYLOAD OK / EARLYLOAD FAIL. */
 
 static int g_fail = 0;
@@ -32,27 +32,12 @@ static id init_then_load(id self, SEL _cmd) {
     return self;
 }
 
-static char *read_file(const char *path) {
-    FILE *f = fopen(path, "r");
-    if (!f) return NULL;
-    char *buf = calloc(1, 64);
-    fread(buf, 1, 63, f);
-    fclose(f);
-    return buf;
-}
-static int write_file(const char *path, const char *s) {
-    FILE *f = fopen(path, "w");
-    if (!f) return -1;
-    fputs(s, f);
-    return fclose(f);
-}
-
 int main(int argc, char **argv) {
     @autoreleasepool {
         g_dylib = argc > 1 ? argv[1] : "./darkmode.dylib";
-        char *saved = read_file(DM_MODE_FILE);
-        if (write_file(DM_MODE_FILE, "dark\n") != 0) {
-            printf("cannot write %s\nEARLYLOAD FAIL\n", DM_MODE_FILE);
+        int saved_dark = dm_mode_is_dark(), saved_auto = dm_auto_is_on();
+        if (dm_apply_mode(1) != 0) {
+            printf("cannot write the user's global preferences\nEARLYLOAD FAIL\n");
             return 1;
         }
 
@@ -85,7 +70,8 @@ int main(int argc, char **argv) {
         printf("  first-frame page luminance = %.3f\n", page);
         expect("first frame: text view page is dark", page < 0.3);
 
-        write_file(DM_MODE_FILE, saved ? saved : "light\n");
+        dm_apply_mode(saved_dark);
+        dm_set_auto(saved_auto);
     }
     printf("EARLYLOAD %s\n", g_fail ? "FAIL" : "OK");
     return g_fail;

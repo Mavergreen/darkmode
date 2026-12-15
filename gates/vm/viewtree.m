@@ -13,10 +13,15 @@
        opaque=0|1 layer=<bg grey or -> draw=<image that implements drawRect:>
        bg=<-backgroundColor grey, if it answers one> drawsBg=<0|1, if it answers>
        cell=<its cell's class, for a control>
+       title="<a button's title>" state=<0|1|-1> (a button; a pop-up's selected
+       item's title and items=<its menu's item count> instead of state; a
+       text field's string, line breaks as \n)
+       cells="<title>=<state>,..." (a matrix's cells: radio groups)
        fg=<a text field's -textColor: grey, and catalog name if it has one>
        attrfg=<the foreground colour its attributed string carries, if any>
        sublayers=<class:bg grey,...> (its layer's sublayers that no view owns)
        contents=<w>x<h>:<mean grey> (an image its layer shows as contents)
+   The last line is "TIME <seconds since 1970>", when the tree was read.
    Windows start "WINDOW <number> <title>". To find what paints a light area,
    read off the views that cover it. Then, for each class seen that is not
    AppKit's, up its superclasses to AppKit's:
@@ -88,6 +93,19 @@ static void walk(NSView *v, int depth, CGFloat screenH) {
         bg = [bg stringByAppendingFormat:@" drawsBg=%d", (int)[(id)v drawsBackground]];
     if ([v isKindOfClass:[NSControl class]] && [(NSControl *)v cell])
         bg = [bg stringByAppendingFormat:@" cell=%s", object_getClassName([(NSControl *)v cell])];
+    if ([v isKindOfClass:[NSPopUpButton class]]) {
+        NSPopUpButton *p = (NSPopUpButton *)v;
+        bg = [bg stringByAppendingFormat:@" title=\"%@\" items=%ld", [p titleOfSelectedItem] ?: @"", (long)[p numberOfItems]];
+    } else if ([v isKindOfClass:[NSButton class]])
+        bg = [bg stringByAppendingFormat:@" title=\"%@\" state=%ld", [(NSButton *)v title] ?: @"", (long)[(NSButton *)v state]];
+    else if ([v isKindOfClass:[NSTextField class]])
+        bg = [bg stringByAppendingFormat:@" title=\"%@\"",
+              [[(NSTextField *)v stringValue] stringByReplacingOccurrencesOfString:@"\n" withString:@"\\n"] ?: @""];
+    else if ([v isKindOfClass:[NSMatrix class]]) {
+        NSMutableArray *cs = [NSMutableArray array];
+        for (NSCell *c in [(NSMatrix *)v cells]) [cs addObject:[NSString stringWithFormat:@"%@=%ld", [c title], (long)[c state]]];
+        bg = [bg stringByAppendingFormat:@" cells=\"%@\"", [cs componentsJoinedByString:@","]];
+    }
     NSMutableArray *subl = [NSMutableArray array];
     NSMutableSet *owned = [NSMutableSet set];   /* subviews' layers; a delegate is not retained, never message it */
     for (NSView *s in [v subviews]) if ([s layer]) [owned addObject:[NSValue valueWithPointer:[s layer]]];
@@ -144,6 +162,53 @@ static void classes(void) {
     }
 }
 
+/* A test's hook, asked for by a file "viewtree-hooks" in the app's temp dir
+   (tests/vm/prefpane-test.sh): the payload's ds_prefpane_add_row, twice, on a
+   bare NSView that is in no window: "HOOK ds_prefpane_add_row bare <r> <r> ...";
+   then on a view whose box spans the two-item pop-up's row: "HOOK ... across <r> ..."; then beside
+   a caption reaching under the pop-up: "HOOK ... tall <r> ours <n> under <0|1>". Last (though
+   asked first, so that the one line the payload logs is its): ds_prefpane_hookable on the real LookPref and on NSObject (no -willSelect, as a General pane of
+   another build might be): "HOOK ds_prefpane_hookable LookPref <r> NSObject <r>" ("absent" if the
+   payload has no such function). */
+static void hooks(NSString *tmp) {
+    if (![[NSFileManager defaultManager] fileExistsAtPath:[tmp stringByAppendingPathComponent:@"viewtree-hooks"]]) return;
+    /* hookable first: the payload logs one unexpected layout per process, so the line logged is its */
+    int (*hookable)(Class) = (int (*)(Class))dlsym(RTLD_DEFAULT, "ds_prefpane_hookable");
+    int lp = hookable ? hookable(objc_getClass("LookPref")) : -1, no = hookable ? hookable([NSObject class]) : -1;
+    int (*add)(id) = (int (*)(id))dlsym(RTLD_DEFAULT, "ds_prefpane_add_row");
+    if (!add) { fprintf(g_out, "HOOK ds_prefpane_add_row absent\n"); return; }
+    NSView *bare = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 400, 300)];
+    int a = add(bare), b = add(bare);
+    fprintf(g_out, "HOOK ds_prefpane_add_row bare %d %d subviews %lu\n", a, b, (unsigned long)[[bare subviews] count]);
+    [bare release];
+    /* a two-item pop-up at the top, and a box from beside it to the bottom: across the pop-up's row */
+    NSView *across = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 400, 300)];
+    NSPopUpButton *pop = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(150, 260, 140, 26) pullsDown:NO];
+    [pop addItemsWithTitles:@[ @"Blue", @"Graphite" ]];
+    NSBox *box = [[NSBox alloc] initWithFrame:NSMakeRect(10, 10, 120, 280)];
+    [across addSubview:pop]; [across addSubview:box];
+    int c = add(across);
+    fprintf(g_out, "HOOK ds_prefpane_add_row across %d subviews %lu box %s frame %s\n", c, (unsigned long)[[across subviews] count],
+            [NSStringFromRect([box frame]) UTF8String], [NSStringFromRect([across frame]) UTF8String]);
+    [pop release]; [box release]; [across release];
+    /* a two-item pop-up and, beside it, a caption reaching 20 points under it (as one wrapped by a
+       localization): a row, every control of it (tags 0x444d5001...) under the caption */
+    NSView *tall = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 400, 300)];
+    pop = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(150, 260, 140, 26) pullsDown:NO];
+    [pop addItemsWithTitles:@[ @"Blue", @"Graphite" ]];
+    NSTextField *cap = [[NSTextField alloc] initWithFrame:NSMakeRect(295, 240, 100, 44)];   /* 16 to 60 down */
+    [tall addSubview:pop]; [tall addSubview:cap];
+    int t = add(tall);
+    CGFloat h = [tall frame].size.height, cap_bottom = h - NSMinY([cap frame]), first = h;
+    unsigned long ours = 0;
+    for (NSView *v in [tall subviews])
+        if ([v tag] >= 0x444d5001 && [v tag] <= 0x444d5007) { ours++; if (h - NSMaxY([v frame]) < first) first = h - NSMaxY([v frame]); }
+    fprintf(g_out, "HOOK ds_prefpane_add_row tall %d ours %lu under %d\n", t, ours, first >= cap_bottom);
+    [pop release]; [cap release]; [tall release];
+    if (!hookable) { fprintf(g_out, "HOOK ds_prefpane_hookable absent\n"); return; }
+    fprintf(g_out, "HOOK ds_prefpane_hookable LookPref %d NSObject %d\n", lp, no);
+}
+
 static void dump(void) {
     NSString *p = [NSTemporaryDirectory() stringByAppendingPathComponent:
                    [NSString stringWithFormat:@"viewtree-%d.txt", getpid()]];
@@ -158,6 +223,8 @@ static void dump(void) {
         walk([[w contentView] superview] ? [[w contentView] superview] : [w contentView], 1, screenH);
     }
     classes();
+    hooks(NSTemporaryDirectory());
+    fprintf(g_out, "TIME %.3f\n", [[NSDate date] timeIntervalSince1970]);   /* when the tree was read */
     fclose(g_out);
 }
 

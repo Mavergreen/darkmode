@@ -34,12 +34,28 @@ test -f "$bundle/Contents/Info.plist" || fail "no DarkMode.bundle where MIP load
 payload="$bundle/Contents/MacOS/darkmode"
 test -f "$payload" || fail "DarkMode.bundle has no Contents/MacOS/darkmode"
 test -f "$work/${updater#/}/Contents/Info.plist" || fail "the updater $updater is missing"
+# System Events' dark mode: the payload loads this sdef from its own sub-bundle (ds_sysevents.c)
+se="$bundle/Contents/Resources/SystemEvents.bundle/Contents"
+test -f "$se/Info.plist" || fail "DarkMode.bundle has no Contents/Resources/SystemEvents.bundle"
+grep -A1 '<key>OSAScriptingDefinition</key>' "$se/Info.plist" | grep -q '<string>DarkMode.sdef</string>' ||
+  fail "SystemEvents.bundle's OSAScriptingDefinition is not DarkMode.sdef"
+cmp -s "$repo/resources/darkmode-systemevents.sdef" "$se/Resources/DarkMode.sdef" ||
+  fail "SystemEvents.bundle's DarkMode.sdef is not resources/darkmode-systemevents.sdef"
 # platform: System Preferences on 10.9 is garbage-collected; an __objc_imageinfo section in the
 #           payload would mark it otherwise (build/gc-check.sh fails the build on the same)
 if LC_ALL=C grep -q __objc_imageinfo "$payload"; then fail "the payload carries __objc_imageinfo"; fi
 grep -q '<string>usr/share/mip/Bundles/DarkMode.bundle</string>' "$tree/mavergreen.plist" ||
   fail "the manifest's outside does not list usr/share/mip/Bundles/DarkMode.bundle"
-for b in "$tree/bin/darkmode" "$payload"; do
+# Dark Mode.app, started in each user's session by its LaunchAgent, which `mavergreen uninstall` removes
+helper="$tree/libexec/Dark Mode.app/Contents/MacOS/Dark Mode"
+test -x "$helper" || fail "no executable libexec/Dark Mode.app/Contents/MacOS/Dark Mode"
+agent=Library/LaunchAgents/dev.mavergreen.darkmode.helper.plist
+test -f "$work/$agent" || fail "no $agent"
+grep -q "<string>$agent</string>" "$tree/mavergreen.plist" || fail "the manifest's outside does not list $agent"
+program="$(awk '/<key>ProgramArguments<\/key>/ { f = 1 } f && /<string>/ { sub(/.*<string>/, ""); sub(/<\/string>.*/, ""); print; exit }' "$work/$agent")"
+case "$program" in /*) ;; *) fail "$agent's program is not an absolute path: '$program'" ;; esac
+test -x "$work$program" || fail "$agent starts $program, which the package does not install"
+for b in "$tree/bin/darkmode" "$payload" "$helper"; do
   slices="$(sh "$SHIPYARD_SCRIPTS/macho-slices.sh" "$b")" || fail "$b is not Mach-O"
   [ "$(printf '%s\n' "$slices" | awk '{ print $1 }')" = x86_64 ] || fail "$b must be x86_64 alone, found: $slices"
 done
@@ -50,4 +66,6 @@ tar -xzf "$archive" -C "$work/archive"
 cmp "$work/archive/$product-$version/bin/darkmode" "$tree/bin/darkmode" || fail "the archive's darkmode differs from the pkg's"
 cmp "$work/archive/$product-$version/share/$product/DarkMode.bundle/Contents/MacOS/darkmode" "$payload" ||
   fail "the archive's payload differs from the one the pkg puts in /usr/share/mip/Bundles"
+cmp -s "$work/archive/$product-$version/share/$product/DarkMode.bundle/Contents/Resources/SystemEvents.bundle/Contents/Resources/DarkMode.sdef" \
+  "$se/Resources/DarkMode.sdef" || fail "the archive's System Events sdef differs from the pkg's"
 echo "PASS: $pkg"
