@@ -194,7 +194,8 @@ leftovers() {
     ssh "$VM" sh -s -- leftovers <<'REMOTE'
 pkill -9 -x dmgate-Crasher 2>/dev/null
 sudo -n rm -f "/Library/Application Support/DarkMode/coverage" /usr/share/mip/dmgate-vt-*.dylib
-"/Library/Application Support/DarkMode/darkmode" light >/dev/null 2>&1
+# light: what `darkmode light` writes (the run's own darkmode may not be built yet, or any more)
+defaults delete -g AppleInterfaceStyle 2>/dev/null; defaults delete -g AppleInterfaceStyleSwitchesAutomatically 2>/dev/null
 T=$(getconf DARWIN_USER_TEMP_DIR)
 rm -f "$T"/dm-coverage-*.log "$T"/*/dm-coverage-*.log
 rm -rf "$T"/dm-widgets "$T"/*/dm-widgets
@@ -223,7 +224,8 @@ apps=$1 fixtures=$2 probe=$3 switching=$4
 [ "$6" = default ] || { MOMENTS=$6; export MOMENTS; }
 set -- $5; SWITCHES=$1 CAP=$2 MARGIN=$3 TRIES=$4 KEEP=$5; export SWITCHES CAP MARGIN TRIES KEEP
 G=/tmp/dmgate
-DM="/Library/Application Support/DarkMode/darkmode"
+# this tree's darkmode, built beside the bundle: the switch the payload follows
+DM=$G/build/darkmode; export DM
 COV="/Library/Application Support/DarkMode/coverage"
 finish() {   # all but the results, which the host fetches and then removes
     for f in $G/corpus/fixtures/*.teardown.sh; do [ -f "$f" ] && sh "$f"; done
@@ -235,7 +237,7 @@ finish() {   # all but the results, which the host fetches and then removes
 trap finish EXIT; trap 'exit 1' HUP INT TERM
 cd $G/src || exit 1
 PATH=/usr/local/mavergreen/bin:$PATH
-{ shipyard-cmake --preset x86_64 -B $G/build -DDARKMODE_VERSION=0 && shipyard-cmake --build $G/build --target DarkMode.bundle; } > $G/build.log 2>&1 || { cat $G/build.log >&2; exit 1; }
+{ shipyard-cmake --preset x86_64 -B $G/build -DDARKMODE_VERSION=0 && shipyard-cmake --build $G/build --target DarkMode.bundle darkmode_cli; } > $G/build.log 2>&1 || { cat $G/build.log >&2; exit 1; }
 PROBE=
 if [ -n "$probe" ]; then
     cc -O2 -framework CoreFoundation -o $G/viewtree-post gates/vm/viewtree-post.c || exit 1

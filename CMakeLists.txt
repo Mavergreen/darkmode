@@ -115,7 +115,7 @@ set(CF CoreFoundation ApplicationServices)
 set(PAYLOAD_SRC darkmode_payload.c ds_menubar.c ds_statusitems.c ds_dock.c ds_core.c ds_rebind.c ds_paint.c
     ds_textcolor.c ds_toggle.c ds_listbg.c ds_titlebar.c ds_coverage.c ds_remap.c ds_textview.c ds_color.c
     ds_syscolor.c ds_fieldcell.c ds_iconview.c ds_appviews.c ds_scroller.c ds_segment.c ds_layerbg.c
-    ds_occurrence.c ds_webview.c ds_params.c ds_role.c ds_refresh.c)
+    ds_occurrence.c ds_webview.c ds_params.c ds_role.c ds_refresh.c ds_prefpane.c)
 
 # The payload MIP loads into each app: pure C, GC-neutral (System Preferences on 10.9 is
 # garbage-collected, and an __objc_imageinfo section would mark it otherwise).
@@ -143,6 +143,8 @@ add_custom_command(TARGET darkmode_payload POST_BUILD
 dm_exe(darkmode_cli darkmode.c ds_toggle.c FRAMEWORKS ${CF} OUTPUT_NAME darkmode)
 dm_exe(notelisten tests/vm/notelisten.c FRAMEWORKS ${CF})
 dm_exe(winlum tests/vm/winlum.c FRAMEWORKS ${CF})
+dm_exe(click tests/vm/click.c FRAMEWORKS ApplicationServices)
+dm_exe(viewtree_post gates/vm/viewtree-post.c FRAMEWORKS CoreFoundation OUTPUT_NAME viewtree-post)
 mavericks_assert_binary_compatible(darkmode_cli)
 
 # Dark Mode.app, the per-user helper that runs Auto (its LaunchAgent: packaging/dev.mavergreen.darkmode.helper.plist).
@@ -264,6 +266,7 @@ dm_test(toggle "sh ${S}/tests/vm/toggle-test.sh ${B}")
 dm_test(helper "sh ${S}/tests/vm/helper-test.sh ${B}")
 dm_test(applescript "sh ${S}/tests/vm/applescript-test.sh ${B}")
 dm_test(helper-menu "sh gates/suite.sh ./it_helper_menu ./darkmode")
+dm_test(prefpane "sh ${S}/tests/vm/prefpane-test.sh ${B}")
 
 # Tests that need no Aqua session, only the 10.9 binaries (label host is the host preset's: the modern Mac).
 set_property(TEST sanity rebind_multi menubar-unit statusitems-unit dock-unit reference records-test artifacts-absent
