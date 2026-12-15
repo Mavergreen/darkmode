@@ -14,6 +14,11 @@ fail=0
 ok() { echo "ok - $1"; }
 bad() { echo "FAIL - $1${2:+ ($2)}"; fail=1; }
 [ -x "$HELPER" ] || { echo "FAIL - no helper at $HELPER"; echo "HELPER FAIL"; exit 1; }
+# another helper (its LaunchAgent, a stray run) would switch too and fight the fake clock
+if other=$(pgrep -x "Dark Mode"); then
+    echo "FAIL - another Dark Mode is running (pid $(echo $other)): unload its LaunchAgent or quit it first"
+    echo "HELPER FAIL"; exit 1
+fi
 T=$(mktemp -d "${TMPDIR:-/tmp}/helper-test.XXXXXX") || exit 1
 saved_style=$(defaults read -g AppleInterfaceStyle 2>/dev/null)
 saved_auto=$(defaults read -g AppleInterfaceStyleSwitchesAutomatically 2>/dev/null)
@@ -22,14 +27,14 @@ saved_lat=$(defaults read $D LastLatitude 2>/dev/null)
 saved_lon=$(defaults read $D LastLongitude 2>/dev/null)
 hp=
 stop_helper() { [ -z "$hp" ] || { kill "$hp" 2>/dev/null; wait "$hp" 2>/dev/null; }; hp=; }
-restore() {   # restore <key> <saved value>: the helper's keys, as they were
-    if [ -n "$2" ]; then defaults write $D "$1" "$2"; else defaults delete $D "$1" 2>/dev/null; fi
+restore() {   # restore <key> <saved value> [<type flag>]: the helper's keys, as they were
+    if [ -n "$2" ]; then defaults write $D "$1" ${3:-} "$2"; else defaults delete $D "$1" 2>/dev/null; fi
 }
 cleanup() {
     stop_helper
     if [ -n "$saved_style" ]; then defaults write -g AppleInterfaceStyle "$saved_style"; else defaults delete -g AppleInterfaceStyle 2>/dev/null; fi
     if [ -n "$saved_auto" ]; then defaults write -g AppleInterfaceStyleSwitchesAutomatically -bool "$([ "$saved_auto" = 1 ] && echo true || echo false)"; else defaults delete -g AppleInterfaceStyleSwitchesAutomatically 2>/dev/null; fi
-    restore AutoPlace "$saved_place"; restore LastLatitude "$saved_lat"; restore LastLongitude "$saved_lon"
+    restore AutoPlace "$saved_place"; restore LastLatitude "$saved_lat" -float; restore LastLongitude "$saved_lon" -float
     rm -rf "$T"
 }
 trap cleanup EXIT
