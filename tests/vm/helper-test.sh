@@ -7,7 +7,7 @@
 # DM_HELPER_CITY_PLIST and DM_HELPER_NO_LOCATION=1 (Core Location is never started here, so no
 # prompt). Needs darkmode and Dark Mode.app in <build-dir>. Leaves the user's mode, Auto and the
 # helper's keys as it found them. payload_reaches_helper also needs passwordless sudo, MIP installed
-# and a built DarkMode.bundle (SKIP without them); it switches MIP on for itself and off again.
+# and a built DarkMode.bundle (SKIP without them); it switches MIP on for itself, then back as it was.
 B=${1:-.}
 DM=$B/darkmode HELPER="$B/Dark Mode.app/Contents/MacOS/Dark Mode"
 D=dev.mavergreen.darkmode
@@ -29,10 +29,11 @@ saved_lon=$(defaults read $D LastLongitude 2>/dev/null)
 hp= bp=
 MIP=/usr/share/mip; BUNDLE=$MIP/Bundles/DarkMode.bundle
 LSREG=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
-mip_touched=0
-mip_off() {   # MIP switched off again and the installed bundle put back
-    sudo -n touch $MIP/disabled
+mip_touched=0 mip_was_off=1
+mip_restore() {   # MIP switched as it was found (off, or on) and the installed bundle put back
+    sudo -n touch $MIP/disabled   # off while the bundle is swapped back
     sudo -n rm -rf "$BUNDLE"; [ ! -d "$T/orig.bundle" ] || sudo -n cp -R "$T/orig.bundle" "$BUNDLE"
+    [ $mip_was_off = 1 ] || sudo -n rm -f $MIP/disabled
     mip_touched=0
 }
 stop_helper() { [ -z "$hp" ] || { kill "$hp" 2>/dev/null; wait "$hp" 2>/dev/null; }; hp=; }
@@ -42,7 +43,7 @@ restore() {   # restore <key> <saved value> [<type flag>]: the helper's keys, as
 cleanup() {
     stop_helper
     [ -z "$bp" ] || { kill "$bp" 2>/dev/null; wait "$bp" 2>/dev/null; }
-    [ $mip_touched = 0 ] || mip_off
+    [ $mip_touched = 0 ] || mip_restore
     [ ! -d "$T/Blocked.app" ] || "$LSREG" -u "$T/Blocked.app" 2>/dev/null
     sudo -n rm -rf "$T/orig.bundle" 2>/dev/null
     if [ -n "$saved_style" ]; then defaults write -g AppleInterfaceStyle "$saved_style"; else defaults delete -g AppleInterfaceStyle 2>/dev/null; fi
@@ -232,7 +233,9 @@ payload_reaches_helper() {
         /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier dev.mavergreen.darkmode" "$T/Blocked.app/Contents/Info.plist" ||
         { bad payload_reaches_helper "cannot make the blocked copy"; return; }
     sudo -n cp -R "$BUNDLE" "$T/orig.bundle" || { bad payload_reaches_helper "cannot save the installed bundle"; return; }
+    if [ -e $MIP/disabled ]; then mip_was_off=1; else mip_was_off=0; fi
     mip_touched=1
+    sudo -n touch $MIP/disabled   # off while the bundle is swapped
     sudo -n rm -rf "$BUNDLE"; sudo -n cp -R "$B/DarkMode.bundle" "$BUNDLE"; sudo -n rm -f $MIP/disabled
     sources $NOON 0
     start_helper "$T/city.plist"
@@ -246,7 +249,7 @@ payload_reaches_helper() {
     if loaded $bp $MIP/loader.dylib; then lb=yes; else lb=no; fi
     if loaded $bp "$payload"; then pb=yes; else pb=no; fi
     stop_helper; kill "$bp" 2>/dev/null; wait "$bp" 2>/dev/null; bp=
-    mip_off
+    mip_restore
     if [ $h = yes ] && [ $lb = yes ] && [ $pb = no ]; then ok payload_reaches_helper
     else bad payload_reaches_helper "payload in the helper: $h; in dev.mavergreen.darkmode: MIP's loader $lb, payload $pb"; fi
 }
