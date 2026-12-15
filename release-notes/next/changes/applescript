@@ -1,0 +1,1 @@
+AppleScript switches the mode as on later macOS: tell System Events to set dark mode of appearance preferences to true or false.

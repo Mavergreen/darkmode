@@ -46,7 +46,16 @@ cmp -s "$repo/resources/darkmode-systemevents.sdef" "$se/Resources/DarkMode.sdef
 if LC_ALL=C grep -q __objc_imageinfo "$payload"; then fail "the payload carries __objc_imageinfo"; fi
 grep -q '<string>usr/share/mip/Bundles/DarkMode.bundle</string>' "$tree/mavergreen.plist" ||
   fail "the manifest's outside does not list usr/share/mip/Bundles/DarkMode.bundle"
-for b in "$tree/bin/darkmode" "$payload"; do
+# Dark Mode.app, started in each user's session by its LaunchAgent, which `mavergreen uninstall` removes
+helper="$tree/libexec/Dark Mode.app/Contents/MacOS/Dark Mode"
+test -x "$helper" || fail "no executable libexec/Dark Mode.app/Contents/MacOS/Dark Mode"
+agent=Library/LaunchAgents/dev.mavergreen.darkmode.helper.plist
+test -f "$work/$agent" || fail "no $agent"
+grep -q "<string>$agent</string>" "$tree/mavergreen.plist" || fail "the manifest's outside does not list $agent"
+program="$(awk '/<key>ProgramArguments<\/key>/ { f = 1 } f && /<string>/ { sub(/.*<string>/, ""); sub(/<\/string>.*/, ""); print; exit }' "$work/$agent")"
+case "$program" in /*) ;; *) fail "$agent's program is not an absolute path: '$program'" ;; esac
+test -x "$work$program" || fail "$agent starts $program, which the package does not install"
+for b in "$tree/bin/darkmode" "$payload" "$helper"; do
   slices="$(sh "$SHIPYARD_SCRIPTS/macho-slices.sh" "$b")" || fail "$b is not Mach-O"
   [ "$(printf '%s\n' "$slices" | awk '{ print $1 }')" = x86_64 ] || fail "$b must be x86_64 alone, found: $slices"
 done
