@@ -28,11 +28,24 @@ saved_place=$(defaults read $D AutoPlace 2>/dev/null)
 saved_lat=$(defaults read $D LastLatitude 2>/dev/null)
 saved_lon=$(defaults read $D LastLongitude 2>/dev/null)
 hp=
+# a second helper osascript may launch (a stale LaunchServices entry): any Dark Mode not running
+# before the test (none: it refuses above) and not the one it began. Quit too, within 3 s, or killed.
+before=$(pgrep -x "Dark Mode" | tr '\n' ' ')
+quit_strays() {
+    for s in $(pgrep -x "Dark Mode"); do
+        [ "$s" != "$hp" ] || continue
+        case " $before" in *" $s "*) continue ;; esac
+        kill "$s" 2>/dev/null
+        n=30; while kill -0 "$s" 2>/dev/null && [ $n -gt 0 ]; do n=$((n-1)); sleep 0.1; done
+        kill -9 "$s" 2>/dev/null
+    done
+}
 restore() {   # restore <key> <saved value> [<type flag>]: the helper's keys, as they were
     if [ -n "$2" ]; then defaults write $D "$1" ${3:-} "$2"; else defaults delete $D "$1" 2>/dev/null; fi
 }
 cleanup() {
     [ -z "$hp" ] || { kill "$hp" 2>/dev/null; wait "$hp" 2>/dev/null; }
+    quit_strays
     "$LSREG" -u "$APP" 2>/dev/null
     if [ -n "$saved_style" ]; then defaults write -g AppleInterfaceStyle "$saved_style"; else defaults delete -g AppleInterfaceStyle 2>/dev/null; fi
     if [ -n "$saved_auto" ]; then defaults write -g AppleInterfaceStyleSwitchesAutomatically -bool "$([ "$saved_auto" = 1 ] && echo true || echo false)"; else defaults delete -g AppleInterfaceStyleSwitchesAutomatically 2>/dev/null; fi
@@ -87,7 +100,7 @@ else bad helper_set_get "$(diag); path '$p'"; fi
 # helper_not: set dark mode to not dark mode flips it, each way
 "$DM" dark
 if as 'set dark mode to not dark mode' && within 30 status_is light &&
-   as 'set dark mode to not dark mode' && within 30 status_is dark && as 'get dark mode' && [ "$out" = true ]
+   as 'set dark mode to not dark mode' && within 30 status_is dark && as 'get dark mode' && [ "$out" = true ] && ours
 then ok helper_not
 else bad helper_not "$(diag)"; fi
 
@@ -99,5 +112,22 @@ if ! as 'set automatic to true' || ! within 30 status_is "light (auto)" || ! as 
 elif as 'set dark mode to true' && within 30 status_is dark && as 'get automatic' && [ "$out" = false ] && ours; then
     ok helper_automatic
 else bad helper_automatic "after the hand choice: $(diag)"; fi
+
+# helper_bad_value: a dark mode that is not a boolean is the script's error, and the mode (and Auto)
+# stay as they were: by hand dark, then Auto on (noon: light)
+bad_value_leaves() {   # bad_value_leaves <status>: each bad value fails and leaves <status>
+    for v in '"banana"' '{true, false}'; do
+        if as "set dark mode to $v"; then echo "set dark mode to $v did not fail ('$out')"; return 1; fi
+        case "$out" in *"(-1700)"*|*"(-10006)"*|*"(-1703)"*) ;; *) echo "set dark mode to $v: '$out'"; return 1 ;; esac
+        status_is "$1" || { echo "set dark mode to $v left '$("$DM" status)', not '$1'"; return 1; }
+    done
+}
+"$DM" dark
+if ! why=$(bad_value_leaves dark); then bad helper_bad_value "$why"
+elif ! as 'set automatic to true' || ! within 30 status_is "light (auto)"; then bad helper_bad_value "Auto did not apply light first; $(diag)"
+elif ! why=$(bad_value_leaves "light (auto)"); then bad helper_bad_value "with Auto on: $why"
+elif ours; then ok helper_bad_value
+else bad helper_bad_value "not ours: $(diag)"; fi
+"$DM" light
 
 if [ $fail = 0 ]; then echo "APPLESCRIPT OK"; else echo "APPLESCRIPT FAIL"; exit 1; fi
