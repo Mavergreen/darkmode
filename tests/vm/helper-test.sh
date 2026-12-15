@@ -103,6 +103,26 @@ if within 50 logged 'auto off' && holds 50 status_is light; then ok auto_off_nev
 else bad auto_off_never_switches "$(diag)"; fi
 stop_helper
 
+# auto_off_asks_nothing: the real location path (no DM_HELPER_NO_LOCATION), Auto off: the helper
+# must not start Core Location, so no CoreLocationAgent (the prompt's process) appears in 10 s. If
+# one does, it is killed (no button is clicked: a click would record an answer).
+"$DM" light
+sources $EVENING 120
+: > "$T/log"
+cla_before=$(pgrep -x CoreLocationAgent | tr '\n' ' ')
+env DM_HELPER_SOURCES="$T/src" DM_HELPER_CITY_PLIST="$T/city.plist" "$HELPER" 2>"$T/log" &
+hp=$!
+new_cla() {   # a CoreLocationAgent that was not running before
+    for p in $(pgrep -x CoreLocationAgent); do case " $cla_before" in *" $p "*) ;; *) echo $p ;; esac; done
+}
+no_new_cla() { [ -z "$(new_cla)" ]; }
+if within 50 logged 'auto off' && holds 100 no_new_cla; then ok auto_off_asks_nothing
+else
+    c=$(new_cla); [ -z "$c" ] || kill $c 2>/dev/null
+    bad auto_off_asks_nothing "CoreLocationAgent appeared: '${c}'; $(diag)"
+fi
+stop_helper
+
 # auto_on_applies_at_once: Auto turned on after sunset switches to dark at once, though the user is busy
 "$DM" light
 sources $EVENING 0
