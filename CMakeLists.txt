@@ -144,6 +144,7 @@ dm_exe(darkmode_cli darkmode.c ds_toggle.c FRAMEWORKS ${CF} OUTPUT_NAME darkmode
 dm_exe(notelisten tests/vm/notelisten.c FRAMEWORKS ${CF})
 dm_exe(winlum tests/vm/winlum.c FRAMEWORKS ${CF})
 dm_exe(click tests/vm/click.c FRAMEWORKS ApplicationServices)
+dm_exe(menu_shown tests/vm/menu-shown.c ds_toggle.c FRAMEWORKS CoreFoundation OUTPUT_NAME menu-shown)
 dm_exe(viewtree_post gates/vm/viewtree-post.c FRAMEWORKS CoreFoundation OUTPUT_NAME viewtree-post)
 mavericks_assert_binary_compatible(darkmode_cli)
 
