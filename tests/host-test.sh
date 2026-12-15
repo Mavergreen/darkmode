@@ -49,8 +49,8 @@ else
     cat "$T/cc2.log"; echo "SCHEDULE BUILD FAIL: $whence"; fail=1
 fi
 # the dictionaries Cocoa scripting reads on 10.9 (the payload's in System Events, the helper's): valid
-# against sdef.dtd. The payload hands its sdef to a registry that raises, not returns, on a bad one, and
-# pure C cannot catch that: a bad one fails here instead.
+# against sdef.dtd. A bad one would not raise on 10.9 (the registry logs it and skips it), but System
+# Events would then have no dark mode, and nothing but a log line would say so: it fails here instead.
 DTD=/System/Library/DTDs/sdef.dtd
 if [ -f "$DTD" ] && command -v xmllint >/dev/null; then
     if out=$(xmllint --noout --dtdvalid "$DTD" resources/darkmode-systemevents.sdef helper/DarkMode.sdef 2>&1); then
