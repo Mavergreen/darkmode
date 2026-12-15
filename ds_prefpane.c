@@ -27,8 +27,8 @@ enum { TAG_LABEL = 0x444d5001, TAG_LIGHT, TAG_DARK, TAG_AUTO, TAG_NOTE, TAG_PLAC
 #define NOTE_TOP    46   /* Auto's note, its first line's top */
 #define NOTE_LINE   14   /* Mojave's note line pitch */
 #define MENU_CENTRE 90   /* the checkbox's centre */
-#define ROW_HEIGHT  84   /* the pane grows, and Apple's controls below move down, by this */
-#define ACROSS_SLACK 4   /* a view may end this far under the pop-up and still be of its row */
+#define ROW_HEIGHT  84   /* the pane grows, and Apple's controls below move down, by this (and by
+                            as much again as the row itself moves down: ds_prefpane_add_row) */
 #define NOTE_TEXT   "Switches at sunset and sunrise"
 
 enum { NSSwitchButton = 3, NSRadioButton = 4, NSLineBreakByTruncatingTail = 4,
@@ -73,9 +73,18 @@ static void keep(id *slot, id v) {
     if (v) CFRetain((CFTypeRef)v);
 }
 
+/* The controls refresh() keeps up to date: the row in <main>, the one last added or shown (a row
+   added elsewhere, as the probe's test hook does, takes them until the pane is shown again). */
+static id tagged(id main, long tag) { return MSG(id, id, SEL, long)(main, S("viewWithTag:"), tag); }
+static void keep_row(id main) {
+    keep(&g_light, tagged(main, TAG_LIGHT)); keep(&g_dark, tagged(main, TAG_DARK)); keep(&g_auto, tagged(main, TAG_AUTO));
+    keep(&g_place, tagged(main, TAG_PLACE)); keep(&g_menu, tagged(main, TAG_MENU));
+}
+
 static void set_state(id b, int on) { if (b) MSG(void, id, SEL, long)(b, S("setState:"), on ? 1 : 0); }
 
-/* The row as the settings are: the mode, Auto, ShowInMenuBar and the helper's place note. */
+/* The row as the settings are: the mode, Auto, ShowInMenuBar and, while Auto is on, the helper's
+   place note (with Auto off it says nothing: a place Auto is not using would mislead). */
 static void refresh(void) {
     if (!g_light) return;
     int autoon = dm_auto_is_on(), dark = dm_mode_is_dark();
@@ -84,7 +93,7 @@ static void refresh(void) {
     set_state(g_auto, autoon);
     set_state(g_menu, dm_menu_shown());
     CFPreferencesSynchronize(CFSTR(DM_DOMAIN), kCFPreferencesCurrentUser, kCFPreferencesAnyHost);
-    CFPropertyListRef p = CFPreferencesCopyValue(CFSTR(DM_PLACE_KEY), CFSTR(DM_DOMAIN), kCFPreferencesCurrentUser, kCFPreferencesAnyHost);
+    CFPropertyListRef p = autoon ? CFPreferencesCopyValue(CFSTR(DM_PLACE_KEY), CFSTR(DM_DOMAIN), kCFPreferencesCurrentUser, kCFPreferencesAnyHost) : 0;
     CFStringRef s = p && CFGetTypeID(p) == CFStringGetTypeID() ? (CFStringRef)p : CFSTR("");
     MSG(void, id, SEL, id)(g_place, S("setStringValue:"), (id)s);
     MSG(void, id, SEL, id)(g_place, S("setToolTip:"), CFStringGetLength(s) ? (id)s : (id)0);
@@ -182,7 +191,7 @@ static void add(id main, id v) {
     MSG(void, id, SEL)(v, S("release"));   /* the main view holds it (a no-op under GC) */
 }
 
-/* Where an item's vertical attribute goes as the row is added: 1 down by ROW_HEIGHT (a view
+/* Where an item's vertical attribute goes as the row is added: 1 down by the row's height (a view
    below the pop-up's row, the main view's bottom), -1 where it was (a view in that row or above
    it, the main view's top), 0 neither (another attribute, the main view's centre, no view). */
 static int side(id main, id item, long attr, CGFloat below) {
@@ -195,7 +204,7 @@ static int side(id main, id item, long attr, CGFloat below) {
     return top_of(f) + f.size.height / 2 > below ? 1 : -1;
 }
 /* The main view's own vertical constraints between the two sides gain the row's height. */
-static void shift_constraints(id main, CGFloat below) {
+static void shift_constraints(id main, CGFloat below, CGFloat grow) {
     if (!MSG(signed char, id, SEL, SEL)(main, S("respondsToSelector:"), S("constraints"))) return;
     id cons = MSG(id, id, SEL)(main, S("constraints"));
     unsigned long k = cons ? count_of(cons) : 0;
@@ -207,13 +216,13 @@ static void shift_constraints(id main, CGFloat below) {
         if (!a || !b || a == b) continue;
         /* first = second + constant, downward: the lower item's distance from the upper one grows */
         CGFloat k0 = MSG(CGFloat, id, SEL)(con, S("constant"));
-        MSG(void, id, SEL, CGFloat)(con, S("setConstant:"), k0 + (a > 0 ? ROW_HEIGHT : -ROW_HEIGHT));
+        MSG(void, id, SEL, CGFloat)(con, S("setConstant:"), k0 + (a > 0 ? grow : -grow));
     }
 }
 
 int ds_prefpane_add_row(id main) {
     if (!main) return unexpected("no main view");
-    if (MSG(id, id, SEL, long)(main, S("viewWithTag:"), TAG_LIGHT)) return 2;
+    if (tagged(main, TAG_LIGHT)) { keep_row(main); return 2; }
     id subs = MSG(id, id, SEL)(main, S("subviews"));
     unsigned long n = subs ? count_of(subs) : 0;
     CGRect mf = frame_of(main);
@@ -238,12 +247,18 @@ int ds_prefpane_add_row(id main) {
     }
     CGFloat atop = top_of(af), c = atop + af.size.height / 2, below = atop + af.size.height;
 
-    /* every view must be on one side of the pop-up's row: one that runs from it (or above it) on
-       down, a box or a separator beside it, can be neither left nor moved down whole */
+    /* Every view stays (its centre at the pop-up's row or above it: side()) or moves down whole
+       (below it). One that would move down yet begins in that row or above it, a box or a
+       separator beside the pop-up running on down, can be neither. One that stays may reach down
+       past the pop-up (a caption on two lines, a label a localization made taller): the row then
+       begins under the lowest of them (row_top, below). */
+    CGFloat reach = below;
     for (unsigned long i = 0; i < n; i++) {
         CGRect f = frame_of(item_at(subs, i));
-        if (top_of(f) < below && top_of(f) + f.size.height > below + ACROSS_SLACK)
-            return unexpected("a view runs across its two-item pop-up's row");
+        CGFloat top = top_of(f), bottom = top + f.size.height;
+        if (top + f.size.height / 2 > below) {
+            if (top < below) return unexpected("a view runs across its two-item pop-up's row");
+        } else if (bottom > reach) reach = bottom;
     }
 
     /* its label: the nearest text field to its left, on its line */
@@ -260,36 +275,43 @@ int ds_prefpane_add_row(id main) {
 
     CGFloat lmid = label ? top_of(lf) + lf.size.height / 2 - c : 0;   /* the label's line, from the pop-up's */
 
+    Class font_class = (Class)objc_getClass("NSFont");
+    id font = label ? MSG(id, id, SEL)(label, S("font")) : 0;
+    if (!font) font = MSG(id, Class, SEL, CGFloat)(font_class, S("systemFontOfSize:"), 13);
+    id colour = label ? MSG(id, id, SEL)(label, S("textColor")) : 0;
+    id lab = text_field(CFSTR("Dark Mode:"), font, colour, TAG_LABEL);
+    CGRect f = frame_of(lab);
+
+    /* the row's top (its label's or its radios', whichever is higher) under all that stays */
+    CGFloat lab_top = c + ROW_PITCH + lmid - f.size.height / 2, radio_top = c + ROW_PITCH - BUTTON_H / 2;
+    CGFloat row_top = lab_top < radio_top ? lab_top : radio_top;
+    CGFloat drop = reach > row_top ? ceil(reach - row_top) : 0, grow = ROW_HEIGHT + drop;
+    c += drop;
+
     /* the pane grows; what is below the pop-up's row moves down: by its constraints, where it
        has them (10.9's General pane does), and by its frames (springs off meanwhile) */
-    shift_constraints(main, below);
+    shift_constraints(main, below, grow);
     signed char springs = MSG(signed char, id, SEL)(main, S("autoresizesSubviews"));
     MSG(void, id, SEL, signed char)(main, S("setAutoresizesSubviews:"), 0);
-    CGFloat old_h = g_h, new_h = g_h + ROW_HEIGHT;
+    CGFloat old_h = g_h, new_h = g_h + grow;
     MSG(void, id, SEL, CGSize)(main, S("setFrameSize:"), CGSizeMake(mf.size.width, new_h));
     for (unsigned long i = 0; i < n; i++) {
         id v = item_at(subs, i);
         CGRect f = frame_of(v);
         g_h = old_h;
         CGFloat t = top_of(f);
-        if (t + f.size.height / 2 > below) t += ROW_HEIGHT;
+        if (t + f.size.height / 2 > below) t += grow;
         g_h = new_h;
         place_at(v, f.origin.x, t, f.size.width, f.size.height);
     }
     MSG(void, id, SEL, signed char)(main, S("setAutoresizesSubviews:"), springs);
     g_h = new_h;
 
-    Class font_class = (Class)objc_getClass("NSFont");
-    id font = label ? MSG(id, id, SEL)(label, S("font")) : 0;
-    if (!font) font = MSG(id, Class, SEL, CGFloat)(font_class, S("systemFontOfSize:"), 13);
-    id colour = label ? MSG(id, id, SEL)(label, S("textColor")) : 0;
     CGFloat small = MSG(CGFloat, Class, SEL)(font_class, S("smallSystemFontSize"));
     id small_font = MSG(id, Class, SEL, CGFloat)(font_class, S("systemFontOfSize:"), small);
     CGFloat rc = c + ROW_PITCH;
 
     /* "Dark Mode:", right-aligned as the pop-up's label is, on the radios' line */
-    id lab = text_field(CFSTR("Dark Mode:"), font, colour, TAG_LABEL);
-    CGRect f = frame_of(lab);
     CGFloat right = label ? CGRectGetMaxX(lf) : af.origin.x - 4;
     place_at(lab, right - f.size.width, rc + lmid - f.size.height / 2, f.size.width, f.size.height);
     add(main, lab);
@@ -324,8 +346,7 @@ int ds_prefpane_add_row(id main) {
     place_at(menu, af.origin.x, c + MENU_CENTRE - BUTTON_H / 2, f.size.width, BUTTON_H);
     add(main, menu);
 
-    keep(&g_light, radios[0]); keep(&g_dark, radios[1]); keep(&g_auto, radios[2]);
-    keep(&g_place, place); keep(&g_menu, menu);
+    keep_row(main);
     if (MSG(signed char, id, SEL, SEL)(main, S("respondsToSelector:"), S("setNeedsLayout:")))
         MSG(void, id, SEL, signed char)(main, S("setNeedsLayout:"), 1);
     MSG(void, id, SEL, signed char)(main, S("setNeedsDisplay:"), 1);
@@ -345,13 +366,20 @@ static void will_select(id self, SEL cmd) {
     if (!is_general(self)) return;
     if (ds_prefpane_add_row(MSG(id, id, SEL)(self, S("mainView")))) refresh();
 }
+int ds_prefpane_hookable(Class k) {
+    Method m = k ? class_getInstanceMethod(k, S("willSelect")) : 0;
+    if (!m || strcmp(method_getTypeEncoding(m), "v16@0:8") != 0)
+        return unexpected("LookPref has no willSelect of the expected kind");
+    return 1;
+}
 static int g_hooked;
 static void hook(void) {
     if (g_hooked) return;
     Class k = (Class)objc_getClass("LookPref");
-    Method m = k ? class_getInstanceMethod(k, S("willSelect")) : 0;
-    if (!m || strcmp(method_getTypeEncoding(m), "v16@0:8") != 0) return;
-    g_hooked = 1;
+    if (!k) return;   /* its bundle not loaded yet */
+    g_hooked = 1;     /* hooked now, or never: a LookPref of another kind is logged once, and left */
+    if (!ds_prefpane_hookable(k)) return;
+    Method m = class_getInstanceMethod(k, S("willSelect"));
     g_will_select = method_getImplementation(m);   /* LookPref's own, or the inherited one */
     if (!class_addMethod(k, S("willSelect"), (IMP)will_select, "v16@0:8")) method_setImplementation(m, (IMP)will_select);
 }
