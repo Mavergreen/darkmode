@@ -4,13 +4,16 @@
 # payload (MIP on, this build's DarkMode.bundle) adds Light, Dark and Auto radios and the "Show Dark
 # Mode in menu bar" checkbox under 10.9's two-item "Appearance:" pop-up. The pane's controls are read
 # through the payload's view-tree probe (gates/vm/probe.sh, coverage on); a radio is clicked by a
-# synthesized mouse click at its frame, the pop-up's item by synthesized keys (click). Needs
-# darkmode, click, viewtree-post, gates/vm/viewtree.dylib and DarkMode.bundle in <build-dir>;
-# passwordless sudo, MIP installed and an installed bundle to put back (else SKIP); and System
-# Preferences not running (one already running is the user's: SKIP, untouched). It quits only the
-# instance it started. Leaves the user's mode, Auto, ShowInMenuBar, AppleAquaColorVariant, MIP's
-# state, the installed bundle and the coverage flag as it found them.
-# KEEP_TREE=<file>: launch 1's view tree is kept there. Last line: PREFPANE OK / PREFPANE FAIL.
+# synthesized mouse click at its frame, the pop-up's item by synthesized keys (click: only when the
+# topmost window there is this System Preferences'). Needs darkmode, click, viewtree-post,
+# gates/vm/viewtree.dylib, Dark Mode.app and DarkMode.bundle in <build-dir>; passwordless sudo, MIP
+# installed and an installed bundle to put back; and System Preferences not running (one already
+# running is the user's, untouched): without them, SKIP (exit 77). It quits only the instance it
+# started. Leaves as it found them: the user's mode and Auto (restored through darkmode, so running
+# apps hear it), ShowInMenuBar, AutoPlace, AppleAquaColorVariant, System Preferences' saved window
+# frame, MIP's state, the installed bundle and the coverage flag.
+# KEEP_TREE=<file>: launch 1's view tree is kept there.
+# Last line: PREFPANE OK / PREFPANE FAIL / PREFPANE SKIP: <why>.
 B=${1:-.}
 DM=$B/darkmode
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -20,11 +23,11 @@ SP="System Preferences"
 fail=0
 ok() { echo "ok - $1"; }
 bad() { echo "FAIL - $1${2:+ ($2)}"; fail=1; }
-skip_all() { echo "SKIP - prefpane ($1)"; echo "PREFPANE OK"; exit 0; }
+skip_all() { echo "SKIP - prefpane ($1)"; echo "PREFPANE SKIP: $1"; exit 77; }   # CTest: SKIP_RETURN_CODE
 have_sudo() { [ "$(sudo -n id -u 2>/dev/null)" = 0 ]; }
 MIP=/usr/share/mip BUNDLE=$MIP/Bundles/DarkMode.bundle
 COV="/Library/Application Support/DarkMode/coverage"
-for f in darkmode click viewtree-post gates/vm/viewtree.dylib; do
+for f in darkmode click viewtree-post gates/vm/viewtree.dylib "Dark Mode.app/Contents/MacOS/Dark Mode"; do
     [ -e "$B/$f" ] || { echo "FAIL - no $B/$f"; echo "PREFPANE FAIL"; exit 1; }
 done
 if ! have_sudo || [ ! -f $MIP/loader.dylib ] || [ ! -d "$B/DarkMode.bundle" ] || [ ! -d "$BUNDLE" ]; then
@@ -41,6 +44,8 @@ saved_auto=$(defaults read -g AppleInterfaceStyleSwitchesAutomatically 2>/dev/nu
 saved_menu=$(defaults read $D ShowInMenuBar 2>/dev/null)
 saved_place=$(defaults read $D AutoPlace 2>/dev/null)
 saved_variant=$(defaults read -g AppleAquaColorVariant 2>/dev/null)
+FRAME="NSWindow Frame Main Window Frame SystemPreferencesApp 8.0"
+saved_frame=$(defaults read com.apple.systempreferences "$FRAME" 2>/dev/null)
 if [ -e $MIP/disabled ]; then mip_was_off=1; else mip_was_off=0; fi
 if [ -e "$COV" ]; then cov_was=1; else cov_was=0; fi
 if [ -e "$APPTMP/dm-widgets" ]; then widgets_were=1; else widgets_were=0; fi
@@ -65,11 +70,15 @@ cleanup() {
     [ $cov_was = 1 ] || sudo -n rm -f "$COV"
     for p in $pids; do rm -f "$APPTMP/dm-coverage-$p.log"; done
     [ $widgets_were = 1 ] || rm -rf "$APPTMP/dm-widgets"
-    if [ -n "$saved_style" ]; then defaults write -g AppleInterfaceStyle "$saved_style"; else defaults delete -g AppleInterfaceStyle 2>/dev/null; fi
-    if [ -n "$saved_auto" ]; then defaults write -g AppleInterfaceStyleSwitchesAutomatically -bool "$([ "$saved_auto" = 1 ] && echo true || echo false)"; else defaults delete -g AppleInterfaceStyleSwitchesAutomatically 2>/dev/null; fi
+    # System Preferences (quit by now) writes its frame on quit: the one it had
+    if [ -n "$saved_frame" ]; then defaults write com.apple.systempreferences "$FRAME" -string "$saved_frame"; else defaults delete com.apple.systempreferences "$FRAME" 2>/dev/null; fi
     if [ -n "$saved_place" ]; then defaults write $D AutoPlace -string "$saved_place"; else defaults delete $D AutoPlace 2>/dev/null; fi
     if [ -n "$saved_menu" ]; then defaults write $D ShowInMenuBar -bool "$([ "$saved_menu" = 1 ] && echo true || echo false)"; else defaults delete $D ShowInMenuBar 2>/dev/null; fi
     if [ -n "$saved_variant" ]; then defaults write -g AppleAquaColorVariant -int "$saved_variant"; else defaults delete -g AppleAquaColorVariant 2>/dev/null; fi
+    # the mode and Auto last, through darkmode: it posts, so running apps (and the menu bar's item,
+    # for ShowInMenuBar above) follow, rather than staying drawn as the test left them
+    if [ "$saved_style" = Dark ]; then "$DM" dark; else "$DM" light; fi
+    [ "$saved_auto" != 1 ] || "$DM" auto
     sudo -n rm -rf "$T" 2>/dev/null; rm -rf "$T"
 }
 trap cleanup EXIT
@@ -127,7 +136,18 @@ controls() {
 }
 field() { awk -F'|' -v t="$2" -v f="$3" '$3 == t { print $f; exit }' "$1"; }   # field <controls> <title> <n>
 state_of() { field "$1" "$2" 4; }
-center_of() { field "$1" "$2" 1 | awk '{ printf "%d, %d", $1 + $3 / 2, $2 + $4 / 2 }'; }
+center_of() { field "$1" "$2" 1 | awk '{ printf "%d %d", $1 + $3 / 2, $2 + $4 / 2 }'; }
+# click_on <title>: a synthesized click at that control's centre in launch 1's tree, System
+# Preferences brought to the front first (a click on an inactive window only activates it); the
+# click tool refuses (and the case fails) when the topmost window there is not this instance's
+click_on() {
+    xy=$(center_of "$T/c1" "$1")
+    [ -n "$xy" ] || { echo "no \"$1\"" > "$T/click.err"; return 1; }
+    osa "tell application \"$SP\" to activate" >/dev/null
+    "$B/click" "$sp" $xy 2>"$T/click.err"
+}
+status_auto() { case $("$DM" status) in *" (auto)") return 0 ;; esac; return 1; }
+menu_shown() { v=$(defaults read $D ShowInMenuBar 2>/dev/null); [ "${v:-1}" = 1 ] && echo 1 || echo 0; }
 
 # row_present: the row (its label, radios, checkbox and Auto's note) below the two-item pop-up; every
 # control of Apple's still there, none under ours, all inside the window. Apple's labels and buttons,
@@ -182,13 +202,30 @@ if [ "$(state_of "$T/c1" Light)/$(state_of "$T/c1" Dark)/$(state_of "$T/c1" Auto
 else bad opened_light "status '$("$DM" status)'; Light/Dark/Auto states $(state_of "$T/c1" Light)/$(state_of "$T/c1" Dark)/$(state_of "$T/c1" Auto)"; fi
 
 # choice_switches: a click at the Dark radio -> `darkmode status` is dark within 2 s
-xy=$(center_of "$T/c1" Dark)
-if [ -z "$xy" ]; then bad choice_switches "no Dark radio"
+if ! click_on Dark; then bad choice_switches "$(cat "$T/click.err")"
+elif within 20 status_is dark; then ok choice_switches; else bad choice_switches "status '$("$DM" status)'"; fi
+
+# auto_choice: a click at Auto -> Auto on (`darkmode status` ends " (auto)") within 2 s
+if ! click_on Auto; then bad auto_choice "$(cat "$T/click.err")"
+elif within 20 status_auto; then ok auto_choice; else bad auto_choice "status '$("$DM" status)'"; fi
+
+# hand_choice_ends_auto: with Auto on, a click at Light -> light, Auto off; again from Auto, Dark -> dark
+"$DM" auto
+if ! click_on Light; then bad hand_choice_ends_auto "$(cat "$T/click.err")"
+elif ! within 20 status_is light; then bad hand_choice_ends_auto "Light: status '$("$DM" status)'"
 else
-    osa "tell application \"$SP\" to activate" >/dev/null   # a click on an inactive window only activates it
-    "$B/click" $(echo "$xy" | tr -d ,)
-    if within 20 status_is dark; then ok choice_switches; else bad choice_switches "clicked at $xy; status '$("$DM" status)'"; fi
+    "$DM" auto
+    if ! click_on Dark; then bad hand_choice_ends_auto "$(cat "$T/click.err")"
+    elif within 20 status_is dark; then ok hand_choice_ends_auto; else bad hand_choice_ends_auto "Dark: status '$("$DM" status)'"; fi
 fi
+
+# menu_checkbox: a click at "Show Dark Mode in menu bar" -> ShowInMenuBar flips within 2 s; again -> back
+m0=$(menu_shown)
+menu_is() { [ "$(menu_shown)" = "$1" ]; }
+if ! click_on "Show Dark Mode in menu bar"; then bad menu_checkbox "$(cat "$T/click.err")"
+elif ! within 20 menu_is $((1 - m0)); then bad menu_checkbox "still $(menu_shown) after a click"
+elif ! click_on "Show Dark Mode in menu bar"; then bad menu_checkbox "$(cat "$T/click.err")"
+elif within 20 menu_is "$m0"; then ok menu_checkbox; else bad menu_checkbox "$(menu_shown) after a second click, not $m0"; fi
 
 # reflects_elsewhere: `darkmode light` while the pane is open -> Light selected within 2 s: trees
 # taken until one shows it, each stamped with when it was read (no System Events: an ssh session's
@@ -201,16 +238,19 @@ n=0; got=
 while [ $n -lt 5 ]; do n=$((n+1)); probe "$T/tree-d" && got=$(states "$T/tree-d") && [ "$got" = 0/1/0 ] && break; done
 if [ "$got" != 0/1/0 ]; then bad reflects_elsewhere "Dark not selected after darkmode dark: $got"
 else
-    t0=$(now); "$DM" light; got= late=0
-    while :; do
-        probe "$T/tree-l" || break
+    # at most 5 trees; one with no TIME line ends the wait (and fails: its time is unknown)
+    t0=$(now); "$DM" light; got= took= n=0
+    while [ $n -lt 5 ]; do
+        n=$((n+1))
+        probe "$T/tree-l" || continue
+        at=$(read_at "$T/tree-l"); [ -n "$at" ] || { took=; break; }
+        took=$(awk -v a="$at" -v b="$t0" 'BEGIN { printf "%.1f", a - b }')
         got=$(states "$T/tree-l")
         [ "$got" = 1/0/0 ] && break
-        awk -v a="$(read_at "$T/tree-l")" -v b="$t0" 'BEGIN { exit !(a - b > 2) }' && { late=1; break; }
+        awk -v t="$took" 'BEGIN { exit !(t > 2) }' && break
     done
-    took=$(awk -v a="$(read_at "$T/tree-l")" -v b="$t0" 'BEGIN { printf "%.1f", a - b }')
-    if [ "$got" = 1/0/0 ] && [ $late = 0 ]; then ok reflects_elsewhere
-    else bad reflects_elsewhere "Light/Dark/Auto $got, read ${took} s after darkmode light"; fi
+    if [ "$got" = 1/0/0 ] && [ -n "$took" ] && awk -v t="$took" 'BEGIN { exit !(t <= 2) }'; then ok reflects_elsewhere
+    else bad reflects_elsewhere "Light/Dark/Auto '$got', read ${took:-at an unknown time} s after darkmode light"; fi
 fi
 
 # apple_controls_work: Graphite in the Appearance pop-up -> AppleAquaColorVariant 6; Blue -> 1
@@ -218,7 +258,10 @@ choose() {   # choose <up|down>: the two-item pop-up opened by a click, the othe
     pxy=$(awk -F'|' '$2 == "NSPopUpButton" && $4 == "items=2" { split($1, a, " "); if (y == "" || a[2] < y) { y = a[2]; c = sprintf("%d %d", a[1] + a[3] / 2, a[2] + a[4] / 2) } } END { print c }' "$T/c1")
     [ -n "$pxy" ] || { echo "no two-item pop-up" > "$T/choose.err"; return 1; }
     osa "tell application \"$SP\" to activate" >/dev/null
-    "$B/click" $pxy && sleep 0.5 && "$B/click" key "$([ "$1" = down ] && echo 125 || echo 126)" && "$B/click" key 36
+    # the keys only once its menu is open there (the click tool waits up to 2 s for it)
+    "$B/click" "$sp" $pxy 2>"$T/choose.err" &&
+        "$B/click" "$sp" $pxy key "$([ "$1" = down ] && echo 125 || echo 126)" 2>>"$T/choose.err" &&
+        "$B/click" "$sp" $pxy key 36 2>>"$T/choose.err"
 }
 choose down; g=0; within 30 variant_is 6 && g=1
 choose up; b=0; within 30 variant_is 1 && b=1
@@ -257,8 +300,7 @@ fi
 # 2 s (Dark Mode.app run directly with its test hooks: a fake clock, no Core Location, a Date & Time
 # city of its own, as tests/vm/helper-test.sh runs it)
 place_shown() { controls "$1" > "$1.c"; [ "$(awk -F'|' '$2 == "NSTextField" && $3 ~ /^Using / { print $3; exit }' "$1.c")" = "Using Testville (Date & Time)" ]; }
-if [ ! -x "$HELPER" ]; then bad place_follows "no helper at $HELPER"
-elif pgrep -x "Dark Mode" >/dev/null; then bad place_follows "another Dark Mode is running: its LaunchAgent, or a stray"
+if pgrep -x "Dark Mode" >/dev/null; then bad place_follows "another Dark Mode is running: its LaunchAgent, or a stray"
 else
     defaults delete $D AutoPlace 2>/dev/null
     "$DM" light; "$DM" auto

@@ -267,6 +267,7 @@ dm_test(helper "sh ${S}/tests/vm/helper-test.sh ${B}")
 dm_test(applescript "sh ${S}/tests/vm/applescript-test.sh ${B}")
 dm_test(helper-menu "sh gates/suite.sh ./it_helper_menu ./darkmode")
 dm_test(prefpane "sh ${S}/tests/vm/prefpane-test.sh ${B}")
+set_tests_properties(prefpane PROPERTIES SKIP_RETURN_CODE 77)   # no MIP, or System Preferences already open
 
 # Tests that need no Aqua session, only the 10.9 binaries (label host is the host preset's: the modern Mac).
 set_property(TEST sanity rebind_multi menubar-unit statusitems-unit dock-unit reference records-test artifacts-absent
