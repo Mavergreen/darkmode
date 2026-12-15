@@ -34,6 +34,13 @@ test -f "$bundle/Contents/Info.plist" || fail "no DarkMode.bundle where MIP load
 payload="$bundle/Contents/MacOS/darkmode"
 test -f "$payload" || fail "DarkMode.bundle has no Contents/MacOS/darkmode"
 test -f "$work/${updater#/}/Contents/Info.plist" || fail "the updater $updater is missing"
+# System Events' dark mode: the payload loads this sdef from its own sub-bundle (ds_sysevents.c)
+se="$bundle/Contents/Resources/SystemEvents.bundle/Contents"
+test -f "$se/Info.plist" || fail "DarkMode.bundle has no Contents/Resources/SystemEvents.bundle"
+grep -A1 '<key>OSAScriptingDefinition</key>' "$se/Info.plist" | grep -q '<string>DarkMode.sdef</string>' ||
+  fail "SystemEvents.bundle's OSAScriptingDefinition is not DarkMode.sdef"
+cmp -s "$repo/resources/darkmode-systemevents.sdef" "$se/Resources/DarkMode.sdef" ||
+  fail "SystemEvents.bundle's DarkMode.sdef is not resources/darkmode-systemevents.sdef"
 # platform: System Preferences on 10.9 is garbage-collected; an __objc_imageinfo section in the
 #           payload would mark it otherwise (build/gc-check.sh fails the build on the same)
 if LC_ALL=C grep -q __objc_imageinfo "$payload"; then fail "the payload carries __objc_imageinfo"; fi
@@ -50,4 +57,6 @@ tar -xzf "$archive" -C "$work/archive"
 cmp "$work/archive/$product-$version/bin/darkmode" "$tree/bin/darkmode" || fail "the archive's darkmode differs from the pkg's"
 cmp "$work/archive/$product-$version/share/$product/DarkMode.bundle/Contents/MacOS/darkmode" "$payload" ||
   fail "the archive's payload differs from the one the pkg puts in /usr/share/mip/Bundles"
+cmp -s "$work/archive/$product-$version/share/$product/DarkMode.bundle/Contents/Resources/SystemEvents.bundle/Contents/Resources/DarkMode.sdef" \
+  "$se/Resources/DarkMode.sdef" || fail "the archive's System Events sdef differs from the pkg's"
 echo "PASS: $pkg"
