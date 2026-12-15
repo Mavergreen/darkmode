@@ -106,20 +106,30 @@ static int view_place(void *ctx, ds_place *out)
     }
 }
 
-/* DM_NOTIFY_KEY: the mode or Auto changed, by anyone (our own switches included). */
-- (void)settingChanged
+/* Auto read fresh, against what the helper last acted on: the on and off paths, shared by the
+   notification and by every step (a step may run before a hand switch's notification arrives). */
+- (BOOL)autoStillOn
 {
     BOOL on = dm_auto_is_on() != 0;
-    if (on && !_autoOn) {
-        _autoOn = YES;
-        [_place setLocating:YES];
-        [self replan:YES];   /* Auto just turned on: no idle wait */
-    } else if (!on && _autoOn) {
+    if (!on && _autoOn) {
         _autoOn = NO;
         [self cancelTimer];
         [_place setLocating:NO];
         [self log:@"auto off"];
-    } else if (on) {
+    }
+    return on;
+}
+
+/* DM_NOTIFY_KEY: the mode or Auto changed, by anyone (our own switches included). */
+- (void)settingChanged
+{
+    BOOL was = _autoOn;
+    if (![self autoStillOn]) return;
+    if (!was) {
+        _autoOn = YES;
+        [_place setLocating:YES];
+        [self replan:YES];   /* Auto just turned on: no idle wait */
+    } else {
         [self replan:NO];
     }
 }
@@ -176,7 +186,7 @@ static int view_place(void *ctx, ds_place *out)
 /* One step of Auto, then the timer for the next. */
 - (void)replan:(BOOL)immediate
 {
-    if (!_autoOn) return;
+    if (!_autoOn || ![self autoStillOn]) return;
     dm_step_view v = { 0 };
     if (_sourcesPath) [self readSources:&v];
     else { v.now = time(NULL); v.idle = hid_idle_seconds(); }
@@ -191,7 +201,11 @@ static int view_place(void *ctx, ds_place *out)
     [self log:@"step now=%lld idle=%.0f dark=%d immediate=%d -> %s recheck=%lld", (long long)v.now, v.idle,
               dark, immediate ? 1 : 0, a == DS_AUTO_DARK ? "DARK" : a == DS_AUTO_LIGHT ? "LIGHT" : "WAIT",
               (long long)recheck];
-    if (a != DS_AUTO_WAIT) dm_apply_mode(a == DS_AUTO_DARK);
+    if (a != DS_AUTO_WAIT) {
+        /* a hand switch may have landed since the step began: it wins */
+        if (![self autoStillOn]) return;
+        dm_apply_mode(a == DS_AUTO_DARK);
+    }
 
     double wait = (double)(recheck - v.now);
     if (_sourcesPath && wait > 1) wait = 1;   /* the test changes the file under us: look each second */
