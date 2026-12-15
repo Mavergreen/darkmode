@@ -13,22 +13,6 @@
 #define MSG(ret, ...) ((ret (*)(__VA_ARGS__))objc_msgSend)
 static SEL S(const char *name) { return sel_registerName(name); }
 
-/* Mojave's property, in a class extension of 10.9's own class: its code is
-   Mojave's (thme), so a script compiled there sends what this answers. */
-static const char SDEF[] =
-    "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
-    "<!DOCTYPE dictionary SYSTEM \"file://localhost/System/Library/DTDs/sdef.dtd\">\n"
-    "<dictionary title=\"Dark Mode\">\n"
-    " <suite name=\"Dark Mode Suite\" code=\"DMsu\" description=\"Dark Mode, as Mojave has it\">\n"
-    "  <class-extension extends=\"appearance preferences object\">\n"
-    "   <property name=\"dark mode\" code=\"thme\" type=\"boolean\""
-    " description=\"Is Dark Mode on? Setting it is a choice by hand: Auto turns off.\">\n"
-    "    <cocoa key=\"darkMode\"/>\n"
-    "   </property>\n"
-    "  </class-extension>\n"
-    " </suite>\n"
-    "</dictionary>\n";
-
 /* One line in the system log, the first time only. */
 static void unexpected(const char *why) {
     static int logged;
@@ -42,11 +26,18 @@ static id get_dark_mode(id self, SEL cmd) {
     (void)self; (void)cmd;
     return (id)(dm_mode_is_dark() ? kCFBooleanTrue : kCFBooleanFalse);
 }
+
 /* Cocoa scripting has coerced the value to the property's type (boolean)
-   by now: anything else is the script's error, and this is not called. */
+   by now: anything else is the script's error, and this is not called. If
+   the setting cannot be saved, the script gets an error, not a success. */
 static void set_dark_mode(id self, SEL cmd, id value) {
     (void)self; (void)cmd;
-    dm_set_mode(value && MSG(signed char, id, SEL)(value, S("boolValue")) ? 1 : 0);
+    if (!dm_set_mode(value && MSG(signed char, id, SEL)(value, S("boolValue")) ? 1 : 0)) return;
+    id command = MSG(id, Class, SEL)((Class)objc_getClass("NSScriptCommand"), S("currentCommand"));
+    if (!command) return;
+    MSG(void, id, SEL, long)(command, S("setScriptErrorNumber:"), -10000);   /* errAEEventFailed */
+    MSG(void, id, SEL, id)(command, S("setScriptErrorString:"),
+                           (id)CFSTR("Dark Mode could not save the setting."));
 }
 
 /* AppearanceScripting comes with Appearance.prefPane's Appearance.scripting
@@ -68,27 +59,46 @@ static void bundle_loaded(CFNotificationCenterRef c, void *o, CFStringRef n, con
     else dispatch_async_f(dispatch_get_main_queue(), NULL, add_main);
 }
 
-/* The property, added to the scripting registry once System Events has
+/* The property, from DarkMode.bundle/Contents/Resources/SystemEvents.bundle
+   (mipbundle.sh: resources/darkmode-systemevents.sdef, a class extension
+   of 10.9's own class under Mojave's code, thme), through the public
+   -[NSScriptSuiteRegistry loadSuitesFromBundle:], once System Events has
    finished launching: made any earlier (inside -[NSApplication init], where
    MIP loads the payload), the registry maps appearance preferences to
-   another class's description and the whole class stops answering. The
-   event that launched System Events is handled after this. */
+   another class's description and the whole class stops answering
+   (applescript-test.sh's sysevents_dictionary). The event that launched
+   System Events is handled after this. */
 static void add_term(void) {
     static int added;
     if (added) return;
     added = 1;
-    Class rc = (Class)objc_getClass("NSScriptSuiteRegistry");
-    id reg = rc ? MSG(id, Class, SEL)(rc, S("sharedScriptSuiteRegistry")) : 0;
-    SEL load = S("_loadSuitesFromSDEFData:bundle:");
-    if (!reg || !MSG(signed char, id, SEL, SEL)(reg, S("respondsToSelector:"), load)) {
-        unexpected("no scripting registry that loads an sdef");
+    Dl_info info;
+    char path[1024];
+    char *macos;
+    if (!dladdr((void *)add_term, &info) || !info.dli_fname ||
+        strlcpy(path, info.dli_fname, sizeof path) >= sizeof path || !(macos = strstr(path, "/Contents/MacOS/"))) {
+        unexpected("the payload's bundle not found");
         return;
     }
-    CFDataRef data = CFDataCreate(NULL, (const UInt8 *)SDEF, (CFIndex)strlen(SDEF));
-    if (!data) return;
-    id main = MSG(id, Class, SEL)((Class)objc_getClass("NSBundle"), S("mainBundle"));
-    MSG(void, id, SEL, id, id)(reg, load, (id)data, main);
-    CFRelease(data);
+    *macos = 0;
+    if (strlcat(path, "/Contents/Resources/SystemEvents.bundle", sizeof path) >= sizeof path) {
+        unexpected("the payload's bundle path too long");
+        return;
+    }
+    CFStringRef where = CFStringCreateWithCString(NULL, path, kCFStringEncodingUTF8);
+    id bundle = where ? MSG(id, Class, SEL, id)((Class)objc_getClass("NSBundle"), S("bundleWithPath:"), (id)where) : 0;
+    if (where) CFRelease(where);
+    Class rc = (Class)objc_getClass("NSScriptSuiteRegistry");
+    id reg = rc ? MSG(id, Class, SEL)(rc, S("sharedScriptSuiteRegistry")) : 0;
+    if (!bundle || !reg) {
+        unexpected(bundle ? "no scripting registry" : "no SystemEvents.bundle in the payload's bundle");
+        return;
+    }
+    /* Public, so no private method to be missing. An sdef it cannot read, malformed or naming
+       no such class, it logs (".sdef error", ".sdef warning") and skips, raising nothing: tried
+       on 10.9, System Events' own terms answering after. tests/host-test.sh validates this one
+       against sdef.dtd, so it never ships so. */
+    MSG(void, id, SEL, id)(reg, S("loadSuitesFromBundle:"), bundle);
     id cd = MSG(id, id, SEL, unsigned int)(reg, S("classDescriptionWithAppleEventCode:"), 'apro');
     id key = cd ? MSG(id, id, SEL, unsigned int)(cd, S("keyWithAppleEventCode:"), 'thme') : 0;
     if (!key || !CFEqual((CFStringRef)key, CFSTR("darkMode"))) unexpected("the registry did not take the property");

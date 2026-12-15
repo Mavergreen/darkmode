@@ -48,6 +48,19 @@ if [ $built -eq 0 ]; then
 else
     cat "$T/cc2.log"; echo "SCHEDULE BUILD FAIL: $whence"; fail=1
 fi
+# the dictionaries Cocoa scripting reads on 10.9 (the payload's in System Events, the helper's): valid
+# against sdef.dtd. The payload hands its sdef to a registry that raises, not returns, on a bad one, and
+# pure C cannot catch that: a bad one fails here instead.
+DTD=/System/Library/DTDs/sdef.dtd
+if [ -f "$DTD" ] && command -v xmllint >/dev/null; then
+    if out=$(xmllint --noout --dtdvalid "$DTD" resources/darkmode-systemevents.sdef helper/DarkMode.sdef 2>&1); then
+        echo "SDEF OK"
+    else
+        printf '%s\n' "$out"; echo "SDEF FAIL"; fail=1
+    fi
+else
+    echo "SDEF SKIP: needs xmllint and $DTD"
+fi
 modern=
 if [ "$(uname -s)" = Darwin ]; then
     # platform: guarded macOS-only call -- uname said Darwin

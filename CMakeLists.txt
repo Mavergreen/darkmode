@@ -176,7 +176,7 @@ add_custom_target(records_host ALL DEPENDS "${B}/proof/records-host")
 file(GLOB DM_RECORDS CONFIGURE_DEPENDS "${S}/proof/apps/*.json")
 add_custom_command(OUTPUT "${B}/DarkMode.bundle/Contents/Info.plist"
   COMMAND sh build/bundle.sh "${B}/proof/records-host" darkmode.dylib DarkMode.bundle
-  DEPENDS darkmode_payload records_host "${B}/proof/records-host" "${S}/targets.conf" "${S}/mipbundle.sh" "${S}/build/bundle.sh"
+  DEPENDS darkmode_payload records_host "${B}/proof/records-host" "${S}/targets.conf" "${S}/mipbundle.sh" "${S}/build/bundle.sh" "${S}/resources/darkmode-systemevents.sdef"
           "${S}/proof/fixes.json" "${S}/proof/apps" ${DM_RECORDS}
   WORKING_DIRECTORY "${B}" VERBATIM)
 add_custom_target(DarkMode.bundle ALL DEPENDS "${B}/DarkMode.bundle/Contents/Info.plist")

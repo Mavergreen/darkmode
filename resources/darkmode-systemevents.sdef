@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE dictionary SYSTEM "file://localhost/System/Library/DTDs/sdef.dtd">
+<!-- platform: macOS-only (an XML comment may not hold a double hyphen): read by System Events on 10.9,
+     through the payload (ds_sysevents.c). Mojave's `dark mode`, with Mojave's code (thme), added to
+     10.9's own `appearance preferences object` (apro). mipbundle.sh puts it in DarkMode.bundle's
+     Contents/Resources/SystemEvents.bundle as DarkMode.sdef; tests/host-test.sh validates it against
+     sdef.dtd. -->
+<dictionary title="Dark Mode">
+	<suite name="Dark Mode Suite" code="DMsu" description="Dark Mode, as Mojave has it">
+		<class-extension extends="appearance preferences object">
+			<property name="dark mode" code="thme" type="boolean" description="Is Dark Mode on? Setting it is a choice by hand: Auto turns off.">
+				<cocoa key="darkMode"/>
+			</property>
+		</class-extension>
+	</suite>
+</dictionary>
