@@ -5,7 +5,7 @@
 # Mode in menu bar" checkbox under 10.9's two-item "Appearance:" pop-up. The pane's controls are read
 # through the payload's view-tree probe (gates/vm/probe.sh, coverage on); a radio is clicked by a
 # synthesized mouse click at its frame, the pop-up's item by synthesized keys (click: only when the
-# topmost window there is this System Preferences'). Needs darkmode, click, viewtree-post,
+# topmost window there is this System Preferences'). Needs darkmode, click, menu-shown, viewtree-post,
 # gates/vm/viewtree.dylib, Dark Mode.app and DarkMode.bundle in <build-dir>; passwordless sudo, MIP
 # installed and an installed bundle to put back; and System Preferences not running (one already
 # running is the user's, untouched): without them, SKIP (exit 77). It quits only the instance it
@@ -27,7 +27,7 @@ skip_all() { echo "SKIP - prefpane ($1)"; echo "PREFPANE SKIP: $1"; exit 77; }  
 have_sudo() { [ "$(sudo -n id -u 2>/dev/null)" = 0 ]; }
 MIP=/usr/share/mip BUNDLE=$MIP/Bundles/DarkMode.bundle
 COV="/Library/Application Support/DarkMode/coverage"
-for f in darkmode click viewtree-post gates/vm/viewtree.dylib "Dark Mode.app/Contents/MacOS/Dark Mode"; do
+for f in darkmode click menu-shown viewtree-post gates/vm/viewtree.dylib "Dark Mode.app/Contents/MacOS/Dark Mode"; do
     [ -e "$B/$f" ] || { echo "FAIL - no $B/$f"; echo "PREFPANE FAIL"; exit 1; }
 done
 if ! have_sudo || [ ! -f $MIP/loader.dylib ] || [ ! -d "$B/DarkMode.bundle" ] || [ ! -d "$BUNDLE" ]; then
@@ -73,10 +73,11 @@ cleanup() {
     # System Preferences (quit by now) writes its frame on quit: the one it had
     if [ -n "$saved_frame" ]; then defaults write com.apple.systempreferences "$FRAME" -string "$saved_frame"; else defaults delete com.apple.systempreferences "$FRAME" 2>/dev/null; fi
     if [ -n "$saved_place" ]; then defaults write $D AutoPlace -string "$saved_place"; else defaults delete $D AutoPlace 2>/dev/null; fi
-    if [ -n "$saved_menu" ]; then defaults write $D ShowInMenuBar -bool "$([ "$saved_menu" = 1 ] && echo true || echo false)"; else defaults delete $D ShowInMenuBar 2>/dev/null; fi
+    # through dm_set_menu_shown, which posts: the menu bar's item follows now, not at the next post
+    "$B/menu-shown" "${saved_menu:-unset}"
     if [ -n "$saved_variant" ]; then defaults write -g AppleAquaColorVariant -int "$saved_variant"; else defaults delete -g AppleAquaColorVariant 2>/dev/null; fi
-    # the mode and Auto last, through darkmode: it posts, so running apps (and the menu bar's item,
-    # for ShowInMenuBar above) follow, rather than staying drawn as the test left them
+    # the mode and Auto last, through darkmode: it posts, so running apps follow, rather than
+    # staying drawn as the test left them
     if [ "$saved_style" = Dark ]; then "$DM" dark; else "$DM" light; fi
     [ "$saved_auto" != 1 ] || "$DM" auto
     sudo -n rm -rf "$T" 2>/dev/null; rm -rf "$T"
