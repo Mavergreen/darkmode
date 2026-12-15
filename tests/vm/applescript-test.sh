@@ -1,6 +1,6 @@
 #!/bin/sh
 # platform: macOS-only -- 10.9 VM
-# tests/vm/applescript-test.sh <build-dir> — Dark Mode.app's dictionary: `tell application "Dark
+# tests/vm/applescript-test.sh <build-dir> [helper|sysevents] — Dark Mode.app's dictionary: `tell application "Dark
 # Mode"` gets and sets `dark mode` (a hand choice: Auto off) and `automatic`, through the one switch.
 # The helper is the build's: registered with LaunchServices (lsregister -f), so the name resolves to
 # it and its dictionary, not to a stale copy, and launched by path with its test hooks (a fake clock
@@ -20,8 +20,12 @@
 # it, and it is not restarted); without them they are skipped, and so is the test (exit 77) once the
 # others pass. It quits only the System Events it started (any running after it began them, none
 # having run before), and puts back MIP's state and the installed bundle.
+# helper: only the helper_* cases; sysevents: only the sysevents_* cases (CTest's applescript and
+# applescript-sysevents, so a skip of the second does not hide that the first ran); neither: all.
 # Last line: APPLESCRIPT OK / APPLESCRIPT FAIL / APPLESCRIPT SKIP: <why>.
 B=${1:-.}
+PART=${2:-all}
+case $PART in all|helper|sysevents) ;; *) echo "usage: applescript-test.sh <build-dir> [helper|sysevents]" >&2; exit 2 ;; esac
 DM=$B/darkmode APP=$(cd "$B" && pwd)/"Dark Mode.app"
 HELPER="$APP/Contents/MacOS/Dark Mode"
 D=dev.mavergreen.darkmode
@@ -64,7 +68,9 @@ restore() {   # restore <key> <saved value> [<type flag>]: the helper's keys, as
 gone() { ! kill -0 "$1" 2>/dev/null; }
 quit_se() {   # the System Events this test started: quit within 5 s, or killed. None ran before the
               # cases began (they refuse otherwise), so any running now is theirs, even one whose pid
-              # the case had not yet read (a signal while the fixture ran)
+              # the case had not yet read (a signal while the fixture ran). Someone else's, started in
+              # the seconds MIP is on with this build's bundle, would be quit too: acceptable, as that
+              # one carries this test build's payload, not the installed one
     [ -n "$se_ours" ] || return 0
     [ -n "$se" ] || se=$(pgrep -x "$SE" | head -1)
     [ -n "$se" ] || return 0
@@ -125,6 +131,7 @@ ours() {
     [ "$p" = "$HELPER" ]
 }
 
+if [ "$PART" != sysevents ]; then
 # helper_set_get: set dark mode to true switches to dark by hand; get dark mode says true; Cocoa
 # read the dictionary without a warning
 "$DM" light
@@ -165,6 +172,7 @@ elif ! why=$(bad_value_leaves "light (auto)"); then bad helper_bad_value "with A
 elif ours; then ok helper_bad_value
 else bad helper_bad_value "not ours: $(diag)"; fi
 "$DM" light
+fi
 
 # sysevents_compiled: the line Mojave compiled, run here, sets dark by hand, as on Mojave: from Auto
 # (noon: light) to dark, Auto off; System Events then says true for Mojave's property
@@ -174,7 +182,8 @@ se_has() {   # se_has <expression> <text>...: System Events' answer to get <expr
     shift
     for want; do case "$out" in *"$want"*) ;; *) echo "no '$want' in '$out'"; return 1 ;; esac; done
 }
-if [ "$(sudo -n id -u 2>/dev/null)" != 0 ] || [ ! -f $MIP/loader.dylib ] || [ ! -d "$B/DarkMode.bundle" ] || [ ! -d "$BUNDLE" ]; then
+if [ "$PART" = helper ]; then :
+elif [ "$(sudo -n id -u 2>/dev/null)" != 0 ] || [ ! -f $MIP/loader.dylib ] || [ ! -d "$B/DarkMode.bundle" ] || [ ! -d "$BUNDLE" ]; then
     skipped="needs sudo, MIP, a built DarkMode.bundle and an installed one to put back"
 elif pgrep -x "$SE" >/dev/null; then
     skipped="System Events is already running: that one is the user's"
