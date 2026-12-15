@@ -174,7 +174,6 @@ static int view_place(void *ctx, ds_place *out)
     [self replan:![_noteWritten isEqualToString:@"Using your location"]];
 }
 
-
 - (void)cancelTimer
 {
     if (_timer) {

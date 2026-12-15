@@ -53,10 +53,7 @@ static BOOL coordinate(id v, double lo, double hi, double *out)
     BOOL _haveFix;           /* a fix this run (Core Location's, or the test hook's) */
     ds_place _fix;
     NSString *_cityPlist;
-    BOOL _wanted;            /* Auto on: locate when dm_locate_should_start says so */
-    BOOL _userTurnedOn;      /* the user turned Auto on since we last stopped */
-    BOOL _running;
-    BOOL _denied;            /* kCLErrorDenied this run */
+    dm_locate_state _loc;    /* when to locate: dm_locate_on decides, from the facts filled in fresh */
 }
 
 - (instancetype)initWithChange:(void (^)(void))onChange
@@ -79,48 +76,40 @@ static dm_loc_auth auth_now(void)
     }
 }
 
-- (void)autoTurnedOn
+/* An event for the locating decision (dm_locate.h): fill in the facts, let it decide, then do it.
+   The manager exists while Auto is on, so an authorization change reaches us even before we have
+   started (creating one asks nothing; starting is what asks, on 10.9, naming the app). */
+- (void)locate:(dm_loc_event)ev autoOn:(BOOL)on
 {
-    _userTurnedOn = YES;
-    _denied = NO;
-    [self keepLocating];
-}
-
-- (void)keepLocating
-{
-    _wanted = YES;
     if (_noLocation) return;
-    dm_locate_state st = { 1, [CLLocationManager locationServicesEnabled], auth_now(), _userTurnedOn, _running, _denied };
-    if (!dm_locate_should_start(&st)) return;
-    if (!_manager) {
+    if (on && !_manager) {
         _manager = [[CLLocationManager alloc] init];
         _manager.delegate = self;
         _manager.desiredAccuracy = kCLLocationAccuracyKilometer;
         _manager.distanceFilter = 1000;
     }
-    /* 10.9 has no authorization request: starting is what asks, naming the app */
-    if ([CLLocationManager significantLocationChangeMonitoringAvailable])
-        [_manager startMonitoringSignificantLocationChanges];
-    else
-        [_manager startUpdatingLocation];
-    _running = YES;
-}
-
-- (void)stopLocating
-{
-    _wanted = NO;
-    _userTurnedOn = NO;
-    [self halt];
-}
-
-- (void)halt
-{
-    if (_running) {
+    _loc.auto_on = on;
+    _loc.services_enabled = [CLLocationManager locationServicesEnabled];
+    _loc.auth = auth_now();
+    switch (dm_locate_on(&_loc, ev)) {
+    case DM_LOC_START:
+        if ([CLLocationManager significantLocationChangeMonitoringAvailable])
+            [_manager startMonitoringSignificantLocationChanges];
+        else
+            [_manager startUpdatingLocation];
+        break;
+    case DM_LOC_STOP:
         [_manager stopMonitoringSignificantLocationChanges];
         [_manager stopUpdatingLocation];
+        break;
+    case DM_LOC_KEEP:
+        break;
     }
-    _running = NO;
 }
+
+- (void)autoTurnedOn { [self locate:DM_LOC_EV_AUTO_ON autoOn:YES]; }
+- (void)keepLocating { [self locate:DM_LOC_EV_STEP autoOn:YES]; }
+- (void)stopLocating { [self locate:DM_LOC_EV_AUTO_OFF autoOn:NO]; }
 
 - (void)locationManager:(CLLocationManager *)manager didUpdateLocations:(NSArray *)locations
 {
@@ -146,22 +135,16 @@ static dm_loc_auth auth_now(void)
 - (void)locationManager:(CLLocationManager *)manager didFailWithError:(NSError *)error
 {
     (void)manager;
-    /* no fix: the chain falls back. Denied: stop, and stay on the fallbacks until the user turns
-       Auto on again (no retry loop). Anything else: a later fix re-plans. */
-    if ([error.domain isEqualToString:kCLErrorDomain] && error.code == kCLErrorDenied) {
-        _denied = YES;
-        [self halt];
-    }
+    /* no fix: the chain falls back. Denied: stop, and stay on the fallbacks until the user allows it
+       or turns Auto on again (no retry loop). Anything else: a later fix re-plans. */
+    if ([error.domain isEqualToString:kCLErrorDomain] && error.code == kCLErrorDenied)
+        [self locate:DM_LOC_EV_DENIED_ERROR autoOn:_loc.auto_on];
 }
 
 - (void)locationManager:(CLLocationManager *)manager didChangeAuthorizationStatus:(CLAuthorizationStatus)status
 {
-    (void)manager;
-    if (status == kCLAuthorizationStatusAuthorized) {
-        if (_wanted) [self keepLocating];
-    } else if (status != kCLAuthorizationStatusNotDetermined) {
-        [self halt];
-    }
+    (void)manager; (void)status;   /* read again in locate:, with the rest */
+    [self locate:DM_LOC_EV_AUTH_CHANGED autoOn:_loc.auto_on];
 }
 
 - (BOOL)storedFix:(ds_place *)out
