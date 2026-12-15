@@ -66,6 +66,7 @@ static int view_place(void *ctx, ds_place *out)
     double _fakeAnchor;      /* the real time it was first read */
     BOOL _fakeRead;
     double _fakeIdle;
+    NSString *_fakeFix;      /* the file's third line, "<lat> <lon>", as last taken */
 }
 
 - (void)log:(NSString *)fmt, ...
@@ -86,7 +87,7 @@ static int view_place(void *ctx, ds_place *out)
     if (src && *src) _sourcesPath = [NSString stringWithUTF8String:src];
 
     __weak DMHelper *weakSelf = self;
-    _place = [[DMPlace alloc] initWithChange:^{ [weakSelf replan:NO]; }];
+    _place = [[DMPlace alloc] initWithChange:^{ [weakSelf locationChanged]; }];
 
     notify_register_dispatch(DM_NOTIFY_KEY, &_notifyToken, dispatch_get_main_queue(), ^(int token) {
         (void)token;
@@ -140,6 +141,13 @@ static int view_place(void *ctx, ds_place *out)
     }
 }
 
+/* A new fix. The first one after no place, or after another source (the Date & Time city, the
+   zone's), is Auto's first real chance to apply where the Mac is: at once, as Auto turned on is. */
+- (void)locationChanged
+{
+    [self replan:![_noteWritten isEqualToString:@"Using your location"]];
+}
+
 - (void)woke:(NSNotification *)n { (void)n; [self replan:YES]; }
 - (void)clockChanged:(NSNotification *)n { (void)n; [self replan:NO]; }
 - (void)zoneChanged:(NSNotification *)n
@@ -173,6 +181,18 @@ static int view_place(void *ctx, ds_place *out)
                 _fakeRead = YES;
             }
             _fakeIdle = idle;
+        }
+    }
+    /* an optional third line, "<lat> <lon>": a location fix, delivered as Core Location would
+       (after this step: the fix re-plans) when it differs from the last */
+    NSString *fix = lines.count >= 3 ? [lines[2] stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]] : @"";
+    if (fix.length && ![fix isEqualToString:_fakeFix]) {
+        NSScanner *f = [NSScanner scannerWithString:fix];
+        double lat, lon;
+        if ([f scanDouble:&lat] && [f scanDouble:&lon]) {
+            _fakeFix = fix;
+            DMPlace *place = _place;
+            dispatch_async(dispatch_get_main_queue(), ^{ [place takeFixLatitude:lat longitude:lon]; });
         }
     }
     v->now = _fakeRead ? (time_t)(_fakeBase + (long long)(real_now() - _fakeAnchor)) : time(NULL);
