@@ -3,6 +3,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <unistd.h>
+#include <signal.h>
+#include <string.h>
+#include <notify.h>
 #include "ds_toggle.h"
 #import "DMStatusMenu.h"
 
@@ -10,12 +13,18 @@
    the helper's own sources.
    - items_and_order: Light, Dark, Auto, a separator, "Open General Preferences…".
    - check_follows_elsewhere: `darkmode dark` from a child process: Dark is checked within 2 s.
-   - items_switch: Auto's action turns Auto on; Light's sets light with Auto off.
+   - items_switch: Auto's action turns Auto on; Light's sets light with Auto off; each check moves
+     when the notification comes back, not in the action.
    - checkbox_hides: ShowInMenuBar off: the status item's window leaves the menu bar within 2 s; on:
      back within 2 s.
+   - hide_waits_for_menu: ShowInMenuBar off while the item's menu is open: the item stays until the
+     menu closes, then goes.
    - icon_template: the icon is a 16 pt template image (AppKit draws it light on the dark bar).
+   - open_general: "Open General Preferences…" opens System Preferences on General (SKIP when System
+     Preferences is already running: that instance is the user's).
    Usage: it_helper_menu [path/to/darkmode] (default ./darkmode). Leaves the user's mode, Auto and
-   ShowInMenuBar as it found them. Last line: HELPERMENU OK / HELPERMENU FAIL. */
+   ShowInMenuBar as it found them, on any exit but SIGKILL. Env: IT_RAISE="<case> <signal number>"
+   raises that signal after the case (to show the restore). Last line: HELPERMENU OK / HELPERMENU FAIL. */
 
 static int g_fail = 0;
 static void expect(const char *label, int ok)
@@ -66,24 +75,73 @@ static int status_windows(void)
     return n;
 }
 
-/* ShowInMenuBar, as found: absent (NULL) or its value */
-static CFPropertyListRef menu_key_copy(void)
+/* The user's settings as found, put back on every way out: the end of main, exit(), and the signals a
+   run can die of (interrupted, killed politely, or crashed). Best effort in a crash: preferences are
+   not async-signal-safe, but a stuck restore is no worse than none. Only SIGKILL escapes it. */
+static int g_saved_dark, g_saved_auto;
+static CFPropertyListRef g_saved_menu;
+static volatile sig_atomic_t g_saved, g_restored;
+static void restore_settings(void)
 {
+    if (!g_saved || g_restored) return;
+    g_restored = 1;
+    dm_set_mode(g_saved_dark);
+    if (g_saved_auto) dm_set_auto(1);
+    CFPreferencesSetAppValue(CFSTR(DM_MENU_KEY), g_saved_menu, CFSTR(DM_DOMAIN));
     CFPreferencesAppSynchronize(CFSTR(DM_DOMAIN));
-    return CFPreferencesCopyAppValue(CFSTR(DM_MENU_KEY), CFSTR(DM_DOMAIN));
+    notify_post(DM_NOTIFY_KEY);
 }
-static void menu_key_restore(CFPropertyListRef v)
+static void on_signal(int sig)
 {
-    CFPreferencesSetAppValue(CFSTR(DM_MENU_KEY), v, CFSTR(DM_DOMAIN));
+    restore_settings();
+    signal(sig, SIG_DFL);
+    raise(sig);
+}
+static void save_settings(void)
+{
+    g_saved_dark = dm_mode_is_dark();
+    g_saved_auto = dm_auto_is_on();
     CFPreferencesAppSynchronize(CFSTR(DM_DOMAIN));
+    g_saved_menu = CFPreferencesCopyAppValue(CFSTR(DM_MENU_KEY), CFSTR(DM_DOMAIN));
+    g_saved = 1;
+    atexit(restore_settings);
+    int sigs[] = { SIGINT, SIGTERM, SIGHUP, SIGQUIT, SIGABRT, SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGTRAP };
+    for (size_t k = 0; k < sizeof sigs / sizeof sigs[0]; k++) signal(sigs[k], on_signal);
+}
+/* IT_RAISE="<case> <signal number>": raise that signal once the case is done (to show the restore) */
+static void maybe_raise(const char *name)
+{
+    const char *r = getenv("IT_RAISE");
+    char c[64];
+    int sig;
+    if (r && sscanf(r, "%63s %d", c, &sig) == 2 && !strcmp(c, name)) raise(sig);
+}
+
+/* System Preferences' running instances */
+static NSArray *sysprefs(void)
+{
+    return [NSRunningApplication runningApplicationsWithBundleIdentifier:@"com.apple.systempreferences"];
+}
+static NSString *current_pane(void)
+{
+    NSTask *t = [[NSTask alloc] init];
+    t.launchPath = @"/usr/bin/osascript";
+    t.arguments = @[ @"-e", @"tell application \"System Preferences\" to id of current pane" ];
+    NSPipe *out = [NSPipe pipe];
+    t.standardOutput = out;
+    t.standardError = [NSFileHandle fileHandleWithNullDevice];
+    [t launch];
+    NSData *d = [[out fileHandleForReading] readDataToEndOfFile];
+    [t waitUntilExit];
+    return [[[NSString alloc] initWithData:d encoding:NSUTF8StringEncoding]
+        stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
 }
 
 int main(int argc, char **argv)
 {
     @autoreleasepool {
         const char *dm = argc > 1 ? argv[1] : "./darkmode";
-        int saved_dark = dm_mode_is_dark(), saved_auto = dm_auto_is_on();
-        CFPropertyListRef saved_menu = menu_key_copy();
+        save_settings();
 
         [NSApplication sharedApplication];
         [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
@@ -101,6 +159,7 @@ int main(int argc, char **argv)
         BOOL order = [titles isEqualToArray:want];
         if (!order) printf("  items: %s\n", [[titles componentsJoinedByString:@" | "] UTF8String]);
         expect("items_and_order", order);
+        maybe_raise("items_and_order");
 
         /* check_follows_elsewhere */
         BOOL light_first = within(2, ^{ return only_checked(m, @"Light"); });
@@ -111,17 +170,34 @@ int main(int argc, char **argv)
         if (!light_first || st != 0 || !dark)
             printf("  light first %d, `darkmode dark` exit %d, Dark checked %d\n", light_first, st, dark);
         expect("check_follows_elsewhere", light_first && st == 0 && dark);
+        maybe_raise("check_follows_elsewhere");
 
-        /* items_switch */
-        if (index_of(m, @"Auto") >= 0) [m performActionForItemAtIndex:index_of(m, @"Auto")];
-        BOOL autoOn = dm_auto_is_on() == 1;
-        BOOL autoChecked = within(2, ^{ return only_checked(m, @"Auto"); });
-        if (index_of(m, @"Light") >= 0) [m performActionForItemAtIndex:index_of(m, @"Light")];
-        BOOL light = dm_mode_is_dark() == 0 && dm_auto_is_on() == 0;
-        BOOL lightChecked = within(2, ^{ return only_checked(m, @"Light"); });
-        if (!autoOn || !autoChecked || !light || !lightChecked)
-            printf("  Auto on %d (checked %d); then light, Auto off %d (checked %d)\n", autoOn, autoChecked, light, lightChecked);
-        expect("items_switch", autoOn && autoChecked && light && lightChecked);
+        /* items_switch: each action's setting, read fresh at once; its check only once the notification
+           has come back (still the old check before the run loop turns: the action does not set it) */
+        BOOL autoOn = NO, autoStale = NO, autoChecked = NO, light = NO, lightStale = NO, lightChecked = NO;
+        /* the item's own action, sent as a click sends it (performActionForItemAtIndex: would update
+           the menu first, through its delegate) */
+        void (^click)(NSString *) = ^(NSString *title) {
+            NSMenuItem *i = [m itemWithTitle:title];
+            [NSApp sendAction:i.action to:i.target from:i];
+        };
+        if (index_of(m, @"Auto") >= 0) {
+            click(@"Auto");
+            autoOn = dm_auto_is_on() == 1;
+            autoStale = only_checked(m, @"Dark");
+            autoChecked = within(2, ^{ return only_checked(m, @"Auto"); });
+        }
+        if (index_of(m, @"Light") >= 0) {
+            click(@"Light");
+            light = dm_mode_is_dark() == 0 && dm_auto_is_on() == 0;
+            lightStale = only_checked(m, @"Auto");
+            lightChecked = within(2, ^{ return only_checked(m, @"Light"); });
+        }
+        BOOL sw = autoOn && autoStale && autoChecked && light && lightStale && lightChecked;
+        if (!sw) printf("  Auto: on %d, check not yet moved %d, checked %d; Light: light with Auto off %d, check not yet moved %d, checked %d\n",
+                        autoOn, autoStale, autoChecked, light, lightStale, lightChecked);
+        expect("items_switch", sw);
+        maybe_raise("items_switch");
 
         /* checkbox_hides */
         BOOL shown = within(2, ^{ return (BOOL)(status_windows() == 1); });
@@ -132,17 +208,47 @@ int main(int argc, char **argv)
         if (!shown || !hidden || !back) printf("  shown %d, hidden %d, back %d (now %d)\n", shown, hidden, back, status_windows());
         expect("checkbox_hides", shown && hidden && back);
 
+        /* hide_waits_for_menu: the checkbox turned off while the item's menu is open (and as it opens:
+           menuNeedsUpdate) leaves the item in place until the menu closes, then removes it */
+        [sm menuWillOpen:m];
+        [sm menuNeedsUpdate:m];
+        dm_set_menu_shown(0);
+        [sm menuNeedsUpdate:m];
+        BOOL stays = within(0.5, ^{ return (BOOL)(status_windows() != 1); }) == NO;
+        [sm menuDidClose:m];
+        BOOL gone = within(2, ^{ return (BOOL)(status_windows() == 0); });
+        dm_set_menu_shown(1);
+        BOOL again = within(2, ^{ return (BOOL)(status_windows() == 1); });
+        if (!stays || !gone || !again) printf("  stays while open %d, gone after close %d, back %d\n", stays, gone, again);
+        expect("hide_waits_for_menu", stays && gone && again);
+
         /* icon_template */
         NSImage *icon = [sm statusItem].image;
         BOOL tmpl = icon && icon.isTemplate && NSEqualSizes(icon.size, NSMakeSize(16, 16));
         if (!tmpl) printf("  icon %p template %d size %s\n", (__bridge void *)icon, icon.isTemplate, NSStringFromSize(icon.size).UTF8String);
         expect("icon_template", tmpl);
 
+        /* open_general: the last item opens System Preferences on General; the instance this test
+           started is quit (by its pid). One already running is the user's: SKIP, untouched. */
+        if (sysprefs().count) printf("SKIP - open_general (System Preferences is already running)\n");
+        else if (index_of(m, @"Open General Preferences…") < 0) expect("open_general", NO);
+        else {
+            [m performActionForItemAtIndex:index_of(m, @"Open General Preferences…")];
+            __block NSRunningApplication *sp = nil;
+            within(10, ^{ sp = sysprefs().firstObject; return (BOOL)(sp != nil && sp.finishedLaunching); });
+            __block NSString *pane = nil;
+            BOOL general = sp && within(10, ^{ pane = current_pane(); return [pane isEqualToString:@"com.apple.preference.general"]; });
+            if (sp) {
+                pid_t pid = sp.processIdentifier;
+                [sp terminate];
+                if (!within(5, ^{ return sp.terminated; })) kill(pid, SIGTERM);
+            }
+            if (!general) printf("  System Preferences %s, current pane '%s'\n", sp ? "running" : "not running", pane.UTF8String ?: "");
+            expect("open_general", general);
+        }
+
         sm = nil;
-        dm_set_mode(saved_dark);
-        if (saved_auto) dm_set_auto(1);
-        menu_key_restore(saved_menu);
-        if (saved_menu) CFRelease(saved_menu);
+        restore_settings();
         printf("HELPERMENU %s\n", g_fail ? "FAIL" : "OK");
     }
     return g_fail;
