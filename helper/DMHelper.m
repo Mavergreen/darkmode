@@ -1,6 +1,7 @@
 /* platform: macOS-only -- Dark Mode.app */
 #import "DMHelper.h"
 #import "DMPlace.h"
+#import "DMStatusMenu.h"
 #include <IOKit/IOKitLib.h>
 #include <notify.h>
 #include <stdio.h>
@@ -67,6 +68,7 @@ static int view_place(void *ctx, ds_place *out)
 
 @implementation DMHelper {
     DMPlace *_place;
+    DMStatusMenu *_statusMenu;   /* the menu-bar item: it follows the settings itself */
     dispatch_source_t _timer;
     BOOL _autoOn;
     BOOL _menuShown;         /* the menu checkbox, as last seen: its post is no reason to switch now */
@@ -97,6 +99,8 @@ static int view_place(void *ctx, ds_place *out)
     (void)note;
     const char *src = getenv("DM_HELPER_SOURCES");
     if (src && *src) _sourcesPath = [NSString stringWithUTF8String:src];
+
+    _statusMenu = [[DMStatusMenu alloc] init];
 
     __weak DMHelper *weakSelf = self;
     _place = [[DMPlace alloc] initWithChange:^{ [weakSelf locationChanged]; }];
