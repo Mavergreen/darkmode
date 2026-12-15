@@ -158,14 +158,16 @@ else
 fi
 stop_helper
 
-# place_note: no fix and no Date & Time city: the time zone's reference city; a zone with no place:
-# no place, and the mode stays as it was
-tz=$(readlink /etc/localtime | sed 's|.*/zoneinfo/||')
+# place_note: no fix and no Date & Time city: the time zone's reference city; a zone with no place
+# (Etc/UTC): no place, and the mode stays as it was. Both zones are pinned for the helper (TZ, which
+# NSTimeZone's system zone honours), never the machine's own: a 10.9 guest in Etc/UTC has no
+# reference city. Europe/Paris rather than the VM's America/New_York, so a pass shows the pin is
+# what reached zone.tab.
 "$DM" dark; "$DM" auto
 sources $NOON 120
 defaults delete $D AutoPlace 2>/dev/null
-start_helper "$T/nocity.plist"
-if within 50 place_is "Using $tz's reference city"; then p1=1; else p1=0; d1="$(defaults read $D AutoPlace 2>/dev/null)"; fi
+start_helper "$T/nocity.plist" TZ=Europe/Paris
+if within 50 place_is "Using Europe/Paris's reference city"; then p1=1; else p1=0; d1="$(defaults read $D AutoPlace 2>/dev/null)"; fi
 stop_helper
 "$DM" dark; "$DM" auto
 defaults delete $D AutoPlace 2>/dev/null
