@@ -89,10 +89,22 @@ static NSImage *dm_icon(void)
         _item.highlightMode = YES;
         _item.toolTip = @"Dark Mode";
         _item.menu = _menu;
-    } else if (!shown && _item && !_menuOpen) {
+    } else if (!shown && _item && _menuOpen) {
+        /* held while the menu is open; should its close never come, the hide still lands */
+        [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(menuSurelyClosed) object:nil];
+        [self performSelector:@selector(menuSurelyClosed) withObject:nil afterDelay:1.0 inModes:@[ NSDefaultRunLoopMode ]];
+    } else if (!shown && _item) {
         [[NSStatusBar systemStatusBar] removeStatusItem:_item];
         _item = nil;
     }
+}
+
+/* Runs only in the default run-loop mode, never during menu tracking (NSEventTrackingRunLoopMode):
+   if it runs, no menu is open, whatever menuDidClose: said or failed to say. */
+- (void)menuSurelyClosed
+{
+    _menuOpen = NO;
+    [self refresh];
 }
 
 /* NSMenuDelegate: the checks as they are when the menu opens. While it is open the item stays (the
@@ -111,6 +123,7 @@ static NSImage *dm_icon(void)
 {
     (void)menu;
     _menuOpen = NO;
+    [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(menuSurelyClosed) object:nil];
     __weak DMStatusMenu *weakSelf = self;
     dispatch_async(dispatch_get_main_queue(), ^{ [weakSelf refresh]; });   /* after AppKit is done with it */
 }

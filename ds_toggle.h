@@ -12,7 +12,8 @@
 
 /* The mode is the current user's, in the global preferences, under Apple's keys.
    Every setter synchronizes, then posts both notifications (DM_NOTIFY_KEY, Darwin;
-   DM_THEME_NOTE, distributed), and returns 1 if the synchronize failed, 0 if ok. */
+   DM_THEME_NOTE, distributed), and returns 1 if the synchronize failed, 0 if ok;
+   dm_set_menu_shown posts DM_NOTIFY_KEY alone (no theme changed). */
 
 /* Synchronizes the global domain, then reads: 1 if dark, 0 if light/absent. */
 int  dm_mode_is_dark(void);

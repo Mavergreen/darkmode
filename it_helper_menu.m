@@ -93,6 +93,7 @@ static void restore_settings(void)
 }
 static void on_signal(int sig)
 {
+    alarm(5);   /* a restore stuck on a lock the crash left held: SIGALRM ends the run instead */
     restore_settings();
     signal(sig, SIG_DFL);
     raise(sig);
@@ -122,8 +123,10 @@ static NSArray *sysprefs(void)
 {
     return [NSRunningApplication runningApplicationsWithBundleIdentifier:@"com.apple.systempreferences"];
 }
+/* the frontmost pane's id, asked only of a running System Preferences (tell would launch one), at most 5 s */
 static NSString *current_pane(void)
 {
+    if (!sysprefs().count) return nil;
     NSTask *t = [[NSTask alloc] init];
     t.launchPath = @"/usr/bin/osascript";
     t.arguments = @[ @"-e", @"tell application \"System Preferences\" to id of current pane" ];
@@ -131,8 +134,14 @@ static NSString *current_pane(void)
     t.standardOutput = out;
     t.standardError = [NSFileHandle fileHandleWithNullDevice];
     [t launch];
-    NSData *d = [[out fileHandleForReading] readDataToEndOfFile];
-    [t waitUntilExit];
+    NSDate *end = [NSDate dateWithTimeIntervalSinceNow:5];
+    while (t.isRunning && [end timeIntervalSinceNow] > 0) usleep(50000);
+    if (t.isRunning) {
+        [t terminate];
+        [t waitUntilExit];
+        return nil;
+    }
+    NSData *d = [[out fileHandleForReading] readDataToEndOfFile];   /* osascript has exited: EOF */
     return [[[NSString alloc] initWithData:d encoding:NSUTF8StringEncoding]
         stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
 }
@@ -219,8 +228,16 @@ int main(int argc, char **argv)
         BOOL gone = within(2, ^{ return (BOOL)(status_windows() == 0); });
         dm_set_menu_shown(1);
         BOOL again = within(2, ^{ return (BOOL)(status_windows() == 1); });
-        if (!stays || !gone || !again) printf("  stays while open %d, gone after close %d, back %d\n", stays, gone, again);
-        expect("hide_waits_for_menu", stays && gone && again);
+        /* ...and a menu whose close never comes (menuDidClose: lost) does not keep the item forever: the run
+           loop back in its default mode means no menu is tracking, so the hide lands within 3 s */
+        [sm menuWillOpen:m];
+        dm_set_menu_shown(0);
+        BOOL lands = within(3, ^{ return (BOOL)(status_windows() == 0); });
+        dm_set_menu_shown(1);
+        BOOL again2 = within(2, ^{ return (BOOL)(status_windows() == 1); });
+        if (!stays || !gone || !again || !lands || !again2)
+            printf("  stays while open %d, gone after close %d, back %d; no close: gone %d, back %d\n", stays, gone, again, lands, again2);
+        expect("hide_waits_for_menu", stays && gone && again && lands && again2);
 
         /* icon_template */
         NSImage *icon = [sm statusItem].image;
@@ -234,16 +251,22 @@ int main(int argc, char **argv)
         else if (index_of(m, @"Open General Preferences…") < 0) expect("open_general", NO);
         else {
             [m performActionForItemAtIndex:index_of(m, @"Open General Preferences…")];
+            /* none ran before: any instance now is the one this test launched */
             __block NSRunningApplication *sp = nil;
-            within(10, ^{ sp = sysprefs().firstObject; return (BOOL)(sp != nil && sp.finishedLaunching); });
+            BOOL launched = within(10, ^{ sp = sysprefs().firstObject; return (BOOL)(sp != nil && sp.finishedLaunching); });
             __block NSString *pane = nil;
-            BOOL general = sp && within(10, ^{ pane = current_pane(); return [pane isEqualToString:@"com.apple.preference.general"]; });
+            BOOL general = launched && within(10, ^{ pane = current_pane(); return [pane isEqualToString:@"com.apple.preference.general"]; });
+            /* quit it on every path: one slow to appear gets 10 s more to show up */
+            if (!sp) within(10, ^{ sp = sysprefs().firstObject; return (BOOL)(sp != nil); });
             if (sp) {
                 pid_t pid = sp.processIdentifier;
                 [sp terminate];
-                if (!within(5, ^{ return sp.terminated; })) kill(pid, SIGTERM);
+                if (!within(5, ^{ return sp.terminated; })) {
+                    kill(pid, SIGTERM);
+                    if (!within(3, ^{ return (BOOL)(kill(pid, 0) != 0); })) kill(pid, SIGKILL);
+                }
             }
-            if (!general) printf("  System Preferences %s, current pane '%s'\n", sp ? "running" : "not running", pane.UTF8String ?: "");
+            if (!general) printf("  System Preferences %s, current pane '%s'\n", !sp ? "never ran" : launched ? "running" : "slow to launch", pane.UTF8String ?: "");
             expect("open_general", general);
         }
 
