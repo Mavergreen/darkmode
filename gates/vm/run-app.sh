@@ -17,13 +17,13 @@
 # Env: WINLIST (default /tmp/dmgate/winlist), SETTLE (seconds after a mode
 # switch, default 2), STEADY (most extra seconds to wait for windows to stop
 # changing after it, default 10), LAUNCH (seconds after launch, default 4); for tests,
-# DM (the darkmode tool) and ART_TMPDIR (where apps record widget artwork).
+# DM (the darkmode tool, default the one corpus.sh builds: /tmp/dmgate/build/darkmode) and ART_TMPDIR (where apps record widget artwork).
 # PROBE: a command run as PROBE <pid> <bundle-id> <file> once the dark capture
 # has settled (gates/vm/probe.sh); unset, no view tree is taken.
 set -u
 C=$1 O=$2
 HERE=$(cd "$(dirname "$0")" && pwd)
-DM=${DM:-"/Library/Application Support/DarkMode/darkmode"}
+DM=${DM:-/tmp/dmgate/build/darkmode}
 WL=${WINLIST:-/tmp/dmgate/winlist}
 SETTLE=${SETTLE:-2} LAUNCH=${LAUNCH:-4} STEADY=${STEADY:-10}
 mkdir -p "$O"   # first: an app that cannot run still shows up (its windows MISSING)

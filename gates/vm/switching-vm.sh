@@ -33,7 +33,8 @@
 #   SystemUIServer, NotificationCenter and Dock before and after.
 # Env: WINLIST (default /tmp/dmgate/winlist), AQUA (default /tmp/dmgate/aqua),
 # SPACE (default /tmp/dmgate/space), SAME (default /tmp/dmgate/same),
-# MOMENTS (default every one; "" none), DM (the darkmode tool), LAUNCH (s after launch, 4), SWITCHES (12), CAP (s
+# MOMENTS (default every one; "" none), DM (the darkmode tool, default /tmp/dmgate/build/darkmode,
+# the one corpus.sh builds), LAUNCH (s after launch, 4), SWITCHES (12), CAP (s
 # to watch a switch, 30), MARGIN (s added to the budget, 1.5), TRIES (3),
 # KEEP (1: every round's capture kept as <dir>/rounds/<app>.<key>.<round>.png,
 # to see what a late settle changed; 0).
@@ -41,7 +42,7 @@ set -u
 C=$1 O=$2; shift 2
 APPS=$*
 HERE=$(cd "$(dirname "$0")" && pwd)
-DM=${DM:-"/Library/Application Support/DarkMode/darkmode"}
+DM=${DM:-/tmp/dmgate/build/darkmode}
 SAMEP=${SAME:-/tmp/dmgate/same}
 WL=${WINLIST:-/tmp/dmgate/winlist} AQ=${AQUA:-/tmp/dmgate/aqua} SP=${SPACE:-/tmp/dmgate/space} AXA=${AXAPP:-/tmp/dmgate/dmgate-AX.app}
 MOMENTS=${MOMENTS-menu sheet dialog popover hidden minimised space full-screen typing}
