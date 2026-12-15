@@ -162,4 +162,24 @@ else
 fi
 stop_helper
 
+# auto_again_applies_at_once: the darkmode notification coalesces, so a quick off-then-on reaches the
+# helper as one post with Auto on, as it was. Here the same post: Auto on and the helper waiting for
+# the user to be idle (light after sunset, idle 5), then `darkmode auto` again. Auto turned on applies
+# at once, so it switches to dark within 3 s rather than waiting for 60 s of idleness.
+"$DM" light; "$DM" auto
+sources $EVENING 5
+start_helper "$T/city.plist"
+if ! within 30 status_is "dark (auto)"; then bad auto_again_applies_at_once "Auto did not switch to dark first; $(diag)"
+else
+    defaults delete -g AppleInterfaceStyle   # light, with no post: the helper waits for idleness
+    if ! within 30 logged 'dark=0 immediate=0 -> WAIT' || ! status_is "light (auto)"; then
+        bad auto_again_applies_at_once "the helper did not wait while the user was busy; $(diag)"
+    else
+        "$DM" auto
+        if within 30 status_is "dark (auto)"; then ok auto_again_applies_at_once
+        else bad auto_again_applies_at_once "$(diag)"; fi
+    fi
+fi
+stop_helper
+
 if [ $fail = 0 ]; then echo "HELPER OK"; else echo "HELPER FAIL"; exit 1; fi
