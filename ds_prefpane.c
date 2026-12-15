@@ -130,9 +130,12 @@ static void listen(void) {
     if (done) return;
     done = 1;
     mach_port_t mp = MACH_PORT_NULL;
-    int token;
-    if (notify_register_mach_port(DM_NOTIFY_KEY, &mp, 0, &token) != NOTIFY_STATUS_OK) return;
-    notify_register_mach_port(DM_PLACE_NOTE, &mp, NOTIFY_REUSE, &token);
+    int setting, place;   /* registered for the process's life: never cancelled */
+    if (notify_register_mach_port(DM_NOTIFY_KEY, &mp, 0, &setting) != NOTIFY_STATUS_OK) return;
+    /* NOTIFY_REUSE: the place note on the same port, under a token of its own. Without it the place
+       line just goes stale while the pane is open (it is read afresh on every other change). */
+    if (notify_register_mach_port(DM_PLACE_NOTE, &mp, NOTIFY_REUSE, &place) != NOTIFY_STATUS_OK)
+        syslog(LOG_NOTICE, "darkmode: General pane: no place notifications: the place line shows at open only");
     CFMachPortRef port = CFMachPortCreateWithPort(NULL, mp, changed, NULL, NULL);
     if (!port) return;
     CFRunLoopSourceRef src = CFMachPortCreateRunLoopSource(NULL, port, 0);
