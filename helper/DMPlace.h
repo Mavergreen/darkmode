@@ -13,9 +13,13 @@
 /* onChange runs on the main thread after a new fix has been stored. */
 - (instancetype)initWithChange:(void (^)(void))onChange;
 
-/* Core Location on (Auto on: kilometer accuracy, significant changes) or off. Starting it the
-   first time is what asks the user, in answer to their turning Auto on. */
-- (void)setLocating:(BOOL)on;
+/* Core Location, with Auto on (kilometer accuracy, significant changes). Starting it is what asks the
+   user on 10.9, so it starts only in answer to the user's turning Auto on, or once they have said yes
+   (dm_locate.h). autoTurnedOn: the user turned Auto on. keepLocating: Auto is on; start if due (each
+   step and wake call it, so Location Services turned back on is picked up). stopLocating: Auto off. */
+- (void)autoTurnedOn;
+- (void)keepLocating;
+- (void)stopLocating;
 
 /* A fix, as Core Location delivers one: kept (in memory and in the domain), then onChange.
    The test hook's fake fix comes in here too, so it is used even with DM_HELPER_NO_LOCATION. */
