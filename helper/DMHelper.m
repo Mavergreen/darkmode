@@ -102,8 +102,7 @@ static int view_place(void *ctx, ds_place *out)
     _autoOn = dm_auto_is_on();
     _menuShown = dm_menu_shown() != 0;
     if (_autoOn) {
-        [_place setLocating:YES];
-        [self replan:YES];   /* login: the right mode before the user starts working */
+        [self replan:YES];   /* keepLocating: no question at login unless already answered yes */   /* login: the right mode before the user starts working */
     } else {
         [self log:@"auto off"];
     }
@@ -117,7 +116,7 @@ static int view_place(void *ctx, ds_place *out)
     if (!on && _autoOn) {
         _autoOn = NO;
         [self cancelTimer];
-        [_place setLocating:NO];
+        [_place stopLocating];
         [self log:@"auto off"];
     }
     return on;
@@ -131,7 +130,7 @@ static int view_place(void *ctx, ds_place *out)
     if (![self autoStillOn]) return;
     if (!was) {
         _autoOn = YES;
-        [_place setLocating:YES];
+        [_place autoTurnedOn];   /* the user's own action: the place to ask for a location */
         [self replan:YES];   /* Auto just turned on: no idle wait */
     } else {
         /* Posts coalesce: one with Auto on, as it was, may be a quick off-then-on, or `darkmode auto`
@@ -213,6 +212,7 @@ static int view_place(void *ctx, ds_place *out)
 - (void)replan:(BOOL)immediate
 {
     if (!_autoOn || ![self autoStillOn]) return;
+    [_place keepLocating];   /* Location Services may have come back on since */
     dm_step_view v = { 0 };
     if (_sourcesPath) [self readSources:&v];
     else { v.now = time(NULL); v.idle = hid_idle_seconds(); }

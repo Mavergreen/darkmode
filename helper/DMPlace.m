@@ -5,6 +5,7 @@
 #include <string.h>
 #include "ds_toggle.h"
 #include "ds_zonetab.h"
+#include "dm_locate.h"
 
 #define DM_LAT_KEY     @"LastLatitude"
 #define DM_LON_KEY     @"LastLongitude"
@@ -52,6 +53,10 @@ static BOOL coordinate(id v, double lo, double hi, double *out)
     BOOL _haveFix;           /* a fix this run (Core Location's, or the test hook's) */
     ds_place _fix;
     NSString *_cityPlist;
+    BOOL _wanted;            /* Auto on: locate when dm_locate_should_start says so */
+    BOOL _userTurnedOn;      /* the user turned Auto on since we last stopped */
+    BOOL _running;
+    BOOL _denied;            /* kCLErrorDenied this run */
 }
 
 - (instancetype)initWithChange:(void (^)(void))onChange
@@ -65,17 +70,28 @@ static BOOL coordinate(id v, double lo, double hi, double *out)
     return self;
 }
 
-- (void)setLocating:(BOOL)on
+static dm_loc_auth auth_now(void)
 {
-    if (_noLocation) return;
-    if (!on) {
-        if (_manager) {
-            [_manager stopMonitoringSignificantLocationChanges];
-            [_manager stopUpdatingLocation];
-        }
-        return;
+    switch ([CLLocationManager authorizationStatus]) {
+    case kCLAuthorizationStatusAuthorized:    return DM_LOC_AUTHORIZED;
+    case kCLAuthorizationStatusNotDetermined: return DM_LOC_NOT_DETERMINED;
+    default:                                  return DM_LOC_DENIED;
     }
-    if (![CLLocationManager locationServicesEnabled]) return;
+}
+
+- (void)autoTurnedOn
+{
+    _userTurnedOn = YES;
+    _denied = NO;
+    [self keepLocating];
+}
+
+- (void)keepLocating
+{
+    _wanted = YES;
+    if (_noLocation) return;
+    dm_locate_state st = { 1, [CLLocationManager locationServicesEnabled], auth_now(), _userTurnedOn, _running, _denied };
+    if (!dm_locate_should_start(&st)) return;
     if (!_manager) {
         _manager = [[CLLocationManager alloc] init];
         _manager.delegate = self;
@@ -87,6 +103,23 @@ static BOOL coordinate(id v, double lo, double hi, double *out)
         [_manager startMonitoringSignificantLocationChanges];
     else
         [_manager startUpdatingLocation];
+    _running = YES;
+}
+
+- (void)stopLocating
+{
+    _wanted = NO;
+    _userTurnedOn = NO;
+    [self halt];
+}
+
+- (void)halt
+{
+    if (_running) {
+        [_manager stopMonitoringSignificantLocationChanges];
+        [_manager stopUpdatingLocation];
+    }
+    _running = NO;
 }
 
 - (void)locationManager:(CLLocationManager *)manager didUpdateLocations:(NSArray *)locations
@@ -112,7 +145,23 @@ static BOOL coordinate(id v, double lo, double hi, double *out)
 
 - (void)locationManager:(CLLocationManager *)manager didFailWithError:(NSError *)error
 {
-    (void)manager; (void)error;   /* no fix: the chain falls back; a later fix re-plans */
+    (void)manager;
+    /* no fix: the chain falls back. Denied: stop, and stay on the fallbacks until the user turns
+       Auto on again (no retry loop). Anything else: a later fix re-plans. */
+    if ([error.domain isEqualToString:kCLErrorDomain] && error.code == kCLErrorDenied) {
+        _denied = YES;
+        [self halt];
+    }
+}
+
+- (void)locationManager:(CLLocationManager *)manager didChangeAuthorizationStatus:(CLAuthorizationStatus)status
+{
+    (void)manager;
+    if (status == kCLAuthorizationStatusAuthorized) {
+        if (_wanted) [self keepLocating];
+    } else if (status != kCLAuthorizationStatusNotDetermined) {
+        [self halt];
+    }
 }
 
 - (BOOL)storedFix:(ds_place *)out
