@@ -8,6 +8,7 @@
 #include <objc/runtime.h>
 #include <objc/message.h>
 #include <pthread.h>
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 #include <syslog.h>
@@ -22,11 +23,12 @@ enum { TAG_LABEL = 0x444d5001, TAG_LIGHT, TAG_DARK, TAG_AUTO, TAG_NOTE, TAG_PLAC
    down from the two-item pop-up's vertical centre. */
 #define ROW_PITCH   32   /* to the radios' centre: 10.9's and Mojave's pop-up rows */
 #define RADIO_PITCH 87   /* left to left: Mojave's Light and Dark thumbnails */
-#define BUTTON_H    18   /* a regular radio or checkbox, as 10.9's own */
+#define BUTTON_H    18.0 /* a regular radio or checkbox, as 10.9's own */
 #define NOTE_TOP    46   /* Auto's note, its first line's top */
 #define NOTE_LINE   14   /* Mojave's note line pitch */
 #define MENU_CENTRE 90   /* the checkbox's centre */
 #define ROW_HEIGHT  84   /* the pane grows, and Apple's controls below move down, by this */
+#define ACROSS_SLACK 4   /* a view may end this far under the pop-up and still be of its row */
 #define NOTE_TEXT   "Switches at sunset and sunrise"
 
 enum { NSSwitchButton = 3, NSRadioButton = 4, NSLineBreakByTruncatingTail = 4,
@@ -164,8 +166,9 @@ static id button(CFStringRef title, unsigned long type, const char *action, long
 static CGFloat g_h;
 static int g_flipped;
 static CGFloat top_of(CGRect r) { return g_flipped ? r.origin.y : g_h - r.origin.y - r.size.height; }
+/* on whole points: text on a half point blurs at 1x */
 static void place_at(id v, CGFloat x, CGFloat top, CGFloat w, CGFloat h) {
-    set_frame(v, CGRectMake(x, g_flipped ? top : g_h - top - h, w, h));
+    set_frame(v, CGRectMake(round(x), round(g_flipped ? top : g_h - top - h), w, h));
 }
 static void add(id main, id v) {
     /* kept at its distance from the top if the pane is resized again */
@@ -229,6 +232,14 @@ int ds_prefpane_add_row(id main) {
         return unexpected(why);
     }
     CGFloat atop = top_of(af), c = atop + af.size.height / 2, below = atop + af.size.height;
+
+    /* every view must be on one side of the pop-up's row: one that runs from it (or above it) on
+       down, a box or a separator beside it, can be neither left nor moved down whole */
+    for (unsigned long i = 0; i < n; i++) {
+        CGRect f = frame_of(item_at(subs, i));
+        if (top_of(f) < below && top_of(f) + f.size.height > below + ACROSS_SLACK)
+            return unexpected("a view runs across its two-item pop-up's row");
+    }
 
     /* its label: the nearest text field to its left, on its line */
     id label = 0;

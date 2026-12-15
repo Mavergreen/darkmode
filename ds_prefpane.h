@@ -19,9 +19,10 @@
 void ds_prefpane_install(void);
 
 /* Adds the row to the pane's main view: 1 when added, 2 when already there,
-   0 when the layout is not the one expected (no main view, or its topmost
-   pop-up is missing or has other than two items): nothing is added, and the
-   first such call in the process logs one line. Main thread. */
+   0 when the layout is not the one expected (no main view, its topmost
+   pop-up missing or with other than two items, or a view running across
+   that pop-up's row): nothing is added or moved, and the first such call in
+   the process logs one line. Main thread. */
 int ds_prefpane_add_row(id main_view);
 
 #endif
