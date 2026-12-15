@@ -21,6 +21,7 @@
 #include "ds_statusitems.h"
 #include "ds_dock.h"
 #include "ds_refresh.h"
+#include "ds_prefpane.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -45,6 +46,11 @@ static int ds_is_dock(void) {
     CFBundleRef main = CFBundleGetMainBundle();
     CFStringRef id = main ? CFBundleGetIdentifier(main) : NULL;
     return id && CFEqual(id, CFSTR("com.apple.dock"));
+}
+static int ds_is_sysprefs(void) {
+    CFBundleRef main = CFBundleGetMainBundle();
+    CFStringRef id = main ? CFBundleGetIdentifier(main) : NULL;
+    return id && CFEqual(id, CFSTR("com.apple.systempreferences"));
 }
 static int ds_target_process(void) {
     id *nsapp = (id *)dlsym(RTLD_DEFAULT, "NSApp");   /* AppKit's global; NULL if no AppKit */
@@ -235,6 +241,8 @@ static void darkspike_start(void) {
     ds_params_load();   /* this app's fix parameters, before any hook reads them */
     ds_system_install();
     if (ds_params_proven()) app_install();
+    /* the Dark Mode row in its General pane, proven or not: a control, not a fix */
+    if (ds_is_sysprefs()) ds_prefpane_install();
 
     /* Loaded early (MIP: on the main thread inside -[NSApplication init],
        before any window exists), the app's first frame must already be
