@@ -3,7 +3,7 @@
 # build-pkg.sh puts packaging/sessions.sh after the first line, as tests/package-hooks-test.sh does.
 # Each logged-in user's Dark Mode.app stops and their mode goes back to light first, so no app is left
 # dark with no switch to undo it and no helper switches it back; a tree under another root leaves the
-# running system alone. Then the dev install's mode directory (world-writable, outside the tree) goes.
+# running system alone.
 root=${MAVERGREEN_ROOT:-/}
 agent=/Library/LaunchAgents/dev.mavergreen.darkmode.helper.plist
 sw=${DM_HOOK_BIN:+$DM_HOOK_BIN/darkmode}
@@ -14,6 +14,8 @@ if [ "$root" = / ]; then
         _dm_as "$lw" "$uid" "$sw" light > /dev/null 2>&1 ||
             echo "darkmode: could not switch user $uid back to light; as them: defaults delete -g AppleInterfaceStyle" >&2
     done
+    # a user not logged in may still have Dark set, which nothing of Apple's on 10.9 reads, but a
+    # third-party app written for Yosemite's dark menu bar might
+    echo "darkmode: each user keeps their own settings; to remove them, as that user: defaults delete -g AppleInterfaceStyle; defaults delete -g AppleInterfaceStyleSwitchesAutomatically; defaults delete dev.mavergreen.darkmode"
 fi
-rm -rf "${root%/}/Library/Application Support/DarkMode"
 exit 0

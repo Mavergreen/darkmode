@@ -121,7 +121,8 @@ Apple's own keys, so tools written for later macOS read it:
   survey's result reported to the maintainer before step 2 builds on the keys.
 - Migration (builder's call, 2026-12-13): only dev installs have the machine-wide mode file.
   Postinstall copies a dark file into the console user's setting (as that user), then removes the
-  file. Other users start light.
+  file. Other users start light. *Overridden by the maintainer (2026-12-15): "We have no users yet. No
+  compatibility crud until we do." No migration: the hooks leave the file and its directory alone.*
 
 ### 2. System Preferences ▸ General
 
@@ -198,11 +199,13 @@ A family product: `UPSTREAM_VERSION`, `build/version.sh`, `release.yml`, shipyar
   Events.
 - **Postinstall** loads the LaunchAgent for the logged-in user, removes the retired injector and the
   machine-wide mode file (what `install.sh`'s migration does today), and says that apps already open
-  pick up the new payload when next launched.
+  pick up the new payload when next launched. *(The mode file's removal was dropped, 2026-12-15: see
+  section 1's Migration.)*
 - **Updates:** Sparkle via shipyard. An update replaces the bundle on disk; running apps keep the
   payload they loaded until they relaunch, which is safe because the mode keys and notifications do
   not change between versions (any change to them is a breaking change, handled with a compatibility
-  window).
+  window). *This release's change from the machine-wide file to the keys has none: the maintainer
+  ruled, 2026-12-15, that there are no users to carry over yet.*
 - **Uninstall:** a documented script (the family's way) that switches every logged-in user to light
   first, then removes everything the package installed.
 - **Identity:** short name `darkmode`, pkg identifier `dev.mavergreen.darkmode`, repo

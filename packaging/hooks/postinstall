@@ -1,31 +1,11 @@
 # darkmode's postinstall hook, embedded by stage_product.sh (ROOT: the target volume, no trailing slash).
 # build-pkg.sh puts packaging/sessions.sh after this line, as tests/package-hooks-test.sh does.
-_dm_sup="$ROOT/Library/Application Support/DarkMode"
 _dm_agent="$ROOT/Library/LaunchAgents/dev.mavergreen.darkmode.helper.plist"
-_dm_sw=${DM_HOOK_BIN:+$DM_HOOK_BIN/darkmode}
-_dm_sw=${_dm_sw:-$ROOT/usr/local/mavergreen/darkmode/bin/darkmode}
-# install.sh's switch and its link: the package's switch is /usr/local/mavergreen/bin/darkmode
-if [ -L "$ROOT/usr/local/bin/darkmode" ] && [ "$(readlink "$ROOT/usr/local/bin/darkmode")" = "/Library/Application Support/DarkMode/darkmode" ]; then
-    rm -f "$ROOT/usr/local/bin/darkmode"
-fi
 # Users' sessions belong to the running system: touched only when the target is the boot volume.
 _dm_live=0
 _dm_dev=$(stat -f %d "$ROOT/" 2>/dev/null)
 [ -z "$_dm_dev" ] || [ "$_dm_dev" != "$(stat -f %d / 2>/dev/null)" ] || _dm_live=1
-# 1. The dev install's machine-wide mode file: dark carries over to the console user's own setting,
-#    then the file goes.
-if [ $_dm_live = 1 ] && [ "$(cat "$_dm_sup/mode" 2>/dev/null)" = dark ]; then
-    _dm_cu=$(stat -f %Su /dev/console 2>/dev/null)
-    if [ -n "$_dm_cu" ] && [ "$_dm_cu" != root ]; then
-        _dm_cuid=$(stat -f %u /dev/console 2>/dev/null)
-        _dm_lw=$(_dm_sessions | awk -v u="$_dm_cuid" '$2 == u { print $1; exit }')
-        if [ -z "$_dm_lw" ] || [ ! -x "$_dm_sw" ] || ! _dm_as "$_dm_lw" "$_dm_cuid" "$_dm_sw" dark > /dev/null 2>&1; then
-            echo "darkmode: could not keep $_dm_cu in dark mode; choose Dark in System Preferences > General" >&2
-        fi
-    fi
-fi
-rm -rf "$_dm_sup"
-# 2. Dark Mode.app in every logged-in user's session, stopped first so an upgrade runs the new one.
+# 1. Dark Mode.app in every logged-in user's session, stopped first so an upgrade runs the new one.
 #    Best-effort: launchd starts it at each login anyway.
 if [ $_dm_live = 1 ]; then
     _dm_sessions | while read -r _dm_lw _dm_uid; do
@@ -34,6 +14,6 @@ if [ $_dm_live = 1 ]; then
             echo "darkmode: Dark Mode.app did not start for user $_dm_uid now; it starts at the next login" >&2
     done
 fi
-# 3. What is left to the user.
+# 2. What is left to the user.
 [ ! -e "$ROOT/usr/share/mip/disabled" ] || echo "MIP is switched off (/usr/share/mip/disabled): darkmode will not load until it is on"
 echo "Apps already open pick up the new payload when next launched"
