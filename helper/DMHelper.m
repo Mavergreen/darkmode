@@ -57,6 +57,7 @@ static int view_place(void *ctx, ds_place *out)
     DMPlace *_place;
     dispatch_source_t _timer;
     BOOL _autoOn;
+    BOOL _menuShown;         /* the menu checkbox, as last seen: its post is no reason to switch now */
     int _notifyToken;
     NSString *_noteWritten;
     /* the test hook's fake clock */
@@ -98,6 +99,7 @@ static int view_place(void *ctx, ds_place *out)
     [nc addObserver:self selector:@selector(zoneChanged:) name:NSSystemTimeZoneDidChangeNotification object:nil];
 
     _autoOn = dm_auto_is_on();
+    _menuShown = dm_menu_shown() != 0;
     if (_autoOn) {
         [_place setLocating:YES];
         [self replan:YES];   /* login: the right mode before the user starts working */
@@ -123,14 +125,18 @@ static int view_place(void *ctx, ds_place *out)
 /* DM_NOTIFY_KEY: the mode or Auto changed, by anyone (our own switches included). */
 - (void)settingChanged
 {
-    BOOL was = _autoOn;
+    BOOL was = _autoOn, menu = dm_menu_shown() != 0, menuChanged = menu != _menuShown;
+    _menuShown = menu;
     if (![self autoStillOn]) return;
     if (!was) {
         _autoOn = YES;
         [_place setLocating:YES];
         [self replan:YES];   /* Auto just turned on: no idle wait */
     } else {
-        [self replan:NO];
+        /* Posts coalesce: one with Auto on, as it was, may be a quick off-then-on, or `darkmode auto`
+           again; both are Auto turned on, so at once. Only the menu checkbox's post is not, and
+           neither is the echo of our own switch (the mode then matches the sun: no switch either way). */
+        [self replan:!menuChanged];
     }
 }
 
