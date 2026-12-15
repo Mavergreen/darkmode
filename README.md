@@ -25,9 +25,11 @@ on any host, with [shipyard](https://github.com/Mavergreen/shipyard). On 10.9,
 `auto` switches at sunset and sunrise (Dark Mode.app, started at login, does it).
 Choosing light or dark by hand turns Auto off. Dark Mode asks for your location
 when you turn Auto on; until you allow it, or without Location Services, it uses
-the city chosen in Date & Time, else your time zone's. If Auto was already on
-before Dark Mode.app first ran, it does not ask at login: turn Auto off and on
-again to be asked.
+the city chosen in Date & Time, else your time zone's. If you turn Auto on while
+Location Services is off, and have not answered before, Dark Mode asks when
+Location Services comes back on, as long as Auto stays on and you stay logged
+in. If Auto was already on before Dark Mode.app first ran, it does not ask at
+login: turn Auto off and on again to be asked.
 
 ## How it is proven
 
