@@ -1,9 +1,23 @@
 #!/bin/sh
 # platform: macOS-only -- runs on the installed system before `mavergreen uninstall` removes the tree
-# Back to light first, so no app is left dark with no switch to undo it; a tree under another root
-# leaves the running system alone. Then the mode directory postinstall made (world-writable, outside
-# the tree) goes too.
+# Each logged-in user's Dark Mode.app stops and their mode goes back to light first, so no app is left
+# dark with no switch to undo it and no helper switches it back; a tree under another root leaves the
+# running system alone. Then the dev install's mode directory (world-writable, outside the tree) goes.
+# spec: tests/package-hooks-test.sh -- the tools are found on PATH, the system's after the caller's,
+#   so the test's stubs stand in for the running system
 root=${MAVERGREEN_ROOT:-/}
-[ "$root" != / ] || /usr/local/mavergreen/darkmode/bin/darkmode light >/dev/null 2>&1 || true
-/bin/rm -rf "${root%/}/Library/Application Support/DarkMode"
+PATH="$PATH:/usr/bin:/bin:/usr/sbin:/sbin:/usr/local/mavergreen/darkmode/bin"
+agent=/Library/LaunchAgents/dev.mavergreen.darkmode.helper.plist
+if [ "$root" = / ]; then
+    sw=$(command -v darkmode)
+    # each "<loginwindow pid> <uid>", run as that user in their session, as the postinstall does
+    ps -axo pid=,uid=,comm= 2>/dev/null | awk '$2 != 0 && ($3 == "loginwindow" || $3 ~ /\/loginwindow$/) { print $1, $2 }' |
+    while read -r lw uid; do
+        gid=$(id -g "$uid") || continue
+        launchctl bsexec "$lw" chroot -u "$uid" -g "$gid" / launchctl unload -S Aqua "$agent" < /dev/null > /dev/null 2>&1
+        [ -z "$sw" ] || launchctl bsexec "$lw" chroot -u "$uid" -g "$gid" / "$sw" light < /dev/null > /dev/null 2>&1 ||
+            echo "darkmode: could not switch user $uid back to light; as them: defaults delete -g AppleInterfaceStyle" >&2
+    done
+fi
+rm -rf "${root%/}/Library/Application Support/DarkMode"
 exit 0

@@ -28,10 +28,18 @@ find "$standalone" -name '._*' -exec rm -f {} + 2>/dev/null || true
 sh "$SHIPYARD_SCRIPTS/stage_standalone.sh" "$standalone" "$product" "$version" x86_64 "$work/$(basename "$archive")"
 cp "$repo/packaging/pre-uninstall" "$work/libexec/mavergreen/pre-uninstall"
 chmod 755 "$work/libexec/mavergreen/pre-uninstall"
+# Dark Mode.app is the pkg's alone: its LaunchAgent starts it by its installed path
+COPYFILE_DISABLE=1 cp -Rp "$build/Dark Mode.app" "$work/libexec/Dark Mode.app"
+find "$work/libexec" -name '._*' -exec rm -f {} + 2>/dev/null || true
 root="$work/root"
 sh "$SHIPYARD_SCRIPTS/stage_pkg_from_archive.sh" --repo "$repo" \
   --pkg-only "$work/libexec/mavergreen=libexec/mavergreen" \
+  --pkg-only "$work/libexec/Dark Mode.app=libexec/Dark Mode.app" \
   "$work/$(basename "$archive")" "$repo/packaging/$product.standalone-bundled" "$root"
+# platform: launchd starts per-user agents only from a LaunchAgents directory; the postinstall loads it
+mkdir -p "$root/Library/LaunchAgents"
+cp "$repo/packaging/dev.mavergreen.darkmode.helper.plist" "$root/Library/LaunchAgents/dev.mavergreen.darkmode.helper.plist"
+chmod 644 "$root/Library/LaunchAgents/dev.mavergreen.darkmode.helper.plist"
 # platform: MIP loads plugins only from /usr/share/mip/Bundles (INGREDIENTS.md's install-path deviation)
 mkdir -p "$root/usr/share/mip/Bundles"
 COPYFILE_DISABLE=1 cp -Rp "$build/DarkMode.bundle" "$root/usr/share/mip/Bundles/DarkMode.bundle"
