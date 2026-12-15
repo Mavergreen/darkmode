@@ -24,6 +24,7 @@ set -u
 C=$1 O=$2
 HERE=$(cd "$(dirname "$0")" && pwd)
 DM=${DM:-/tmp/dmgate/build/darkmode}
+[ -x "$DM" ] || { echo "run-app: no darkmode at $DM: build it first: sh gates/corpus.sh builds it there (or set DM)" >&2; exit 1; }
 WL=${WINLIST:-/tmp/dmgate/winlist}
 SETTLE=${SETTLE:-2} LAUNCH=${LAUNCH:-4} STEADY=${STEADY:-10}
 mkdir -p "$O"   # first: an app that cannot run still shows up (its windows MISSING)
