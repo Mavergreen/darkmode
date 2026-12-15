@@ -43,6 +43,7 @@ C=$1 O=$2; shift 2
 APPS=$*
 HERE=$(cd "$(dirname "$0")" && pwd)
 DM=${DM:-/tmp/dmgate/build/darkmode}
+[ -x "$DM" ] || { echo "switching-vm: no darkmode at $DM: build it first: sh gates/corpus.sh builds it there (or set DM)" >&2; exit 1; }
 SAMEP=${SAME:-/tmp/dmgate/same}
 WL=${WINLIST:-/tmp/dmgate/winlist} AQ=${AQUA:-/tmp/dmgate/aqua} SP=${SPACE:-/tmp/dmgate/space} AXA=${AXAPP:-/tmp/dmgate/dmgate-AX.app}
 MOMENTS=${MOMENTS-menu sheet dialog popover hidden minimised space full-screen typing}

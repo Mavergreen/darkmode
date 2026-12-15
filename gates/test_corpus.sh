@@ -129,6 +129,15 @@ printf 'app com.apple.TextEdit\nstate s\n  sh cat > /dev/null\n  sh touch %s/ra/
 PATH="$T/ra:$PATH" DM="$T/ra/darkmode" ART_TMPDIR="$T/ra/tmp" LAUNCH=0 SETTLE=0 sh "$G/vm/run-app.sh" "$T/ra/t.corpus" "$T/ra/out" >/dev/null 2>&1
 [ -e "$T/ra/marker" ] && ok "a shell step leaves later steps alone" || bad "a shell step swallowed the next one"
 
+# --- run-app, switching-vm: no darkmode built -> one line saying how to build it, nothing run
+for s in run-app switching-vm; do
+    rm -f "$T/ra/marker"
+    PATH="$T/ra:$PATH" DM="$T/ra/no-darkmode" ART_TMPDIR="$T/ra/tmp" LAUNCH=0 SETTLE=0 sh "$G/vm/$s.sh" "$T/ra/t.corpus" "$T/ra/out-$s" TextEdit > "$T/ra/$s.log" 2>&1
+    rc=$?
+    if [ $rc != 0 ] && [ ! -e "$T/ra/marker" ] && [ "$(wc -l < "$T/ra/$s.log" | tr -d ' ')" = 1 ] && grep -q 'build it first' "$T/ra/$s.log"
+    then ok "$s: no darkmode -> build it first"; else bad "$s: no darkmode: exit $rc" "$(cat "$T/ra/$s.log")"; fi
+done
+
 # --- run-app: a sheet (captured by screencapture -l as its whole parent) is dropped
 mkdir -p "$T/rb"; for f in "$T/ra"/*; do [ -f "$f" ] && cp "$f" "$T/rb/"; done
 printf '#!/bin/sh\necho 123\n' > "$T/rb/pgrep"
