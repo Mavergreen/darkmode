@@ -44,7 +44,7 @@ plist() {   # plist <file> <dict body>
 }
 plist "$T/city.plist" '<key>com.apple.preferences.timezone.selected_city</key><dict><key>Name</key><string>Testville</string><key>Latitude</key><string>0</string><key>Longitude</key><string>0</string></dict>'
 plist "$T/nocity.plist" '<key>AppleLocale</key><string>en_US</string>'
-sources() { printf '%s\n%s\n' "$1" "$2" > "$T/src.new" && mv "$T/src.new" "$T/src"; }   # sources <now> <idle>
+sources() { printf '%s\n%s\n%s\n' "$1" "$2" "${3:-}" > "$T/src.new" && mv "$T/src.new" "$T/src"; }   # sources <now> <idle> [<lat> <lon>]
 start_helper() {   # start_helper <city plist> [env assignments...]: logs to $T/log
     city=$1; shift
     : > "$T/log"
@@ -179,6 +179,22 @@ else
         if within 30 status_is "dark (auto)"; then ok auto_again_applies_at_once
         else bad auto_again_applies_at_once "$(diag)"; fi
     fi
+fi
+stop_helper
+
+# first_fix_applies_at_once: Auto on with no place at all (no fix, no city, a zone with none), light
+# after sunset while the user is busy (idle 5). The first fix is Auto's first real chance to apply,
+# so it applies at once, as Auto turned on does: dark within 3 s, using the location.
+"$DM" light; "$DM" auto
+sources $EVENING 5
+defaults delete $D AutoPlace 2>/dev/null
+start_helper "$T/nocity.plist" TZ=Etc/UTC
+if ! within 50 place_is "No place: Auto keeps the current mode" || ! status_is "light (auto)"; then
+    bad first_fix_applies_at_once "no place first, light: AutoPlace '$(defaults read $D AutoPlace 2>/dev/null)'; $(diag)"
+else
+    sources $EVENING 5 "0 0"
+    if within 30 status_is "dark (auto)" && place_is "Using your location"; then ok first_fix_applies_at_once
+    else bad first_fix_applies_at_once "AutoPlace '$(defaults read $D AutoPlace 2>/dev/null)'; $(diag)"; fi
 fi
 stop_helper
 
