@@ -12,7 +12,14 @@
 # started. Leaves as it found them: the user's mode and Auto (restored through darkmode, so running
 # apps hear it), ShowInMenuBar, AutoPlace, AppleAquaColorVariant, System Preferences' saved window
 # frame, MIP's state, the installed bundle and the coverage flag.
-# KEEP_TREE=<file>: launch 1's view tree is kept there.
+# KEEP_TREE=<file>: launch 1's view tree is kept there. LANGS: the localizations localized_rows opens
+# System Preferences in (only as a launch argument, -AppleLanguages; default "de fr ru ja ms": ms has
+# a caption on two lines' height beside the pop-up), e.g. every
+# one Appearance.prefPane has. SHOTS=<dir>: each one's window captured there
+# too, and its view tree.
+# Bounded: every Apple event waits at most 10 s, and the whole test PREFPANE_BUDGET seconds (default
+# 600, under ctest's 1500): past it, what is running is stopped, the cleanup runs, and the test fails
+# naming the last case finished.
 # Last line: PREFPANE OK / PREFPANE FAIL / PREFPANE SKIP: <why>.
 B=${1:-.}
 DM=$B/darkmode
@@ -21,8 +28,11 @@ SRC=$(cd "$HERE/../.." && pwd)
 D=dev.mavergreen.darkmode
 SP="System Preferences"
 fail=0
-ok() { echo "ok - $1"; }
-bad() { echo "FAIL - $1${2:+ ($2)}"; fail=1; }
+ok() { echo "ok - $1"; [ -z "${T:-}" ] || echo "$1" > "$T/last"; }
+bad() { echo "FAIL - $1${2:+ ($2)}"; fail=1; [ -z "${T:-}" ] || echo "$1" > "$T/last"; }
+# an Apple event to System Preferences (or any app) answered within 10 s or failed: one that is not
+# (a menu left open holds the app) must not hold the test
+osa() { osascript -e 'with timeout of 10 seconds' -e "$1" -e 'end timeout' 2>&1; }
 skip_all() { echo "SKIP - prefpane ($1)"; echo "PREFPANE SKIP: $1"; exit 77; }   # CTest: SKIP_RETURN_CODE
 have_sudo() { [ "$(sudo -n id -u 2>/dev/null)" = 0 ]; }
 MIP=/usr/share/mip BUNDLE=$MIP/Bundles/DarkMode.bundle
@@ -54,11 +64,13 @@ HELPER="$B/Dark Mode.app/Contents/MacOS/Dark Mode"
 stop_helper() { [ -z "$hp" ] || { kill "$hp" 2>/dev/null; wait "$hp" 2>/dev/null; }; hp=; }
 quit_sp() {   # the System Preferences this test started, by its pid
     [ -n "$sp" ] || return 0
-    osascript -e "tell application \"$SP\" to quit" >/dev/null 2>&1
+    osa "tell application \"$SP\" to quit" >/dev/null 2>&1
     within 50 gone "$sp" || { kill "$sp" 2>/dev/null; within 30 gone "$sp" || kill -9 "$sp" 2>/dev/null; }
     sp=
 }
 cleanup() {
+    trap '' TERM
+    [ -z "${wd:-}" ] || kill "$wd" 2>/dev/null
     stop_helper
     quit_sp
     rm -f "$APPTMP/viewtree-hooks"
@@ -84,6 +96,17 @@ cleanup() {
 }
 trap cleanup EXIT
 trap 'exit 1' INT TERM HUP
+# the budget: a watchdog says so (the last case to finish, from $T/last), then stops this shell and
+# everything it started (an osascript held by System Preferences, a probe); the cleanup runs
+BUDGET=${PREFPANE_BUDGET:-600}
+sh -c 'sleep "$1" & s=$!; trap "kill \$s; exit 0" TERM; wait $s
+       case $(ps -p "$3" -o command= 2>/dev/null) in *prefpane-test*) ;; *) exit 0 ;; esac   # gone already
+       echo "FAIL - prefpane ran past its $1 s (the last case to finish: $(cat "$2" 2>/dev/null || echo none)): stopped"
+       echo "PREFPANE FAIL"
+       kids=$(ps -axo pid=,ppid= | awk -v top="$3" -v me=$$ "{ up[\$1] = \$2 }
+           END { for (k in up) { q = up[k]; while (q in up && q != top && q != me) q = up[q]; if (q == top && k != me) print k } }")
+       kill -TERM "$3"; [ -z "$kids" ] || kill -TERM $kids 2>/dev/null' watchdog "$BUDGET" "$T/last" $$ &
+wd=$!
 
 # within <tenths> <command...>: true as soon as the command is, false once the deadline passes
 within() {
@@ -97,9 +120,8 @@ within() {
 gone() { ! kill -0 "$1" 2>/dev/null; }
 status_is() { [ "$("$DM" status)" = "$1" ]; }
 variant_is() { [ "$(defaults read -g AppleAquaColorVariant 2>/dev/null)" = "$1" ]; }
-osa() { osascript -e "$1" 2>&1; }
 pane_is_general() { pane_is com.apple.preference.general; }
-pane_is() { [ "$(osascript -e "tell application \"$SP\" to id of current pane" 2>/dev/null)" = "$1" ]; }
+pane_is() { [ "$(osa "tell application \"$SP\" to id of current pane" 2>/dev/null)" = "$1" ]; }
 
 # this build's bundle installed, MIP on, coverage on (the probe answers only then)
 sudo -n cp -R "$BUNDLE" "$T/orig.bundle" || { bad setup "cannot save the installed bundle"; echo "PREFPANE FAIL"; exit 1; }
@@ -108,9 +130,11 @@ sudo -n touch $MIP/disabled   # off while the bundle is swapped
 sudo -n rm -rf "$BUNDLE"; sudo -n cp -R "$B/DarkMode.bundle" "$BUNDLE"; sudo -n rm -f $MIP/disabled
 sudo -n touch "$COV"
 
-# open_general: System Preferences launched (none ran before: the new one is ours) on General
+# open_general [<language>]: System Preferences launched (none ran before: the new one is ours) on
+# General; in that localization, given only as a launch argument (the user's languages untouched)
 open_general() {
-    open -b com.apple.systempreferences
+    if [ -n "${1:-}" ]; then open -b com.apple.systempreferences --args -AppleLanguages "($1)"
+    else open -b com.apple.systempreferences; fi
     within 100 eval 'sp=$(pgrep -x "$SP" | head -1); [ -n "$sp" ]' || return 1
     pids="$pids $sp"
     general() { osa "tell application \"$SP\" to set current pane to pane id \"com.apple.preference.general\"" >/dev/null; pane_is_general; }
@@ -140,11 +164,15 @@ state_of() { field "$1" "$2" 4; }
 center_of() { field "$1" "$2" 1 | awk '{ printf "%d %d", $1 + $3 / 2, $2 + $4 / 2 }'; }
 # click_on <title>: a synthesized click at that control's centre in launch 1's tree, System
 # Preferences brought to the front first (a click on an inactive window only activates it); the
-# click tool refuses (and the case fails) when the topmost window there is not this instance's
+# click tool refuses when the topmost window there is not this instance's, naming whose it is: once
+# more after a second activate, then the case fails
 click_on() {
     xy=$(center_of "$T/c1" "$1")
     [ -n "$xy" ] || { echo "no \"$1\"" > "$T/click.err"; return 1; }
     osa "tell application \"$SP\" to activate" >/dev/null
+    "$B/click" "$sp" $xy 2>"$T/click.err" && return 0
+    # once more, brought to the front again: a window that was over it may have gone
+    sleep 0.5; osa "tell application \"$SP\" to activate" >/dev/null
     "$B/click" "$sp" $xy 2>"$T/click.err"
 }
 status_auto() { case $("$DM" status) in *" (auto)") return 0 ;; esac; return 1; }
@@ -155,13 +183,15 @@ menu_shown() { v=$(defaults read $D ShowInMenuBar 2>/dev/null); [ "${v:-1}" = 1 
 # and a radio of each matrix, as 10.9.5's General pane has them:
 APPLE='Appearance:|For Buttons, Menus, and Windows|Highlight color:|Sidebar icon size:|Show scroll bars:|Click in the scroll bar to:|Ask to keep changes when closing documents|Close windows when quitting an application|Recent items:|Use LCD font smoothing when available'
 RADIOS='Automatically based on mouse or trackpad|Jump to the next page'
-row_check() {   # row_check <controls>: prints what is wrong, nothing if all is well
-    awk -F'|' -v apple="$APPLE" -v radios="$RADIOS" '
+row_check() {   # row_check <controls> [any]: prints what is wrong, nothing if all is well; any: another
+                # localization's: Apple's titles not looked for, nor Apple's controls past the window's
+                # sides (some localizations' labels are: the row moves nothing sideways)
+    awk -F'|' -v any="${2:-}" -v apple="$([ "${2:-}" = any ] || echo "$APPLE")" -v radios="$([ "${2:-}" = any ] || echo "$RADIOS")" '
     function num(s, i,   a) { split(s, a, " "); return a[i] + 0 }
     function overlap(p, q) { return num(p,1) < num(q,1) + num(q,3) && num(q,1) < num(p,1) + num(p,3) &&
                                     num(p,2) < num(q,2) + num(q,4) && num(q,2) < num(p,2) + num(p,4) }
-    BEGIN { n = split(apple, A, "|"); for (i = 1; i <= n; i++) want[A[i]] = 1
-            n = split(radios, R, "|"); for (i = 1; i <= n; i++) radio[R[i]] = 1
+    BEGIN { n = apple == "" ? 0 : split(apple, A, "|"); for (i = 1; i <= n; i++) want[A[i]] = 1
+            n = radios == "" ? 0 : split(radios, R, "|"); for (i = 1; i <= n; i++) radio[R[i]] = 1
             ours["Dark Mode:"] = ours["Light"] = ours["Dark"] = ours["Auto"] = ours["Show Dark Mode in menu bar"] = 1 }
     $2 == "WINDOW" { win = $1; next }
     $2 == "NSPopUpButton" { pops++; if ($4 == "items=2" && (anchor == "" || num($1,2) < num(anchor,2))) anchor = $1 }
@@ -177,7 +207,8 @@ row_check() {   # row_check <controls>: prints what is wrong, nothing if all is 
         for (k in want) if (!seen[k]) print "Apple'"'"'s \"" k "\" missing"
         for (k in radio) if (!seen[k]) print "Apple'"'"'s radio \"" k "\" missing"
         for (i in r) {
-            if (num(r[i],1) < num(win,1) || num(r[i],2) < num(win,2) || num(r[i],1) + num(r[i],3) > num(win,1) + num(win,3) ||
+            side = num(r[i],1) < num(win,1) || num(r[i],1) + num(r[i],3) > num(win,1) + num(win,3)
+            if ((side && (any != "any" || (i in mine))) || num(r[i],2) < num(win,2) ||
                 num(r[i],2) + num(r[i],4) > num(win,2) + num(win,4)) print "\"" t[i] "\" [" r[i] "] outside the window [" win "]"
             if ((i in mine) && anchor != "" && num(r[i],2) < num(anchor,2) + num(anchor,4)) print "\"" t[i] "\" not below the pop-up"
             if (i in mine) for (j in r) if (!(j in mine) && overlap(r[i], r[j])) print "\"" t[i] "\" overlaps \"" t[j] "\" [" r[j] "]"
@@ -188,7 +219,7 @@ row_check() {   # row_check <controls>: prints what is wrong, nothing if all is 
 # --- launch 1: light ---
 "$DM" light
 if ! open_general; then
-    bad open_general "System Preferences ${sp:+(pid $sp) }not on General: '$(osascript -e "tell application \"$SP\" to id of current pane" 2>&1)'"
+    bad open_general "System Preferences ${sp:+(pid $sp) }not on General: '$(osa "tell application \"$SP\" to id of current pane")'"
     echo "PREFPANE FAIL"; exit 1
 fi
 if ! probe "$T/tree1"; then bad row_present "no view tree: $(cat "$T/probe.err")"; echo "PREFPANE FAIL"; exit 1; fi
@@ -271,22 +302,33 @@ else bad apple_controls_work "Graphite gave 6: $g; Blue gave 1: $b; $(cat "$T/ch
 
 # unexpected_layout (Review Focus 5): ds_prefpane_add_row on a bare NSView returns 0 (twice), adds
 # nothing, and on a view with a box across the two-item pop-up's row returns 0 and changes nothing;
-# one log line in all, and System Preferences keeps running
+# ds_prefpane_hookable takes the real LookPref and refuses a class with no -willSelect, saying so; one
+# log line in all, and System Preferences keeps running
 touch "$APPTMP/viewtree-hooks"
 if ! probe "$T/tree2"; then bad unexpected_layout "no view tree: $(cat "$T/probe.err")"
 else
     hook=$(grep '^HOOK ds_prefpane_add_row bare' "$T/tree2")
     # and a view across the pop-up's row (a box beside it, down to the bottom): nothing added or moved
     across=$(grep '^HOOK ds_prefpane_add_row across' "$T/tree2")
+    # and beside a caption reaching under the pop-up (a localization's): the row, all of it under it
+    tall=$(grep '^HOOK ds_prefpane_add_row tall' "$T/tree2")
+    # and a LookPref of another kind (no -willSelect as 10.9.5's has it): not hookable, said once
+    hookable=$(grep '^HOOK ds_prefpane_hookable' "$T/tree2")
+    # the line logged is hookable's: viewtree asks it first, and the payload logs once per process
+    # (so the add_row cases after it, which would log too, add none)
     logs=$(sudo -n syslog -k PID "$sp" 2>/dev/null | grep -c 'darkmode: General pane')
+    said=$(sudo -n syslog -k PID "$sp" 2>/dev/null | grep -c 'darkmode: General pane: LookPref has no willSelect of the expected kind')
     if [ "$hook" = "HOOK ds_prefpane_add_row bare 0 0 subviews 0" ] &&
        [ "$across" = "HOOK ds_prefpane_add_row across 0 subviews 2 box {{10, 10}, {120, 280}} frame {{0, 0}, {400, 300}}" ] &&
-       [ "$logs" = 1 ] && within 20 kill -0 "$sp" 2>/dev/null; then ok unexpected_layout
-    else bad unexpected_layout "hook '$hook'; '$across'; log lines $logs; running: $(kill -0 "$sp" 2>/dev/null && echo yes || echo no)"; fi
+       [ "$tall" = "HOOK ds_prefpane_add_row tall 1 ours 7 under 1" ] &&
+       [ "$hookable" = "HOOK ds_prefpane_hookable LookPref 1 NSObject 0" ] &&
+       [ "$logs" = 1 ] && [ "$said" = 1 ] && within 20 kill -0 "$sp" 2>/dev/null; then ok unexpected_layout
+    else bad unexpected_layout "hook '$hook'; '$across'; '$tall'; '$hookable'; log lines $logs (hookable's: $said); running: $(kill -0 "$sp" 2>/dev/null && echo yes || echo no)"; fi
 fi
 rm -f "$APPTMP/viewtree-hooks"
 
-# shown_again: away to the Dock pane and back: the row once (willSelect again adds nothing), as laid out
+# shown_again: away to the Dock pane and back: the row once (willSelect again adds nothing), as laid out;
+# and the pane's row again the one changes show in (the hook's tall row took that: place_follows)
 show() { osa "tell application \"$SP\" to set current pane to pane id \"$1\"" >/dev/null; pane_is "$1"; }
 if ! within 100 show com.apple.preference.dock || ! within 100 show com.apple.preference.general; then
     bad shown_again "could not go to the Dock pane and back"
@@ -302,13 +344,14 @@ fi
 # city of its own, as tests/vm/helper-test.sh runs it)
 place_shown() { controls "$1" > "$1.c"; [ "$(awk -F'|' '$2 == "NSTextField" && $3 ~ /^Using / { print $3; exit }' "$1.c")" = "Using Testville (Date & Time)" ]; }
 if pgrep -x "Dark Mode" >/dev/null; then bad place_follows "another Dark Mode is running: its LaunchAgent, or a stray"
+    bad place_hidden_when_auto_off "not run: another Dark Mode is running"
 else
     defaults delete $D AutoPlace 2>/dev/null
     "$DM" light; "$DM" auto
     printf '<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict><key>com.apple.preferences.timezone.selected_city</key><dict><key>Name</key><string>Testville</string><key>Latitude</key><string>0</string><key>Longitude</key><string>0</string></dict></dict></plist>\n' > "$T/city.plist"
     printf '1774008000\n0\n\n' > "$T/src"   # 2026-03-20 12:00 UTC: noon at 0 N 0 E, light stays light
     env DM_HELPER_SOURCES="$T/src" DM_HELPER_NO_LOCATION=1 DM_HELPER_CITY_PLIST="$T/city.plist" "$HELPER" 2>"$T/hlog" &
-    hp=$!
+    hp=$! shown=0
     if ! within 100 grep -q 'place Using Testville' "$T/hlog"; then bad place_follows "the helper noted no place: $(tail -3 "$T/hlog" | tr '\n' ';')"
     else
         t0=$(now) n=0 shown=0 took=
@@ -321,12 +364,46 @@ else
             awk -v t="$took" 'BEGIN { exit !(t > 2) }' && break
         done
         if [ $shown = 1 ] && awk -v t="$took" 'BEGIN { exit !(t <= 2) }'; then ok place_follows
-        else bad place_follows "note '$(awk -F'|' '$2 == "NSTextField" && $3 ~ /^Using / { print $3; exit }' "$T/tree-p.c" 2>/dev/null)' read ${took:-?} s after the helper wrote it"; fi
+        else bad place_follows "note '$(awk -F'|' '$2 == "NSTextField" && $3 ~ /^Using / { print $3; exit }' "$T/tree-p.c" 2>/dev/null)' read ${took:-?} s after the helper wrote it; the note and the line under it: $(awk -F'|' 'n && n < 3 { print $1 "|" $3; n++ } index($3, "Switches at sunset") == 1 { print $1 "|" $3; n = 1 }' "$T/tree-p.c" 2>/dev/null | tr '\n' ';')"; fi
     fi
     stop_helper
     "$DM" light
+    # place_hidden_when_auto_off: Auto off (Light by hand), the helper's note still in AutoPlace -> the
+    # place line says nothing: a place Auto is not using would mislead
+    if [ $shown != 1 ]; then bad place_hidden_when_auto_off "place_follows showed no place first"
+    else
+        n=0 hidden=0
+        while [ $n -lt 5 ]; do
+            n=$((n+1))
+            probe "$T/tree-h" || continue
+            controls "$T/tree-h" > "$T/tree-h.c"
+            awk -F'|' '$2 == "NSTextField" && $3 ~ /^Using / { f = 1 } END { exit f }' "$T/tree-h.c" && { hidden=1; break; }
+        done
+        if [ $hidden = 1 ]; then ok place_hidden_when_auto_off
+        else bad place_hidden_when_auto_off "status '$("$DM" status)'; AutoPlace '$(defaults read $D AutoPlace 2>/dev/null)'; the note: $(awk -F'|' '$2 == "NSTextField" && $3 ~ /^Using / { print $3 }' "$T/tree-h.c" 2>/dev/null | tr '\n' ';')"; fi
+    fi
 fi
 quit_sp
+
+# localized_rows: in other localizations (longer labels, a caption that may wrap), the row is there
+# as in English: below the two-item pop-up, inside the window, over nothing of Apple's
+lost=
+for l in ${LANGS:-de fr ru ja ms}; do
+    if ! open_general "$l"; then lost="$lost $l: not on General;"
+    elif ! probe "$T/tree-$l"; then lost="$lost $l: no view tree;"
+    else
+        controls "$T/tree-$l" > "$T/c-$l"
+        why=$(row_check "$T/c-$l" any)
+        [ -z "$why" ] || lost="$lost $l: $(echo "$why" | tr '\n' ' ');"
+        if [ -n "${SHOTS:-}" ]; then
+            set -- $(awk -F'|' '$2 == "WINDOW" { print $1; exit }' "$T/c-$l")
+            [ $# = 4 ] && screencapture -x -R"$1,$2,$3,$4" "$SHOTS/general-$l.png"
+            cp "$T/tree-$l" "$SHOTS/general-$l.tree"
+        fi
+    fi
+    quit_sp
+done
+if [ -z "$lost" ]; then ok localized_rows; else bad localized_rows "$lost"; fi
 
 # --- launch 2: dark ---
 "$DM" dark
