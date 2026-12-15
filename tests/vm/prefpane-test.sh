@@ -221,14 +221,19 @@ if [ $g = 1 ] && [ $b = 1 ]; then ok apple_controls_work
 else bad apple_controls_work "Graphite gave 6: $g; Blue gave 1: $b; $(cat "$T/choose.err" 2>/dev/null)"; fi
 
 # unexpected_layout (Review Focus 5): ds_prefpane_add_row on a bare NSView returns 0 (twice), adds
-# nothing, logs once, and System Preferences keeps running
+# nothing, and on a view with a box across the two-item pop-up's row returns 0 and changes nothing;
+# one log line in all, and System Preferences keeps running
 touch "$APPTMP/viewtree-hooks"
 if ! probe "$T/tree2"; then bad unexpected_layout "no view tree: $(cat "$T/probe.err")"
 else
-    hook=$(grep '^HOOK ds_prefpane_add_row' "$T/tree2")
+    hook=$(grep '^HOOK ds_prefpane_add_row bare' "$T/tree2")
+    # and a view across the pop-up's row (a box beside it, down to the bottom): nothing added or moved
+    across=$(grep '^HOOK ds_prefpane_add_row across' "$T/tree2")
     logs=$(sudo -n syslog -k PID "$sp" 2>/dev/null | grep -c 'darkmode: General pane')
-    if [ "$hook" = "HOOK ds_prefpane_add_row bare 0 0 subviews 0" ] && [ "$logs" = 1 ] && within 20 kill -0 "$sp" 2>/dev/null; then ok unexpected_layout
-    else bad unexpected_layout "hook '$hook'; log lines $logs; running: $(kill -0 "$sp" 2>/dev/null && echo yes || echo no)"; fi
+    if [ "$hook" = "HOOK ds_prefpane_add_row bare 0 0 subviews 0" ] &&
+       [ "$across" = "HOOK ds_prefpane_add_row across 0 subviews 2 box {{10, 10}, {120, 280}} frame {{0, 0}, {400, 300}}" ] &&
+       [ "$logs" = 1 ] && within 20 kill -0 "$sp" 2>/dev/null; then ok unexpected_layout
+    else bad unexpected_layout "hook '$hook'; '$across'; log lines $logs; running: $(kill -0 "$sp" 2>/dev/null && echo yes || echo no)"; fi
 fi
 rm -f "$APPTMP/viewtree-hooks"
 

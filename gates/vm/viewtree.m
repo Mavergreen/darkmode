@@ -164,7 +164,8 @@ static void classes(void) {
 
 /* A test's hook, asked for by a file "viewtree-hooks" in the app's temp dir
    (tests/vm/prefpane-test.sh): the payload's ds_prefpane_add_row, twice, on a
-   bare NSView that is in no window: "HOOK ds_prefpane_add_row bare <r> <r>". */
+   bare NSView that is in no window: "HOOK ds_prefpane_add_row bare <r> <r> ...";
+   then on a view whose box spans the two-item pop-up's row: "HOOK ... across <r> ...". */
 static void hooks(NSString *tmp) {
     if (![[NSFileManager defaultManager] fileExistsAtPath:[tmp stringByAppendingPathComponent:@"viewtree-hooks"]]) return;
     int (*add)(id) = (int (*)(id))dlsym(RTLD_DEFAULT, "ds_prefpane_add_row");
@@ -173,6 +174,16 @@ static void hooks(NSString *tmp) {
     int a = add(bare), b = add(bare);
     fprintf(g_out, "HOOK ds_prefpane_add_row bare %d %d subviews %lu\n", a, b, (unsigned long)[[bare subviews] count]);
     [bare release];
+    /* a two-item pop-up at the top, and a box from beside it to the bottom: across the pop-up's row */
+    NSView *across = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 400, 300)];
+    NSPopUpButton *pop = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(150, 260, 140, 26) pullsDown:NO];
+    [pop addItemsWithTitles:@[ @"Blue", @"Graphite" ]];
+    NSBox *box = [[NSBox alloc] initWithFrame:NSMakeRect(10, 10, 120, 280)];
+    [across addSubview:pop]; [across addSubview:box];
+    int c = add(across);
+    fprintf(g_out, "HOOK ds_prefpane_add_row across %d subviews %lu box %s frame %s\n", c, (unsigned long)[[across subviews] count],
+            [NSStringFromRect([box frame]) UTF8String], [NSStringFromRect([across frame]) UTF8String]);
+    [pop release]; [box release]; [across release];
 }
 
 static void dump(void) {
