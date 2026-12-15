@@ -33,6 +33,9 @@ sh "$DIR/mipbundle.sh" "$T/darkmode.dylib" "$T/global.conf" "$T/G.bundle" >/dev/
 expect "global: block list excluded" "$(key "$T/G.bundle" MIPExcludedBundleNames)" "Array{ com.apple.loginwindow com.apple.dock }"
 expect "global: blacklist mode" "$(key "$T/G.bundle" MIPUseBlacklistMode)" "true"
 expect "global: nothing else ignored" "$(key "$T/G.bundle" MIPBundleNames)" "Array{ }"
+# the System Events dictionary: a bundle of its own, the sdef as its scripting definition
+expect "systemevents: OSAScriptingDefinition" "$(key "$T/G.bundle/Contents/Resources/SystemEvents.bundle" OSAScriptingDefinition)" "DarkMode.sdef"
+expect "systemevents: the sdef is the source's" "$(cmp -s "$DIR/resources/darkmode-systemevents.sdef" "$T/G.bundle/Contents/Resources/SystemEvents.bundle/Contents/Resources/DarkMode.sdef" && echo same)" "same"
 
 # with a proof dir: the records' parameters in Resources/fixes.plist
 mkdir -p "$T/proof/apps"
