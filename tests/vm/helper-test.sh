@@ -4,8 +4,8 @@
 # through the one switch, waits for the user to be idle, notes which place it uses, and leaves the
 # mode alone when Auto is off. Runs the helper's executable directly (never its LaunchAgent) with its
 # test hooks: DM_HELPER_SOURCES (a file: the fake now, then the idle seconds, a line each),
-# DM_HELPER_CITY_PLIST and DM_HELPER_NO_LOCATION=1 (Core Location is never started here, so no
-# prompt). Needs darkmode and Dark Mode.app in <build-dir>. Leaves the user's mode, Auto and the
+# DM_HELPER_CITY_PLIST, DM_HELPER_NO_LOCATION=1 (Core Location is never started here, so no
+# prompt, nor asked whether it is allowed: the machine's answer does not reach these cases) and DM_HELPER_AUTH=denied (the user's "Don't Allow"). Needs darkmode and Dark Mode.app in <build-dir>. Leaves the user's mode, Auto and the
 # helper's keys as it found them. payload_reaches_helper also needs passwordless sudo, MIP installed
 # and a built DarkMode.bundle (SKIP without them); it switches MIP on for itself, then back as it was.
 B=${1:-.}
@@ -105,7 +105,8 @@ stop_helper
 
 # auto_off_asks_nothing: the real location path (no DM_HELPER_NO_LOCATION), Auto off: the helper
 # must not start Core Location, so no CoreLocationAgent (the prompt's process) appears in 10 s. If
-# one does, it is killed (no button is clicked: a click would record an answer).
+# one does, it is killed (no button is clicked: a click would record an answer). The helper must
+# still be running at the end.
 "$DM" light
 sources $EVENING 120
 : > "$T/log"
@@ -116,10 +117,12 @@ new_cla() {   # a CoreLocationAgent that was not running before
     for p in $(pgrep -x CoreLocationAgent); do case " $cla_before" in *" $p "*) ;; *) echo $p ;; esac; done
 }
 no_new_cla() { [ -z "$(new_cla)" ]; }
-if within 50 logged 'auto off' && holds 100 no_new_cla; then ok auto_off_asks_nothing
+# ...and the helper is still alive at the end: one that crashed after logging cannot pass
+if within 50 logged 'auto off' && holds 100 no_new_cla && kill -0 "$hp" 2>/dev/null; then ok auto_off_asks_nothing
 else
     c=$(new_cla); [ -z "$c" ] || kill $c 2>/dev/null
-    bad auto_off_asks_nothing "CoreLocationAgent appeared: '${c}'; $(diag)"
+    if kill -0 "$hp" 2>/dev/null; then alive=yes; else alive=no; fi
+    bad auto_off_asks_nothing "CoreLocationAgent appeared: '${c}'; helper alive: $alive; $(diag)"
 fi
 stop_helper
 
@@ -236,6 +239,20 @@ else
     else bad first_fix_applies_at_once "AutoPlace '$(defaults read $D AutoPlace 2>/dev/null)'; $(diag)"; fi
 fi
 stop_helper
+
+# denied_forgets_fix: the user said "Don't Allow" (DM_HELPER_AUTH=denied): a fix kept from before
+# and one arriving now are not used, and the kept one goes; Auto runs on the Date & Time city
+"$DM" light; "$DM" auto
+sources $NOON 120 "0 0"
+defaults write $D LastLatitude -float 0; defaults write $D LastLongitude -float 0
+defaults delete $D AutoPlace 2>/dev/null
+start_helper "$T/city.plist" DM_HELPER_AUTH=denied
+lat_gone() { ! defaults read $D LastLatitude >/dev/null 2>&1 && ! defaults read $D LastLongitude >/dev/null 2>&1; }
+if within 50 place_is "Using Testville (Date & Time)" && holds 20 place_is "Using Testville (Date & Time)" && lat_gone; then
+    ok denied_forgets_fix
+else bad denied_forgets_fix "AutoPlace '$(defaults read $D AutoPlace 2>/dev/null)'; LastLatitude '$(defaults read $D LastLatitude 2>&1 | tail -1)'; $(diag)"; fi
+stop_helper
+"$DM" light
 
 # payload_reaches_helper: with MIP on and our bundle (targets.conf's block list), the payload loads
 # into Dark Mode.app (dev.mavergreen.darkmode.helper: its status item is to be themed), and not into
