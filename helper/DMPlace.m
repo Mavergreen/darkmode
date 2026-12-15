@@ -49,6 +49,8 @@ static BOOL coordinate(id v, double lo, double hi, double *out)
     void (^_onChange)(void);
     CLLocationManager *_manager;
     BOOL _noLocation;
+    BOOL _haveFix;           /* a fix this run (Core Location's, or the test hook's) */
+    ds_place _fix;
     NSString *_cityPlist;
 }
 
@@ -94,8 +96,16 @@ static BOOL coordinate(id v, double lo, double hi, double *out)
     if (!fix || fix.horizontalAccuracy < 0) return;
     CLLocationCoordinate2D c = fix.coordinate;
     if (!CLLocationCoordinate2DIsValid(c)) return;
-    domain_set(DM_LAT_KEY, @(c.latitude));
-    domain_set(DM_LON_KEY, @(c.longitude));
+    [self takeFixLatitude:c.latitude longitude:c.longitude];
+}
+
+- (void)takeFixLatitude:(double)lat longitude:(double)lon
+{
+    if (!(lat >= -90 && lat <= 90 && lon >= -180 && lon <= 180)) return;
+    _fix.lat = lat; _fix.lon = lon;
+    _haveFix = YES;
+    domain_set(DM_LAT_KEY, @(lat));
+    domain_set(DM_LON_KEY, @(lon));
     domain_sync();
     if (_onChange) _onChange();
 }
@@ -130,6 +140,11 @@ static BOOL coordinate(id v, double lo, double hi, double *out)
 
 - (BOOL)resolve:(ds_place *)out note:(NSString **)note
 {
+    if (_haveFix) {
+        *out = _fix;
+        *note = @"Using your location";
+        return YES;
+    }
     if (!_noLocation && [self storedFix:out]) {
         *note = @"Using your location";
         return YES;

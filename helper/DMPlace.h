@@ -17,6 +17,10 @@
    first time is what asks the user, in answer to their turning Auto on. */
 - (void)setLocating:(BOOL)on;
 
+/* A fix, as Core Location delivers one: kept (in memory and in the domain), then onChange.
+   The test hook's fake fix comes in here too, so it is used even with DM_HELPER_NO_LOCATION. */
+- (void)takeFixLatitude:(double)lat longitude:(double)lon;
+
 /* The place, by the chain above, and the note that says which (DM_PLACE_KEY's value).
    Returns NO, with the no-place note, when the chain has nothing. */
 - (BOOL)resolve:(ds_place *)out note:(NSString **)note;
