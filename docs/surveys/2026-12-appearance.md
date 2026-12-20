@@ -90,6 +90,12 @@ set to. For `best:`, `window`, `view`, `subview` print `nil-receiver` (there is 
 ask) and the explicit subjects `-` (their appearance has no such method). A darkmode switch
 brings this app the theme notification and nothing else.
 
+While a view draws (`cacheDisplayInRect:toBitmapImageRep:`), 10.9 sets `+currentAppearance` to
+the view's `effectiveAppearance`, asked through the getter: with darkmode's getters in place
+and the mode dark, a view's `drawRect:` sees Dark Aqua in a window with nothing set and Aqua in
+a window set to Aqua; light, Aqua (it_appearance's `current_drawing_in_drawrect`, on the 10.9.5
+VM). Outside drawing, with the mode dark, `+currentAppearance` is still the default Aqua.
+
 ## 10.9: where the answer is decided
 
 From the disassembly of 10.9.5's AppKit (x86_64 slice). The method addresses are

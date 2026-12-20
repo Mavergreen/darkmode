@@ -116,7 +116,7 @@ set(CF CoreFoundation ApplicationServices)
 set(PAYLOAD_SRC src/darkmode_payload.c src/ds_menubar.c src/ds_statusitems.c src/ds_dock.c src/ds_core.c src/ds_rebind.c src/ds_paint.c
     src/ds_textcolor.c src/ds_toggle.c src/ds_listbg.c src/ds_titlebar.c src/ds_coverage.c src/ds_remap.c src/ds_textview.c src/ds_color.c
     src/ds_syscolor.c src/ds_fieldcell.c src/ds_iconview.c src/ds_appviews.c src/ds_scroller.c src/ds_segment.c src/ds_layerbg.c
-    src/ds_occurrence.c src/ds_webview.c src/ds_params.c src/ds_role.c src/ds_refresh.c src/ds_prefpane.c src/ds_sysevents.c)
+    src/ds_occurrence.c src/ds_webview.c src/ds_params.c src/ds_role.c src/ds_refresh.c src/ds_prefpane.c src/ds_sysevents.c src/ds_appearance.c)
 
 # The payload MIP loads into each app: pure C, GC-neutral (System Preferences on 10.9 is
 # garbage-collected, and an __objc_imageinfo section would mark it otherwise).
@@ -221,6 +221,7 @@ dm_exe(appearance_probe gates/appearance-probe.m OUT gates OUTPUT_NAME appearanc
 target_include_directories(test_gate PRIVATE "${S}/gates")
 dm_exe(it_inspector tests/it/it_inspector.m src/ds_textview.c src/ds_syscolor.c src/ds_textcolor.c src/ds_listbg.c src/ds_color.c src/ds_remap.c
   src/ds_paint.c src/ds_coverage.c FRAMEWORKS Cocoa)
+dm_exe(it_appearance tests/it/it_appearance.m src/ds_appearance.c FRAMEWORKS Cocoa)
 dm_exe(it_listbg tests/it/it_listbg.m src/ds_listbg.c src/ds_color.c src/ds_remap.c src/ds_paint.c src/ds_coverage.c FRAMEWORKS Cocoa)
 dm_exe(it_reference tests/it/it_reference.c src/ds_reference.c)
 dm_exe(it_covreport tests/it/it_covreport.c reference/report/covreport.c src/ds_reference.c DEFS COVREPORT_NO_MAIN)
@@ -258,6 +259,7 @@ dm_test(dock-unit "sh gates/suite.sh ./test_dock")
 dm_test(it-menubar "sh gates/suite.sh ./it_menubar")
 dm_test(catalogue [=[out=`./it_catalogue 2>&1`; st=$?; echo "$out" | tail -1; [ $st -eq 0 ] || { echo "$out" | grep -v '^ok'; exit 1; }]=])
 dm_test(mipbundle "sh gates/suite.sh sh tests/it/it_mipbundle.sh")
+dm_test(appearance "sh gates/suite.sh ./it_appearance")
 dm_test(reference "./it_reference")
 dm_test(records-test "sh gates/suite.sh sh proof/test_records.sh")
 dm_test(artifacts-absent "sh gates/suite.sh sh gates/test_artifacts_absent.sh")

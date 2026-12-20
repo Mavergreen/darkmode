@@ -426,6 +426,14 @@
    "module": "ds_occurrence.c"
   },
   {
+   "id": "dm.appearance.v1",
+   "kinds": [],
+   "scope": "app",
+   "params": [],
+   "catalogue": [],
+   "module": "ds_appearance.c"
+  },
+  {
    "id": "dm.menubar.v2",
    "kinds": [],
    "scope": "system",
