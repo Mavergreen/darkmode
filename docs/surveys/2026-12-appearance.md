@@ -163,3 +163,22 @@ renders before the hook; back in light the window answered nil again.
   agrees, for what it watched: on a switch it saw only the theme notification. Announcing a
   switch the way Mojave does means sending both ourselves, and `setNeedsDisplay:YES` for the
   redraw.
+
+## An app that follows the system: Mavericks Paseo
+
+Paseo 0.21.5-mavericks.1 (`dev.mavergreen.paseo`, not sandboxed) on AquaWebKit's WKWebView,
+its appearance set to System (the default), on the 10.9.5 VM with darkmode's package and MIP on:
+
+- With its record (`dm.appearance.v1`, `"paints": false`): `darkmode dark` turns its whole
+  window dark at once, in Paseo's own dark palette, and `darkmode light` turns it back. Launched
+  while dark, the first frame of its window caught (screenshots every 1.5 s) was already dark;
+  a light frame shorter than that cannot be ruled out.
+- With no record and the knob off: after `darkmode dark` it stays light while the menu bar and
+  the Dock go dark (no appearance answer is installed there). Paseo's window is all web
+  content, so darkmode's painting leaves nothing visibly changed.
+- With no record and the knob on (`darkmode unproven on`, Paseo relaunched): launched light, it
+  went dark on `darkmode dark` (the way back to light was not captured), and darkmode paints it
+  as well. That changes nothing that shows: below the menu bar the dark screenshots, record and
+  knob, are pixel for pixel the same, since everything in Paseo's window is web content, which
+  darkmode does not paint. The record's `"paints": false` keeps the painting out all the same:
+  there is nothing in Paseo for it to do.

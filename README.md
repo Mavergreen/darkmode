@@ -35,6 +35,26 @@ Location Services comes back on, as long as Auto stays on and you stay logged
 in. If Auto was already on before Dark Mode.app first ran, it does not ask at
 login: turn Auto off and on again to be asked.
 
+## Apps that follow the system's appearance
+
+An app written for later macOS can follow the system's Light or Dark by
+itself. darkmode answers it as Mojave would, so it follows darkmode too: it
+draws itself dark when you choose Dark, and switches as you do, open windows
+included. darkmode leaves such an app's own look alone. Today that is
+[Mavericks Paseo](https://github.com/Mavergreen/paseo) (which needs AquaWebKit:
+see its own install notes) with its appearance set to System; others join as
+their records in `proof/apps/` name it.
+
+For developers trying an app darkmode has not proven yet:
+
+    darkmode unproven on | off | status
+
+With it on, every app you open afterwards gets both the answer and darkmode's
+own painting, except that an app whose record says it paints itself (as
+Paseo's does) gets the answer only. The menu bar, the Dock and Notification
+Center keep darkmode's system look only, and sandboxed apps (TextEdit,
+Preview, ...) do not see the setting.
+
 ## AppleScript
 
 On 10.9, write:

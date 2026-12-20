@@ -1,0 +1,14 @@
+{
+ "schema": 1,
+ "bundle_id": "dev.mavergreen.paseo",
+ "name": "Paseo",
+ "kind": "app",
+ "proven": null,
+ "analyzer": null,
+ "fixes": {"dm.appearance.v1": []},
+ "findings": [],
+ "driven": null,
+ "paints": false,
+ "verdict": "unproven",
+ "date": "2026-12-20"
+}
