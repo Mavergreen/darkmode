@@ -13,7 +13,12 @@
    The *_inert cases each run a child of their own (IT_APPEARANCE_CHILD=<case>): with
    DM_APPEARANCE_TEST_MISSING=1 the module looks a getter up under a name that does not exist,
    with DM_APPEARANCE_TEST_NOT_DEFAULT=1 it takes the stand-in for one that is not the default.
-   in_app_bundle runs one from a copy of this binary inside an .app, as an app's process is. */
+   switch_storm runs one too: an observer that keeps switching back, which must not hang, and
+   in_app_bundle one from a copy of this binary inside an .app, as an app's process is.
+   The switch cases (switch_events onwards) watch what a switch announces the way the probe
+   watches Mojave's: a KVO observer (prior and after) on each subject's effectiveAppearance and
+   the views' viewDidChangeEffectiveAppearance. webview_follows needs a WKWebView (AquaWebKit,
+   Task 5); without one it prints "skip - webview_follows". */
 
 static NSString *const kAqua = @"NSAppearanceNameAqua", *const kDark = @"NSAppearanceNameDarkAqua";
 
@@ -46,6 +51,64 @@ static NSString *best(id o, NSArray *names) {
 }
 
 static NSArray *g_subjects;   /* name, object, name, object, ... */
+
+/* KVO events and callbacks on any object, counted: "<kind> <pointer>" */
+static NSCountedSet *g_counted;
+
+/* what a switch announces: "<subject> <kind>" in arrival order, and what each saw then */
+static NSMutableArray *g_events, *g_saw;
+static NSString *subjectOf(id o) {
+    for (NSUInteger i = 0; i < [g_subjects count]; i += 2) if (g_subjects[i + 1] == o) return g_subjects[i];
+    return nil;
+}
+static void event(id o, NSString *kind) {
+    NSString *s = subjectOf(o);
+    if (!g_events || !s) return;
+    [g_events addObject:[NSString stringWithFormat:@"%@ %@", s, kind]];
+    [g_saw addObject:nameOf(effective(o))];
+}
+@interface ITView : NSView @end
+@implementation ITView
+static char kLastSaw;
+- (void)viewDidChangeEffectiveAppearance {
+    event(self, @"viewDidChangeEffectiveAppearance");
+    [g_counted addObject:[NSString stringWithFormat:@"callback %p", self]];
+    objc_setAssociatedObject(self, &kLastSaw, nameOf(effective(self)), OBJC_ASSOCIATION_RETAIN);
+}
+- (void)setNeedsDisplay:(BOOL)flag {
+    if (flag) [g_counted addObject:[NSString stringWithFormat:@"redraw %p", self]];
+    [super setNeedsDisplay:flag];
+}
+@end
+@interface ITCounter : NSObject @end
+@implementation ITCounter
+- (void)observeValueForKeyPath:(NSString *)k ofObject:(id)o change:(NSDictionary *)c context:(void *)x {
+    (void)k; (void)x;
+    [g_counted addObject:[NSString stringWithFormat:@"%@ %p", [c[NSKeyValueChangeNotificationIsPriorKey] boolValue] ? @"kvo-will" : @"kvo-did", o]];
+}
+@end
+static int g_reenter = -1;   /* the switch an observer asks for, once, from window's did-change */
+static NSMutableDictionary *g_inside;   /* "app"/"window" -> what the others answered in its did-change */
+static NSString *answers_of(NSArray *names) {
+    NSMutableArray *a = [NSMutableArray array];
+    for (NSString *n in names) {
+        NSUInteger i = [g_subjects indexOfObject:n];
+        [a addObject:[NSString stringWithFormat:@"%@=%@", n, nameOf(effective(g_subjects[i + 1]))]];
+    }
+    return [a componentsJoinedByString:@","];
+}
+@interface ITObserver : NSObject @end
+@implementation ITObserver
+- (void)observeValueForKeyPath:(NSString *)k ofObject:(id)o change:(NSDictionary *)c context:(void *)x {
+    (void)k; (void)x;
+    BOOL prior = [c[NSKeyValueChangeNotificationIsPriorKey] boolValue];
+    event(o, prior ? @"kvo-will" : @"kvo-did");
+    NSString *s = subjectOf(o);
+    if (!prior && g_inside && [s isEqual:@"app"]) g_inside[s] = answers_of(@[@"window", @"view", @"subview"]);
+    if (!prior && g_inside && [s isEqual:@"window"]) g_inside[s] = answers_of(@[@"view"]);
+    if (!prior && g_reenter >= 0 && [subjectOf(o) isEqual:@"window"]) { int to = g_reenter; g_reenter = -1; ds_appearance_set_dark(to); }
+}
+@end
 static NSArray *lists(void) { return @[@[kAqua, kDark], @[kAqua], @[kDark]]; }
 static NSString *question(NSArray *l) { return [@"best:" stringByAppendingString:[l componentsJoinedByString:@","]]; }
 
@@ -66,11 +129,11 @@ static void build_subjects(void) {
     NSRect r = NSMakeRect(100, 100, 300, 200);
     NSWindow *window = [[NSWindow alloc] initWithContentRect:r styleMask:NSTitledWindowMask backing:NSBackingStoreBuffered defer:NO];
     NSWindow *windowAqua = [[NSWindow alloc] initWithContentRect:NSOffsetRect(r, 350, 0) styleMask:NSTitledWindowMask backing:NSBackingStoreBuffered defer:NO];
-    NSView *view = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 300, 200)];
-    NSView *subview = [[NSView alloc] initWithFrame:NSMakeRect(10, 10, 50, 50)];
-    NSView *viewDark = [[NSView alloc] initWithFrame:NSMakeRect(100, 10, 100, 100)];
-    NSView *subviewInDark = [[NSView alloc] initWithFrame:NSMakeRect(10, 10, 50, 50)];
-    NSView *viewInAqua = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 300, 200)];
+    NSView *view = [[ITView alloc] initWithFrame:NSMakeRect(0, 0, 300, 200)];
+    NSView *subview = [[ITView alloc] initWithFrame:NSMakeRect(10, 10, 50, 50)];
+    NSView *viewDark = [[ITView alloc] initWithFrame:NSMakeRect(100, 10, 100, 100)];
+    NSView *subviewInDark = [[ITView alloc] initWithFrame:NSMakeRect(10, 10, 50, 50)];
+    NSView *viewInAqua = [[ITView alloc] initWithFrame:NSMakeRect(0, 0, 300, 200)];
     [window setContentView:view];
     [view addSubview:subview];
     [view addSubview:viewDark];
@@ -214,6 +277,298 @@ static void matches_mojave(void) {
           [rows count] ? [d componentsJoinedByString:@"; "] : [path stringByAppendingString:@": no rows"]);
 }
 
+/* Run the loop until done() or <timeout> seconds; returns done(). */
+static BOOL pump(double timeout, BOOL (^done)(void)) {
+    NSDate *until = [NSDate dateWithTimeIntervalSinceNow:timeout];
+    while (!(done && done()) && [until timeIntervalSinceNow] > 0)
+        [[NSRunLoop currentRunLoop] runMode:NSDefaultRunLoopMode beforeDate:[NSDate dateWithTimeIntervalSinceNow:0.05]];
+    return done && done();
+}
+
+/* KVO on every subject's effectiveAppearance, prior and after, from now until unwatch() */
+static ITObserver *g_observer;
+static void watch(void) {
+    if (!g_observer) g_observer = [ITObserver new];
+    for (NSUInteger i = 0; i < [g_subjects count]; i += 2)
+        [g_subjects[i + 1] addObserver:g_observer forKeyPath:@"effectiveAppearance" options:NSKeyValueObservingOptionPrior context:NULL];
+    g_events = [NSMutableArray new];
+    g_saw = [NSMutableArray new];
+}
+static void unwatch(void) {
+    for (NSUInteger i = 0; i < [g_subjects count]; i += 2)
+        [g_subjects[i + 1] removeObserver:g_observer forKeyPath:@"effectiveAppearance"];
+    [g_events release]; [g_saw release];
+    g_events = g_saw = nil;
+}
+
+/* Mojave's events from the artifact, each way ("switch-dark", "switch-light"): "<subject>
+   <kind>" in arrival order (any " | answers" after them dropped); the theme notification
+   (darkmode's tool posts its own) left out */
+static NSDictionary *mojave_events(NSString *path) {
+    NSMutableDictionary *ways = [NSMutableDictionary dictionary];
+    NSMutableArray *way = nil;
+    for (NSString *line in [[NSString stringWithContentsOfFile:path encoding:NSUTF8StringEncoding error:NULL] componentsSeparatedByString:@"\n"]) {
+        NSArray *f = [[line componentsSeparatedByString:@" |"][0] componentsSeparatedByString:@" "];
+        if ([f count] != 4 || ![f[0] isEqual:@"event"]) continue;
+        if ([f[2] isEqual:@"system"]) {
+            if ([f[3] hasPrefix:@"switch-"]) ways[f[3]] = way = [NSMutableArray array];
+            continue;
+        }
+        [way addObject:[NSString stringWithFormat:@"%@ %@", f[2], f[3]]];
+    }
+    return ways;
+}
+
+/* One way of a switch: set_dark(<dark>) watched. What should arrive, per Mojave: for every
+   subject one object at a time, KVO will then did, will seeing the answer before and did the
+   one after; a view whose answer changed then viewDidChangeEffectiveAppearance, seeing the new;
+   the app first, then each window followed by its own views depth first. In the app's
+   did-change the windows and views still answer the old appearance, in a window's its views do
+   (Mojave, measured with appearance-probe --switch --answers). With the artifact's events
+   <mojave>, the whole sequence is Mojave's. Returns what differs. */
+static NSArray *switch_way(int dark, NSArray *mojave) {
+    NSDictionary *before = table();
+    watch();
+    g_inside = [NSMutableDictionary dictionary];
+    ds_appearance_set_dark(dark);
+    NSArray *events = [[g_events copy] autorelease], *saw = [[g_saw copy] autorelease];
+    NSDictionary *inside = g_inside;
+    g_inside = nil;
+    unwatch();
+    NSDictionary *after = table();
+    NSMutableArray *bad = [NSMutableArray array];
+    NSMutableDictionary *kinds = [NSMutableDictionary dictionary];
+    NSMutableArray *willOrder = [NSMutableArray array];
+    for (NSUInteger i = 0; i < [events count]; i++) {
+        NSArray *f = [events[i] componentsSeparatedByString:@" "];
+        NSString *s = f[0], *kind = f[1], *k = [s stringByAppendingString:@" effective"];
+        if (!kinds[s]) kinds[s] = [NSMutableArray array];
+        [kinds[s] addObject:kind];
+        NSString *prev = i ? events[i - 1] : @"";
+        NSString *want = [kind isEqual:@"kvo-will"] ? before[k] : after[k];
+        if (![saw[i] isEqual:want]) [bad addObject:[NSString stringWithFormat:@"%@ saw %@, not %@", events[i], saw[i], want]];
+        if ([kind isEqual:@"kvo-will"]) [willOrder addObject:s];
+        if ([kind isEqual:@"kvo-did"] && ![prev isEqual:[s stringByAppendingString:@" kvo-will"]])
+            [bad addObject:[NSString stringWithFormat:@"%@ after %@", events[i], prev]];
+        if ([kind isEqual:@"viewDidChangeEffectiveAppearance"] && ![prev isEqual:[s stringByAppendingString:@" kvo-did"]])
+            [bad addObject:[NSString stringWithFormat:@"%@ after %@", events[i], prev]];
+    }
+    for (NSUInteger i = 0; i < [g_subjects count]; i += 2) {
+        NSString *s = g_subjects[i], *k = [s stringByAppendingString:@" effective"];
+        BOOL view = [g_subjects[i + 1] isKindOfClass:[NSView class]];
+        NSMutableArray *want = [NSMutableArray arrayWithObjects:@"kvo-will", @"kvo-did", nil];
+        if (view && ![before[k] isEqual:after[k]]) [want addObject:@"viewDidChangeEffectiveAppearance"];
+        NSArray *got = kinds[s] ? kinds[s] : @[];
+        if (![got isEqual:want]) [bad addObject:[NSString stringWithFormat:@"%@: %@, not %@", s, [got componentsJoinedByString:@","], [want componentsJoinedByString:@","]]];
+    }
+    NSArray *tree = @[@"window", @"view", @"subview", @"view-dark", @"subview-in-dark"], *treeAqua = @[@"window-aqua", @"view-in-aqua"];
+    NSArray *order = [@[@"app"] arrayByAddingObjectsFromArray:[tree arrayByAddingObjectsFromArray:treeAqua]];
+    NSArray *orderAquaFirst = [@[@"app"] arrayByAddingObjectsFromArray:[treeAqua arrayByAddingObjectsFromArray:tree]];
+    if (![willOrder isEqual:order] && ![willOrder isEqual:orderAquaFirst])
+        [bad addObject:[NSString stringWithFormat:@"told in the order %@", [willOrder componentsJoinedByString:@","]]];
+    NSString *old = before[@"window effective"], *oldView = before[@"view effective"];
+    NSString *inApp = [NSString stringWithFormat:@"window=%@,view=%@,subview=%@", old, oldView, before[@"subview effective"]];
+    NSString *inWindow = [NSString stringWithFormat:@"view=%@", oldView];
+    if (![inside[@"app"] isEqual:inApp]) [bad addObject:[NSString stringWithFormat:@"in app's did-change: %@, not %@", inside[@"app"], inApp]];
+    if (![inside[@"window"] isEqual:inWindow]) [bad addObject:[NSString stringWithFormat:@"in window's did-change: %@, not %@", inside[@"window"], inWindow]];
+    if (mojave && ![events isEqual:mojave])
+        [bad addObject:[NSString stringWithFormat:@"%@, Mojave %@", [events componentsJoinedByString:@","], [mojave componentsJoinedByString:@","]]];
+    return bad;
+}
+
+static void switch_events(void) {
+    NSString *path = artifact();
+    NSDictionary *mojave = path ? mojave_events(path) : nil;
+    if (!path) printf("regenerate: (switch_events) as for matches_mojave: ./appearance-probe --switch > gates/reference/appearance-macos-<ver>.txt, on macOS 10.14+ (reference/ARTIFACTS.md)\n");
+    if (path && !([mojave[@"switch-dark"] count] && [mojave[@"switch-light"] count])) {
+        expect("switch_events", 0, [path stringByAppendingString:@": no events each way"]);
+        return;
+    }
+    ds_appearance_set_dark(0);
+    NSMutableArray *bad = [NSMutableArray array];
+    for (NSString *d in switch_way(1, mojave[@"switch-dark"])) [bad addObject:[@"dark: " stringByAppendingString:d]];
+    for (NSString *d in switch_way(0, mojave[@"switch-light"])) [bad addObject:[@"light: " stringByAppendingString:d]];
+    expect("switch_events", ![bad count], [bad componentsJoinedByString:@"; "]);
+}
+
+static void no_events_when_unchanged(void) {
+    ds_appearance_set_dark(1);
+    watch();
+    ds_appearance_set_dark(1);
+    NSString *got = [g_events componentsJoinedByString:@","];
+    unwatch();
+    ds_appearance_set_dark(0);
+    expect("no_events_when_unchanged", ![got length], got);
+}
+
+/* a switch asked for while one is announced (an observer's run loop, say) is not lost: it
+   follows once the first is told everywhere */
+static void switch_during_switch(void) {
+    ds_appearance_set_dark(0);
+    watch();
+    g_reenter = 0;
+    ds_appearance_set_dark(1);
+    NSArray *events = [[g_events copy] autorelease];
+    unwatch();
+    g_reenter = -1;
+    NSString *now = nameOf(effective(g_subjects[5]));
+    NSUInteger wills = 0;
+    for (NSString *e in events) if ([e isEqual:@"view kvo-will"]) wills++;
+    int dark = ds_appearance_is_dark_answer();
+    ds_appearance_set_dark(0);
+    expect("switch_during_switch", [now isEqual:@"nil"] && wills == 2 && !dark,
+          [NSString stringWithFormat:@"view %@ after, told %lu times", now, (unsigned long)wills]);
+}
+
+/* a view added while dark answers dark, and light once light again (10.9's own, nil): what it
+   cached from its superviews is not kept */
+static void late_view_current(void) {
+    ds_appearance_set_dark(1);
+    NSView *late = [[[ITView alloc] initWithFrame:NSMakeRect(60, 60, 20, 20)] autorelease];
+    [g_subjects[5] addSubview:late];   /* view, in window */
+    NSString *dark = nameOf(effective(late));
+    ds_appearance_set_dark(0);
+    NSString *light = nameOf(effective(late));
+    [late removeFromSuperview];
+    expect("late_view_current", [dark isEqual:kDark] && [light isEqual:@"nil"], [NSString stringWithFormat:@"dark %@, light %@", dark, light]);
+}
+
+/* a window out while the switch happens answers dark once in, and its view was told */
+static void hidden_window_current(void) {
+    NSWindow *w = [[NSWindow alloc] initWithContentRect:NSMakeRect(100, 400, 200, 100) styleMask:NSTitledWindowMask backing:NSBackingStoreBuffered defer:NO];
+    [w setReleasedWhenClosed:NO];
+    NSView *v = [[[ITView alloc] initWithFrame:NSMakeRect(10, 10, 50, 50)] autorelease];
+    [[w contentView] addSubview:v];
+    [w orderFront:nil];
+    [w orderOut:nil];
+    ds_appearance_set_dark(1);
+    [w orderFront:nil];
+    NSString *win = nameOf(effective(w)), *view = nameOf(effective(v)), *told = objc_getAssociatedObject(v, &kLastSaw);
+    ds_appearance_set_dark(0);
+    [w close];
+    [w release];
+    expect("hidden_window_current", [win isEqual:kDark] && [view isEqual:kDark] && [told isEqual:kDark],
+          [NSString stringWithFormat:@"window %@, view %@, its last callback saw %@", win, view, told]);
+}
+
+/* An appearance set to the stand-in (an app's `x.appearance = y.effectiveAppearance` while
+   dark) is set: on a window (<onWindow>), or on a view, the subtree stays dark once light, as on
+   Mojave. The switch tells those views (the KVO pair) but nothing changed for them: no callback,
+   no setNeedsDisplay:YES of their own. */
+static void standin_kept(const char *name, BOOL onWindow) {
+    ds_appearance_set_dark(1);
+    NSWindow *w = [[NSWindow alloc] initWithContentRect:NSMakeRect(100, 400, 200, 100) styleMask:NSTitledWindowMask backing:NSBackingStoreBuffered defer:NO];
+    [w setReleasedWhenClosed:NO];
+    NSView *top = [[[ITView alloc] initWithFrame:NSMakeRect(0, 0, 200, 100)] autorelease];
+    NSView *set = [[[ITView alloc] initWithFrame:NSMakeRect(10, 10, 100, 80)] autorelease];
+    NSView *sub = [[[ITView alloc] initWithFrame:NSMakeRect(10, 10, 50, 50)] autorelease];
+    [w setContentView:top];
+    [top addSubview:set];
+    [set addSubview:sub];
+    id standin = onWindow ? effective(NSApp) : effective(top);
+    ((void (*)(id, SEL, id))objc_msgSend)(onWindow ? (id)w : (id)set, @selector(setAppearance:), standin);
+    [w orderFront:nil];
+    NSArray *watched = onWindow ? @[top, set, sub] : @[set, sub];
+    ITCounter *c = [[ITCounter new] autorelease];
+    g_counted = [NSCountedSet set];
+    for (NSView *v in watched) [v addObserver:c forKeyPath:@"effectiveAppearance" options:NSKeyValueObservingOptionPrior context:NULL];
+    ds_appearance_set_dark(0);
+    NSMutableArray *bad = [NSMutableArray array];
+    if (![nameOf(standin) isEqual:kDark]) [bad addObject:[NSString stringWithFormat:@"set %@", nameOf(standin)]];
+    for (NSView *v in watched) {
+        NSString *n = nameOf(effective(v));
+        NSUInteger will = [g_counted countForObject:[NSString stringWithFormat:@"kvo-will %p", v]];
+        NSUInteger did = [g_counted countForObject:[NSString stringWithFormat:@"kvo-did %p", v]];
+        NSUInteger told = [g_counted countForObject:[NSString stringWithFormat:@"callback %p", v]];
+        NSUInteger redraw = [g_counted countForObject:[NSString stringWithFormat:@"redraw %p", v]];
+        if (![n isEqual:kDark] || will != 1 || did != 1 || told || redraw)
+            [bad addObject:[NSString stringWithFormat:@"%@ %@: will %lu did %lu callback %lu redraw %lu", v == top ? @"content" : v == set ? @"set" : @"sub",
+                            n, (unsigned long)will, (unsigned long)did, (unsigned long)told, (unsigned long)redraw]];
+        [v removeObserver:c forKeyPath:@"effectiveAppearance"];
+    }
+    g_counted = nil;
+    [w orderOut:nil];
+    [w close];
+    [w release];
+    expect(name, ![bad count], [bad componentsJoinedByString:@"; "]);
+}
+
+static void set_dark_later(void *dark) { ds_appearance_set_dark((int)(intptr_t)dark); }
+
+/* a switch asked for on another thread happens on the main thread, announced */
+static void off_main_switch(void) {
+    ds_appearance_set_dark(0);
+    watch();
+    dispatch_async_f(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), (void *)1, set_dark_later);
+    BOOL switched = pump(3, ^BOOL { return ds_appearance_is_dark_answer(); });
+    BOOL told = [g_events containsObject:@"view viewDidChangeEffectiveAppearance"];
+    unwatch();
+    ds_appearance_set_dark(0);
+    expect("off_main_switch", switched && told, [NSString stringWithFormat:@"switched %d, view told %d", switched, told]);
+}
+
+/* switch_storm's child: an observer that switches back from every window's did-change; the
+   switch returns, told the window 8 times, and logs one line */
+static int g_storm;
+@interface ITStorm : NSObject @end
+@implementation ITStorm
+- (void)observeValueForKeyPath:(NSString *)k ofObject:(id)o change:(NSDictionary *)c context:(void *)x {
+    (void)k; (void)o; (void)x;
+    if ([c[NSKeyValueChangeNotificationIsPriorKey] boolValue]) return;
+    g_storm++;
+    ds_appearance_set_dark(ds_appearance_is_dark_answer());   /* the old mode again */
+}
+@end
+static int storm_child(void) {
+    openlog("it_appearance", LOG_PERROR, LOG_USER);
+    [NSApplication sharedApplication];
+    NSWindow *w = [[NSWindow alloc] initWithContentRect:NSMakeRect(100, 100, 200, 100) styleMask:NSTitledWindowMask backing:NSBackingStoreBuffered defer:NO];
+    int installed = ds_appearance_install();
+    [w addObserver:[ITStorm new] forKeyPath:@"effectiveAppearance" options:NSKeyValueObservingOptionPrior context:NULL];
+    ds_appearance_set_dark(1);
+    fflush(stderr);
+    printf("child storm returned installed=%d told=%d end\n", installed, g_storm);
+    return 0;
+}
+
+/* AquaWebKit's WKWebView answers prefers-color-scheme as the switch says. 10.9.5's own WebKit
+   (Safari 9's) has a WKWebView too, which knows nothing of the media query: AquaWebKit is told
+   apart as mavericks-paseo's preinstall does, by its WKAquaWebKitLayerHostingView. */
+static void webview_follows(void) {
+    Class wk = NSClassFromString(@"WKWebView"), conf = NSClassFromString(@"WKWebViewConfiguration");
+    if (!wk || !conf || !NSClassFromString(@"WKAquaWebKitLayerHostingView")) {
+        printf("skip - webview_follows (AquaWebKit is not installed)\n");
+        return;
+    }
+    NSWindow *w = [[NSWindow alloc] initWithContentRect:NSMakeRect(100, 400, 200, 100) styleMask:NSTitledWindowMask backing:NSBackingStoreBuffered defer:NO];
+    [w setReleasedWhenClosed:NO];
+    id web = ((id (*)(id, SEL, NSRect, id))objc_msgSend)([wk alloc], sel_registerName("initWithFrame:configuration:"), NSMakeRect(0, 0, 200, 100), [[conf new] autorelease]);
+    [[w contentView] addSubview:web];
+    [w orderFront:nil];
+    ((id (*)(id, SEL, id, id))objc_msgSend)(web, sel_registerName("loadHTMLString:baseURL:"),
+        @"<style>body{background:#fff}@media (prefers-color-scheme:dark){body{background:#000}}</style>", nil);
+    BOOL loaded = pump(10, ^BOOL { return !((signed char (*)(id, SEL))objc_msgSend)(web, sel_registerName("isLoading")); });
+    NSString *(^ask)(void) = ^NSString *{
+        __block NSString *r = nil;
+        ((void (*)(id, SEL, id, id))objc_msgSend)(web, sel_registerName("evaluateJavaScript:completionHandler:"),
+            @"matchMedia('(prefers-color-scheme: dark)').matches", ^(id v, NSError *e) { r = [(e ? [e localizedDescription] : [v description]) copy]; });
+        pump(5, ^BOOL { return r != nil; });
+        return r ? [r autorelease] : @"no answer";
+    };
+    ds_appearance_set_dark(1);
+    pump(0.3, nil);
+    NSString *dark = ask();
+    ds_appearance_set_dark(0);
+    pump(0.3, nil);
+    NSString *light = ask();
+    [web removeFromSuperview];
+    [web release];
+    [w close];
+    [w release];
+    expect("webview_follows", loaded && [dark isEqual:@"1"] && [light isEqual:@"0"],
+          [NSString stringWithFormat:@"loaded %d, dark %@, light %@", loaded, dark, light]);
+}
+
 static id no_appearance(id self, SEL _cmd) { (void)self; (void)_cmd; return nil; }
 static int recaulk_int(id self, SEL _cmd) { (void)self; (void)_cmd; return 0; }
 
@@ -245,9 +600,10 @@ static int inert_child(const char *which) {
     return 0;
 }
 
-/* <name>: in a child (with <env> too), install returns 0 twice and logs one line, leaves no
-   stand-in class and adds nothing, and the answers stay 10.9's own. */
-static void inert_case(NSString *name, NSDictionary *env) {
+/* <name>: in a child (with <env> too), install returns 0 twice and logs one line (saying
+   <why>, when given: which check failed), leaves no stand-in class and adds nothing, and the
+   answers stay 10.9's own. */
+static void child_case(NSString *name, NSDictionary *env, NSString *want, NSString *why) {
     NSTask *t = [[[NSTask alloc] init] autorelease];
     NSPipe *p = [NSPipe pipe];
     NSMutableDictionary *e = [[[[NSProcessInfo processInfo] environment] mutableCopy] autorelease];
@@ -262,12 +618,13 @@ static void inert_case(NSString *name, NSDictionary *env) {
     [t waitUntilExit];
     NSString *out = [[[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding] autorelease];
     NSUInteger logs = 0;
-    BOOL saw = NO;
+    BOOL saw = NO, said = !why;
     for (NSString *l in [out componentsSeparatedByString:@"\n"]) {
         if ([l rangeOfString:@"darkmode: appearance: "].location != NSNotFound) logs++;
-        if ([l hasPrefix:@"child install=0 again=0 own=1 best-added=0 standin-class=0 "]) saw = YES;
+        if (why && [l rangeOfString:[@"darkmode: appearance: " stringByAppendingString:why]].location != NSNotFound) said = YES;
+        if ([l hasPrefix:want]) saw = YES;
     }
-    expect([name UTF8String], [t terminationStatus] == 0 && saw && logs == 1,
+    expect([name UTF8String], [t terminationStatus] == 0 && saw && said && logs == 1,
           [NSString stringWithFormat:@"exit %d, %lu log lines: %@", [t terminationStatus], (unsigned long)logs,
            [[out stringByReplacingOccurrencesOfString:@"\n" withString:@" | "] stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]]]);
 }
@@ -307,9 +664,13 @@ static void in_app_bundle(void) {
            && [out rangeOfString:@"\nchild install=1 again=1 own=0 best-added=1 standin-class=1 (nil nil - / NSAppearanceNameDarkAqua NSAppearanceNameDarkAqua NSAppearanceNameDarkAqua)\n"].location != NSNotFound,
            [NSString stringWithFormat:@"made %d, exit %d: %@", made, status, [[out stringByReplacingOccurrencesOfString:@"\n" withString:@" | "] stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]]]);
 }
+static void inert_case(NSString *name, NSDictionary *env, NSString *why) {
+    child_case(name, env, @"child install=0 again=0 own=1 best-added=0 standin-class=0 ", why);
+}
 
 int main(void) {
     @autoreleasepool {
+        if (getenv("IT_APPEARANCE_CHILD") && !strcmp(getenv("IT_APPEARANCE_CHILD"), "switch_storm")) return storm_child();
         if (getenv("IT_APPEARANCE_CHILD")) return inert_child(getenv("IT_APPEARANCE_CHILD"));
         [NSApplication sharedApplication];
         [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
@@ -370,12 +731,22 @@ int main(void) {
         expect("app_own_appearance", [set isEqual:kAqua] && [unset isEqual:kDark], [NSString stringWithFormat:@"set %@, unset %@", set, unset]);
         current_drawing_in_drawrect();
 
+        switch_events();
+        no_events_when_unchanged();
+        switch_during_switch();
+        late_view_current();
+        hidden_window_current();
+        standin_kept("standin_window_kept", YES);
+        standin_kept("standin_view_kept", NO);
+        off_main_switch();
+        child_case(@"switch_storm", @{}, @"child storm returned installed=1 told=8 end", nil);
+        webview_follows();
         in_app_bundle();
 
-        inert_case(@"missing_internal_inert", @{@"DM_APPEARANCE_TEST_MISSING": @"1"});
-        inert_case(@"standin_not_default_inert", @{@"DM_APPEARANCE_TEST_NOT_DEFAULT": @"1"});
-        inert_case(@"inherited_getter_inert", @{});
-        inert_case(@"recaulk_other_kind_inert", @{});
+        inert_case(@"missing_internal_inert", @{@"DM_APPEARANCE_TEST_MISSING": @"1"}, @"no -[NSView effectiveAppearance]");
+        inert_case(@"standin_not_default_inert", @{@"DM_APPEARANCE_TEST_NOT_DEFAULT": @"1"}, @"the stand-in is not the default Aqua (as the test asked)");
+        inert_case(@"inherited_getter_inert", @{}, @"no -[NSView effectiveAppearance]");
+        inert_case(@"recaulk_other_kind_inert", @{}, @"an -[NSApplication effectiveAppearance] of another kind");
 
         printf("APPEARANCE %s\n", g_fail ? "FAIL" : "OK");
         return g_fail;

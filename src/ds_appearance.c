@@ -4,6 +4,7 @@
 #include <objc/runtime.h>
 #include <objc/message.h>
 #include <objc/objc-auto.h>
+#include <pthread.h>
 #include <stdlib.h>
 #include <string.h>
 #include <syslog.h>
@@ -15,27 +16,52 @@ static SEL S(const char *name) { return sel_registerName(name); }
 #define DARK_AQUA CFSTR("NSAppearanceNameDarkAqua")
 
 static int g_state;      /* 0 not tried, 1 installed, -1 inert */
-static int g_dark;
+static int g_dark;       /* written on the main thread only */
+/* While a switch is announced (main thread): the objects already told answer the new mode, the
+   rest still the old (g_dark), so each observer's will-change sees the old answer and its
+   did-change the new, one object at a time as Mojave sends them. */
+static CFMutableSetRef g_told;
 static id g_standin;     /* never released: alloc/init's +1 owns it without GC; under GC that is
                             no root, so a CFRetain makes one */
 static Class g_appearance;
 static IMP g_view_orig, g_window_orig;
 
+/* the mode <o> answers: during an announcement, the new one once <o> has been told */
+static int dark_for(id o) {
+    return pthread_main_np() && g_told && CFSetContainsValue(g_told, o) ? !g_dark : g_dark;
+}
+
+/* Whether the stand-in in <v>'s cache was set: on <v>, a superview or its window (an app's
+   `x.appearance = y.effectiveAppearance` while dark stores the stand-in there, and the subtree
+   stays dark, as on Mojave). If not, <v> took it from a superview's answer when it recached
+   (10.9 asks the superviews, through this getter, where the window has a custom appearance in a
+   subview): that is "nothing set", and follows the mode. */
+static int standin_set_above(id v) {
+    SEL own = S("appearance"), up = S("superview");
+    for (id x = v; x; x = MSG(id, id, SEL)(x, up)) {
+        id a = MSG(id, id, SEL)(x, own);
+        if (a) return a == g_standin;   /* the closest one set is the one inherited */
+    }
+    id w = MSG(id, id, SEL)(v, S("window"));
+    return w && MSG(id, id, SEL)(w, own) == g_standin;
+}
+
 /* 10.9 ends both getters in nil when nothing is set (the survey): there, dark answers the stand-in. */
 static id view_effective(id self, SEL _cmd) {
     id a = ((id (*)(id, SEL))g_view_orig)(self, _cmd);
-    return (!a && g_dark) ? g_standin : a;
+    if (a == g_standin && !standin_set_above(self)) a = 0;
+    return (!a && dark_for(self)) ? g_standin : a;
 }
 static id window_effective(id self, SEL _cmd) {
     id a = ((id (*)(id, SEL))g_window_orig)(self, _cmd);
-    return (!a && g_dark) ? g_standin : a;
+    return (!a && dark_for(self)) ? g_standin : a;
 }
 /* the app's own appearance when it has one (10.14's -[NSApplication appearance]); else the mode's */
 static id app_effective(id self, SEL _cmd) {
     (void)_cmd;
     id own = class_respondsToSelector(object_getClass(self), S("appearance")) ? MSG(id, id, SEL)(self, S("appearance")) : 0;
     if (own) return own;
-    return g_dark ? g_standin : MSG(id, Class, SEL)(g_appearance, S("_defaultAppearance"));
+    return dark_for(self) ? g_standin : MSG(id, Class, SEL)(g_appearance, S("_defaultAppearance"));
 }
 /* Mojave's: the receiver's own name if offered, else nil (no fallback across families) */
 static id best_match(id self, SEL _cmd, id names) {
@@ -166,6 +192,81 @@ int ds_appearance_install(void) {
     return g_state == 1;
 }
 
-void ds_appearance_set_dark(int dark) { g_dark = dark != 0; }
+/* Mojave's announcement for one object: KVO will-change, the object told (its answer flips),
+   did-change; where a view's answer changed, a redraw and its viewDidChangeEffectiveAppearance. */
+static void tell(id o, int view) {
+    SEL eff = S("effectiveAppearance");
+    id key = (id)CFSTR("effectiveAppearance");
+    id before = view ? MSG(id, id, SEL)(o, eff) : 0;
+    MSG(void, id, SEL, id)(o, S("willChangeValueForKey:"), key);
+    CFSetAddValue(g_told, o);
+    MSG(void, id, SEL, id)(o, S("didChangeValueForKey:"), key);
+    if (!view || MSG(id, id, SEL)(o, eff) == before) return;
+    MSG(void, id, SEL, signed char)(o, S("setNeedsDisplay:"), 1);
+    if (MSG(signed char, id, SEL, SEL)(o, S("respondsToSelector:"), S("viewDidChangeEffectiveAppearance")))
+        MSG(void, id, SEL)(o, S("viewDidChangeEffectiveAppearance"));
+}
+
+/* <list> (an NSArray, copied: a callback may change the original), each through <each> */
+static void each_of(id list, void (*each)(id)) {
+    id copy = MSG(id, id, SEL)(list, S("copy"));
+    unsigned long n = MSG(unsigned long, id, SEL)(copy, S("count"));
+    for (unsigned long i = 0; i < n; i++) each(MSG(id, id, SEL, unsigned long)(copy, S("objectAtIndex:"), i));
+    MSG(void, id, SEL)(copy, S("release"));
+}
+
+/* a view, then its subviews depth first */
+static void tell_view(id v) {
+    tell(v, 1);
+    each_of(MSG(id, id, SEL)(v, S("subviews")), tell_view);
+}
+
+/* a window, then its views from the top (the frame view, above the content view) */
+static void tell_window(id w) {
+    tell(w, 0);
+    id top = MSG(id, id, SEL)(w, S("contentView"));
+    id frame = top ? MSG(id, id, SEL)(top, S("superview")) : 0;
+    if (frame) top = frame;
+    if (top) tell_view(top);
+}
+
+/* Mojave's order: the app, then each window (ordered in or not) followed by its views. */
+static void announce(int dark) {
+    id app = MSG(id, Class, SEL)((Class)objc_getClass("NSApplication"), S("sharedApplication"));
+    g_told = CFSetCreateMutable(NULL, 0, NULL);
+    tell(app, 0);
+    each_of(MSG(id, id, SEL)(app, S("windows")), tell_window);
+    g_dark = dark;
+    CFRelease(g_told);
+    g_told = 0;
+}
+
+/* announcements in a row for one switch: more means observers keep switching back and forth */
+#define MAX_ANNOUNCEMENTS 8
+
+void ds_appearance_set_dark(int dark) {
+    static int wanted;   /* the latest mode asked for (main thread) */
+    if (!pthread_main_np()) {
+        /* all the state is the main thread's: the switch happens there, from the main run loop's
+           common modes, not the main queue, which a modal loop inside one of its blocks can hold
+           (as darkmode_payload.c's mode_changed does) */
+        CFRunLoopRef main = CFRunLoopGetMain();
+        int d = dark != 0;
+        CFRunLoopPerformBlock(main, kCFRunLoopCommonModes, ^{ ds_appearance_set_dark(d); });
+        CFRunLoopWakeUp(main);
+        return;
+    }
+    wanted = dark != 0;
+    if (g_told) return;   /* asked again from inside an announcement: that one's loop below sees it */
+    for (int n = 0; wanted != g_dark; n++) {
+        if (g_state != 1) { g_dark = wanted; break; }
+        if (n == MAX_ANNOUNCEMENTS) {
+            syslog(LOG_NOTICE, "darkmode: appearance: the mode was switched again while announced %d times in a row: stopped at %s",
+                   MAX_ANNOUNCEMENTS, g_dark ? "dark" : "light");
+            break;
+        }
+        announce(wanted);
+    }
+}
 
 int ds_appearance_is_dark_answer(void) { return g_dark; }
