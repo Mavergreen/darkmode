@@ -74,6 +74,7 @@ endfunction()
 
 if(DARKMODE_HOST)
   dm_exe(analyze gates/analyze.m OUT gates FRAMEWORKS Cocoa FLAGS -fno-objc-arc -Wno-deprecated-declarations)
+  dm_exe(appearance_probe_host gates/appearance-probe.m OUT gates OUTPUT_NAME appearance-probe FRAMEWORKS Cocoa FLAGS -fobjc-arc)
   dm_exe(records_host proof/records.c OUT proof OUTPUT_NAME records-host)
   set(_cf CoreFoundation ApplicationServices)
   dm_exe(test_menubar_host tests/unit/test_menubar.c src/ds_menubar.c src/ds_statusitems.c src/ds_rebind.c src/ds_params.c
@@ -216,6 +217,7 @@ dm_exe(it_catalogue tests/it/it_catalogue.m gates/gate.m gates/harness.m gates/c
   FRAMEWORKS Cocoa FLAGS -fno-objc-arc PAYLOAD)
 target_include_directories(it_catalogue PRIVATE "${S}/gates")
 dm_exe(test_gate gates/test_gate.m gates/gate.m OUT gates FRAMEWORKS Cocoa FLAGS -fno-objc-arc)
+dm_exe(appearance_probe gates/appearance-probe.m OUT gates OUTPUT_NAME appearance-probe FRAMEWORKS Cocoa FLAGS -fobjc-arc)
 target_include_directories(test_gate PRIVATE "${S}/gates")
 dm_exe(it_inspector tests/it/it_inspector.m src/ds_textview.c src/ds_syscolor.c src/ds_textcolor.c src/ds_listbg.c src/ds_color.c src/ds_remap.c
   src/ds_paint.c src/ds_coverage.c FRAMEWORKS Cocoa)
