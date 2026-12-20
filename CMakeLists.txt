@@ -221,7 +221,7 @@ dm_exe(appearance_probe gates/appearance-probe.m OUT gates OUTPUT_NAME appearanc
 target_include_directories(test_gate PRIVATE "${S}/gates")
 dm_exe(it_inspector tests/it/it_inspector.m src/ds_textview.c src/ds_syscolor.c src/ds_textcolor.c src/ds_listbg.c src/ds_color.c src/ds_remap.c
   src/ds_paint.c src/ds_coverage.c FRAMEWORKS Cocoa)
-dm_exe(it_appearance tests/it/it_appearance.m src/ds_appearance.c FRAMEWORKS Cocoa WebKit)
+dm_exe(it_appearance tests/it/it_appearance.m src/ds_appearance.c src/ds_params.c FRAMEWORKS Cocoa WebKit)
 dm_exe(it_listbg tests/it/it_listbg.m src/ds_listbg.c src/ds_color.c src/ds_remap.c src/ds_paint.c src/ds_coverage.c FRAMEWORKS Cocoa)
 dm_exe(it_reference tests/it/it_reference.c src/ds_reference.c)
 dm_exe(it_covreport tests/it/it_covreport.c reference/report/covreport.c src/ds_reference.c DEFS COVREPORT_NO_MAIN)
@@ -233,7 +233,7 @@ dm_exe(test_menubar tests/unit/test_menubar.c src/ds_menubar.c src/ds_statusitem
 dm_exe(test_statusitems tests/unit/test_statusitems.c src/ds_statusitems.c src/ds_menubar.c src/ds_rebind.c src/ds_params.c FRAMEWORKS ${CF} LIBS objc)
 dm_exe(test_dock tests/unit/test_dock.c src/ds_dock.c src/ds_rebind.c src/ds_params.c FRAMEWORKS ${CF} LIBS objc)
 dm_exe(it_dock tests/it/it_dock.m FRAMEWORKS Cocoa)
-dm_exe(it_params tests/it/it_params.m src/ds_params.c FRAMEWORKS Foundation FLAGS -fno-objc-arc DEFS DS_PARAMS_TEST=1)
+dm_exe(it_params tests/it/it_params.m src/ds_params.c src/ds_appearance.c FRAMEWORKS Cocoa FLAGS -fno-objc-arc DEFS DS_PARAMS_TEST=1)
 
 # dm_test(<name> <shell command>): run from the build directory, in make check's order.
 function(dm_test name)

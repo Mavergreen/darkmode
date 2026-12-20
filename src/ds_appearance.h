@@ -35,6 +35,12 @@ int ds_appearance_install(void);
    next turns (in the common modes, so a modal loop does not hold it). */
 void ds_appearance_set_dark(int dark);
 
+/* The payload's start: where ds_params_answers() says this app gets the answer, records the
+   mode (dark: the app's current one) and installs, so the first frame already answers it;
+   elsewhere nothing. Returns ds_appearance_install's answer, or 0. Main thread; after
+   ds_params_load. */
+int ds_appearance_start(int dark);
+
 /* 1 when "nothing set" answers dark (for tests). */
 int ds_appearance_is_dark_answer(void);
 

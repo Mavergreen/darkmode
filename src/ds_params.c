@@ -1,4 +1,5 @@
 #include "ds_params.h"
+#include "ds_toggle.h"
 #include <CoreFoundation/CoreFoundation.h>
 #include <dlfcn.h>
 #include <libgen.h>
@@ -18,9 +19,14 @@ static unsigned g_nfixes;
 static int g_loaded;
 static int g_unproven;              /* a `proven` array that does not list this app */
 static int g_system;                /* SystemUIServer or the Dock: the system fixes only */
+static int g_knob;                  /* the user's TryUnproven: every app as if proven and listing the answer */
+static int g_unpainted;             /* `unpainted` lists this app: it paints itself */
 #define MAX_OFF 16
 static char *g_off[MAX_OFF];
 static unsigned g_noff;
+#ifdef DS_PARAMS_TEST
+static CFStringRef g_knob_domain;   /* the knob's domain, instead of the user's DM_DOMAIN */
+#endif
 
 static char *cstr(CFTypeRef s) {
     if (!s || CFGetTypeID(s) != CFStringGetTypeID()) return NULL;
@@ -83,6 +89,17 @@ void ds_params_load(void) {
     g_system = me && (CFEqual(me, CFSTR("com.apple.systemuiserver")) || CFEqual(me, CFSTR("com.apple.dock"))
                       || CFEqual(me, CFSTR("com.apple.notificationcenterui")));
     if (me) CFRelease(me);
+    CFStringRef kd = CFSTR(DM_DOMAIN);
+#ifdef DS_PARAMS_TEST
+    if (g_knob_domain) kd = g_knob_domain;
+#endif
+    CFPreferencesAppSynchronize(kd);
+    CFPropertyListRef knob = CFPreferencesCopyAppValue(CFSTR(DM_UNPROVEN_KEY), kd);
+    if (knob) {
+        if (CFGetTypeID(knob) == CFBooleanGetTypeID()) g_knob = CFBooleanGetValue(knob);
+        else if (CFGetTypeID(knob) == CFNumberGetTypeID()) { int n = 0; CFNumberGetValue(knob, kCFNumberIntType, &n); g_knob = n != 0; }
+        CFRelease(knob);
+    }
     char path[PATH_MAX];
     const char *env = getenv("DM_FIXES_PLIST");
     if (env) { strncpy(path, env, sizeof path - 1); path[sizeof path - 1] = 0; }
@@ -100,6 +117,9 @@ void ds_params_load(void) {
         CFTypeRef proven = CFDictionaryGetValue(plist, CFSTR("proven"));
         if (proven && CFGetTypeID(proven) == CFArrayGetTypeID())
             g_unproven = !app || !CFArrayContainsValue(proven, CFRangeMake(0, CFArrayGetCount(proven)), app);
+        CFTypeRef unpainted = CFDictionaryGetValue(plist, CFSTR("unpainted"));
+        if (app && unpainted && CFGetTypeID(unpainted) == CFArrayGetTypeID())
+            g_unpainted = CFArrayContainsValue(unpainted, CFRangeMake(0, CFArrayGetCount(unpainted)), app);
         CFTypeRef off = CFDictionaryGetValue(plist, CFSTR("off"));
         if (off && CFGetTypeID(off) == CFArrayGetTypeID())
             for (CFIndex i = 0; i < CFArrayGetCount(off) && g_noff < MAX_OFF; i++) {
@@ -123,7 +143,11 @@ static const fix_t *find(const char *fix_id) {
 }
 unsigned ds_params_rows(const char *fix_id) { const fix_t *f = find(fix_id); return f ? f->nrows : 0; }
 int ds_params_has(const char *fix_id) { return find(fix_id) != NULL; }
-int ds_params_proven(void) { return !g_unproven && !g_system; }
+int ds_params_proven(void) { return (!g_unproven || g_knob) && !g_system; }
+int ds_params_paints(void) { return !g_unpainted; }
+int ds_params_answers(void) {
+    return !g_system && (ds_params_has("dm.appearance.v1") || g_knob) && !ds_params_off("dm.appearance.v1");
+}
 int ds_params_system_process(void) { return g_system; }
 int ds_params_off(const char *fix_id) {
     for (unsigned i = 0; fix_id && i < g_noff; i++) if (!strcmp(g_off[i], fix_id)) return 1;
@@ -137,6 +161,10 @@ const char *ds_params_get(const char *fix_id, unsigned row, const char *key) {
 }
 
 #ifdef DS_PARAMS_TEST
+void ds_params_knob_domain(const char *domain) {
+    if (g_knob_domain) CFRelease(g_knob_domain);
+    g_knob_domain = domain ? CFStringCreateWithCString(NULL, domain, kCFStringEncodingUTF8) : NULL;
+}
 void ds_params_reset(void) {
     for (unsigned i = 0; i < g_nfixes; i++) {
         for (unsigned r = 0; r < g_fixes[i].nrows; r++)
@@ -146,6 +174,6 @@ void ds_params_reset(void) {
     memset(g_fixes, 0, sizeof g_fixes);
     g_nfixes = 0; g_loaded = 0;
     for (unsigned i = 0; i < g_noff; i++) free(g_off[i]);
-    g_noff = 0; g_unproven = 0; g_system = 0;
+    g_noff = 0; g_unproven = 0; g_system = 0; g_knob = 0; g_unpainted = 0;
 }
 #endif

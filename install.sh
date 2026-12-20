@@ -24,7 +24,7 @@ mkdir -p "$MIP/Bundles"
 cp -R "$B/DarkMode.bundle" "$MIP/Bundles/"
 mkdir -p "$DEST"
 rm -f "$DEST/darkmode"                 # a new file, not one an earlier install.sh left 0777
-cp "$B/darkmode" "$DEST/darkmode"      # the dark|light|auto|toggle|status CLI
+cp "$B/darkmode" "$DEST/darkmode"      # the dark|light|auto|toggle|status|unproven CLI
 chmod 755 "$DEST" "$DEST/darkmode"     # an earlier install.sh left them world-writable
 # Convenience symlink so `darkmode dark|light` works from any shell on PATH.
 mkdir -p /usr/local/bin && ln -sf "$DEST/darkmode" /usr/local/bin/darkmode || true
