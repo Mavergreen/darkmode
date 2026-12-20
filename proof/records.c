@@ -1,6 +1,7 @@
 /* proof/records: checks the proof records and the fix manifest (proof/CONTRACT.md).
      records check <proof-dir> <reference-file>
-     records params <proof-dir> <out.plist>   every record's fix rows, by bundle id (XML plist)
+     records params <proof-dir> <out.plist>   every record's fix rows, by bundle id, and the off and
+                                              unpainted lists (XML plist)
      records allow <proof-dir>                "allow: <bundle_id>" for each proven record, sorted
    Plain C99 and POSIX, no frameworks: the package build runs it on whatever host builds the bundle
    (Linux, a modern Mac, 10.9), and the 10.9 tests run it there. Its JSON reader takes what
@@ -15,6 +16,7 @@
 #include <unistd.h>
 
 #define DS_FIX_ROWS 8   /* as ds_params.h: the payload's hooks per fix */
+#define ANSWER_FIX "dm.appearance.v1"   /* as ds_params.c: Mojave's appearance answer, not painting */
 
 /* ---- JSON ---- */
 typedef enum { J_NULL, J_FALSE, J_TRUE, J_NUM, J_STR, J_ARR, J_OBJ } jtype;
@@ -570,8 +572,16 @@ static void check_record(const char *path, const char *label, const jv *fixes) {
     char *dot = strrchr(stem, '.');
     if (dot && dot != stem) *dot = 0;
     if (strcmp(stem, bid)) bad(label, fmt("file name does not match bundle_id %s", bid));
-    if (!strcmp(bid, "off") || !strcmp(bid, "proven"))   /* fixes.plist's own top-level keys */
+    if (!strcmp(bid, "off") || !strcmp(bid, "proven") || !strcmp(bid, "unpainted"))   /* fixes.plist's own top-level keys */
         bad(label, fmt("%s is reserved", bid));
+    jv *paints = get(r, "paints");
+    if (paints && !is(paints, J_TRUE) && !is(paints, J_FALSE)) bad(label, "paints is not a boolean");
+    if (is(paints, J_FALSE) && is(get(r, "fixes"), J_OBJ)) {   /* an app that paints itself gets no painting fix */
+        list fids = keys(get(r, "fixes"));
+        for (size_t i = 0; i < fids.n; i++)
+            if (strcmp(fids.s[i], ANSWER_FIX))
+                bad(label, fmt("paints is false, but it lists %s: an app that paints itself gets only %s", fids.s[i], ANSWER_FIX));
+    }
     const char *kind = str(r, "kind"), *verdict = str(r, "verdict");
     if (!(kind && (!strcmp(kind, "app") || !strcmp(kind, "helper")))) bad(label, "kind is not app or helper");
     if (!(verdict && (!strcmp(verdict, "proven") || !strcmp(verdict, "unproven")))) bad(label, "verdict is not proven or unproven");
@@ -761,7 +771,7 @@ static int write_plist(const char *path, const jv *root) {
 static int cmd_params(const char *dir, const char *out) {
     jv *all = jnew(J_OBJ);
     char *apps = join(dir, "apps");
-    list names = record_names(dir);
+    list names = record_names(dir), unpainted = { 0 };
     for (size_t i = 0; i < names.n; i++) {
         char *p = join(apps, names.s[i]);
         jv *r = parse_file(p);
@@ -771,6 +781,14 @@ static int cmd_params(const char *dir, const char *out) {
             return 1;
         }
         if (count(get(r, "fixes"))) jpush(all, xstrdup(bid), get(r, "fixes"));
+        if (is(get(r, "paints"), J_FALSE)) add(&unpainted, bid);
+    }
+    /* the apps that paint themselves: no painting fixes there (proof/CONTRACT.md, "fixes.plist") */
+    if (unpainted.n) {
+        sort(&unpainted);
+        jv *a = jnew(J_ARR);
+        for (size_t i = 0; i < unpainted.n; i++) { jv *s = jnew(J_STR); s->s = unpainted.s[i]; jpush(a, NULL, s); }
+        jpush(all, xstrdup("unpainted"), a);
     }
     /* the fixes switched off, for every process (proof/CONTRACT.md, "fixes.plist") */
     jv *m = parse_file(join(dir, "fixes.json"));

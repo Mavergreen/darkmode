@@ -4,7 +4,7 @@
 # Apple's keys in the running user's global preferences, tells everyone, and the payload follows.
 # Needs the built darkmode, notelisten, menu-shown, winlum (given a pid), it_switch and
 # DarkMode.bundle in <build-dir>, and passwordless sudo for the cases that make a user or install the
-# bundle (those say SKIP without it). Leaves ShowInMenuBar, the user's mode and Auto (restored through
+# bundle (those say SKIP without it). Leaves ShowInMenuBar, TryUnproven, the user's mode and Auto (restored through
 # darkmode, so running apps hear it), MIP's state (on or off) and the installed bundle as it found them.
 B=${1:-.}
 DM=$B/darkmode NL=$B/notelisten WL=$B/winlum MS=$B/menu-shown
@@ -16,6 +16,7 @@ T=$(mktemp -d "${TMPDIR:-/tmp}/toggle-test.XXXXXX") || exit 1
 saved_style=$(defaults read -g AppleInterfaceStyle 2>/dev/null)
 saved_auto=$(defaults read -g AppleInterfaceStyleSwitchesAutomatically 2>/dev/null)
 saved_menu=$(defaults read dev.mavergreen.darkmode ShowInMenuBar 2>/dev/null)
+saved_unproven=$(defaults read dev.mavergreen.darkmode TryUnproven 2>/dev/null)
 menu_touched=0
 MIP=/usr/share/mip BUNDLE=$MIP/Bundles/DarkMode.bundle
 if [ -e $MIP/disabled ]; then mip_was_off=1; else mip_was_off=0; fi
@@ -33,6 +34,9 @@ cleanup() {
         sudo -n rm -rf /Users/dmtest
     fi
     [ $menu_touched = 0 ] || "$MS" "${saved_menu:-unset}"
+    if [ -z "$saved_unproven" ]; then defaults delete dev.mavergreen.darkmode TryUnproven 2>/dev/null
+    elif [ "$saved_unproven" = 0 ]; then defaults write dev.mavergreen.darkmode TryUnproven -bool false
+    else defaults write dev.mavergreen.darkmode TryUnproven -bool true; fi
     # through darkmode: it posts, so running apps follow rather than staying drawn as the test left them
     if [ "$saved_style" = Dark ]; then "$DM" dark; else "$DM" light; fi
     [ "$saved_auto" != 1 ] || "$DM" auto
@@ -49,7 +53,7 @@ have_sudo() { sudo -n true 2>/dev/null; }
 
 # no_argument_is_usage: a bare `darkmode` is a mistake, not a question: the usage line, exit 2
 msg=$("$DM" 2>&1 >/dev/null); st=$?
-[ $st = 2 ] && [ "$msg" = "usage: darkmode dark|light|auto|toggle|status" ] && ok no_argument_is_usage || bad no_argument_is_usage "exit $st, stderr '$msg'"
+[ $st = 2 ] && [ "$msg" = "usage: darkmode dark|light|auto|toggle|status|unproven on|off|status" ] && ok no_argument_is_usage || bad no_argument_is_usage "exit $st, stderr '$msg'"
 
 # dark_sets_key
 "$DM" dark
@@ -151,6 +155,36 @@ sandboxed() {
     else bad sandboxed_follows "TextEdit body brightness light $l0, dark $l1, light again $l2"; fi
 }
 sandboxed
+
+# unproven_on: the knob, in darkmode's domain; apps read it at launch, so the command says when
+unp() { defaults read dev.mavergreen.darkmode TryUnproven 2>/dev/null; }
+"$DM" light
+out=$("$DM" unproven on 2>&1); st=$?
+if [ $st = 0 ] && [ "$(unp)" = 1 ] && [ "$out" = "darkmode: unproven apps get darkmode at their next launch" ] &&
+   [ "$("$DM" unproven status)" = on ] && [ "$("$DM" status)" = "light (unproven on)" ]; then ok unproven_on
+else bad unproven_on "exit $st, said '$out', key '$(unp)', status '$("$DM" status)'"; fi
+
+# unproven_off
+out=$("$DM" unproven off 2>&1); st=$?
+if [ $st = 0 ] && [ "$(unp)" = 0 ] && [ "$out" = "darkmode: unproven apps go back to their records at their next launch" ] &&
+   [ "$("$DM" unproven status)" = off ] && [ "$("$DM" status)" = light ]; then ok unproven_off
+else bad unproven_off "exit $st, said '$out', key '$(unp)', status '$("$DM" status)'"; fi
+
+# unproven_bogus_is_usage
+msg=$("$DM" unproven bogus 2>&1 >/dev/null); st=$?
+m2=$("$DM" unproven 2>&1 >/dev/null); st2=$?
+[ $st = 2 ] && [ $st2 = 2 ] && [ "$msg" = "usage: darkmode dark|light|auto|toggle|status|unproven on|off|status" ] && [ "$m2" = "$msg" ] &&
+    [ "$(unp)" = 0 ] && ok unproven_bogus_is_usage || bad unproven_bogus_is_usage "exit $st/$st2, stderr '$msg' / '$m2'"
+
+# unproven_root_refused
+if have_sudo; then
+    before=$(sudo -n defaults read dev.mavergreen.darkmode TryUnproven 2>/dev/null)
+    msg=$(sudo -n "$DM" unproven on 2>&1 >/dev/null); st=$?
+    after=$(sudo -n defaults read dev.mavergreen.darkmode TryUnproven 2>/dev/null)
+    if [ $st = 2 ] && [ "$msg" = "darkmode: run as the user whose mode to change (sudo -u USER darkmode ...)" ] && [ "$before" = "$after" ]; then
+        ok unproven_root_refused
+    else bad unproven_root_refused "exit $st, message '$msg', root's key '$before' -> '$after'"; fi
+else skip unproven_root_refused "needs sudo"; fi
 
 # root_refused
 if have_sudo; then

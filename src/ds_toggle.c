@@ -58,19 +58,30 @@ int dm_auto_is_on(void) {
     return global_flag(DM_AUTO_KEY);
 }
 
-int dm_menu_shown(void) {
-    CFStringRef d = key(DM_DOMAIN), k = key(DM_MENU_KEY);
+/* darkmode's own domain: the key's boolean/number, synchronized first; absent: dflt */
+static int domain_flag(const char *k, int dflt) {
+    CFStringRef d = key(DM_DOMAIN), s = key(k);
     CFPreferencesAppSynchronize(d);
-    CFTypeRef v = CFPreferencesCopyAppValue(k, d);
-    int shown = 1;
+    CFTypeRef v = CFPreferencesCopyAppValue(s, d);
+    int on = dflt;
     if (v) {
-        if (CFGetTypeID(v) == CFBooleanGetTypeID()) shown = CFBooleanGetValue(v);
-        else if (CFGetTypeID(v) == CFNumberGetTypeID()) { int n = 1; CFNumberGetValue(v, kCFNumberIntType, &n); shown = n != 0; }
+        if (CFGetTypeID(v) == CFBooleanGetTypeID()) on = CFBooleanGetValue(v);
+        else if (CFGetTypeID(v) == CFNumberGetTypeID()) { int n = dflt; CFNumberGetValue(v, kCFNumberIntType, &n); on = n != 0; }
         CFRelease(v);
     }
-    CFRelease(d); CFRelease(k);
-    return shown;
+    CFRelease(d); CFRelease(s);
+    return on;
 }
+static int domain_set(const char *k, int on) {
+    CFStringRef d = key(DM_DOMAIN), s = key(k);
+    CFPreferencesSetAppValue(s, on ? kCFBooleanTrue : kCFBooleanFalse, d);
+    int failed = CFPreferencesAppSynchronize(d) ? 0 : 1;
+    CFRelease(d); CFRelease(s);
+    return failed;
+}
+
+int dm_menu_shown(void) { return domain_flag(DM_MENU_KEY, 1); }
+int dm_unproven_on(void) { return domain_flag(DM_UNPROVEN_KEY, 0); }
 
 static void set_style(int dark) { global_set(DM_STYLE_KEY, dark ? CFSTR("Dark") : NULL); }
 
@@ -91,10 +102,9 @@ int dm_set_auto(int on) {
 }
 
 int dm_set_menu_shown(int on) {
-    CFStringRef d = key(DM_DOMAIN), k = key(DM_MENU_KEY);
-    CFPreferencesSetAppValue(k, on ? kCFBooleanTrue : kCFBooleanFalse, d);
-    int failed = CFPreferencesAppSynchronize(d) ? 0 : 1;
-    CFRelease(d); CFRelease(k);
+    int failed = domain_set(DM_MENU_KEY, on);
     notify_post(DM_NOTIFY_KEY);   /* ours alone: the theme did not change, so no app is told it did */
     return failed;
 }
+
+int dm_set_unproven(int on) { return domain_set(DM_UNPROVEN_KEY, on); }   /* no app is told: each reads it at launch */

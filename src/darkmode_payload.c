@@ -160,11 +160,15 @@ static void app_install(void) {
                                     CFNotificationSuspensionBehaviorDeliverImmediately);
 }
 
+/* The app fixes go to a proven app (or every app, until Stage 1's switch
+   writes the list, or with the knob on) that does not paint itself. */
+static int painted(void) { return ds_params_proven() && ds_params_paints(); }
+
 /* The system fixes (proof/CONTRACT.md, scope "system"): every process the
    payload loads into gets them, proven or not. */
 static void ds_system_install(void) {
     /* the Dock has no menu bar of its own */
-    if (!ds_is_dock()) ds_menubar_install(!ds_params_proven());   /* an unproven app has no CUIDraw replacement of its own */
+    if (!ds_is_dock()) ds_menubar_install(!painted());   /* an app without the app fixes has no CUIDraw replacement of its own */
     ds_statusitems_install();
     ds_dock_install(dm_mode_is_dark());
 }
@@ -174,20 +178,19 @@ static void ds_system_apply(int dark) {
     ds_dock_apply(dark);
 }
 
-/* An app the bundle's parameters list as proven (or every app, until
-   Stage 1's switch writes the list) gets the app fixes too; any other app
-   the system fixes only, with none of the app fixes' hooks installed. */
+/* A painted app gets the app fixes too; any other app the system fixes
+   only, with none of the app fixes' hooks installed. */
 static int g_applied = -1;   /* the mode last applied: 1 dark, 0 light, -1 none yet */
 void dm_activate(void) {
     g_applied = 1;
     ds_system_apply(1);
-    if (ds_params_proven()) app_activate();
+    if (painted()) app_activate();
     ds_appearance_set_dark(1);   /* announces only where installed; elsewhere it records the mode */
 }
 void dm_deactivate(void) {
     g_applied = 0;
     ds_system_apply(0);
-    if (ds_params_proven()) app_deactivate();
+    if (painted()) app_deactivate();
     ds_appearance_set_dark(0);
 }
 
@@ -249,7 +252,14 @@ static void darkspike_start(void) {
     g_started = 1;
     ds_params_load();   /* this app's fix parameters, before any hook reads them */
     ds_system_install();
-    if (ds_params_proven()) app_install();
+    if (painted()) app_install();
+    /* Mojave's appearance answer, where the record lists it or the knob is on,
+       answering the current mode from the first frame: elsewhere nothing is
+       added, so 10.9 stays as it is. The gate and the dark-at-launch order are
+       it_params' (unlisted_app_unchanged, dark_at_launch_answers_dark); this
+       call's wiring has no automated test: it was verified end to end with
+       Paseo (docs/surveys/2026-12-appearance.md) */
+    ds_appearance_start(dm_mode_is_dark());
     /* the Dark Mode row in its General pane, proven or not: a control, not a fix */
     if (ds_is_sysprefs()) ds_prefpane_install();
     /* Mojave's `dark mode` in System Events' dictionary: a control too */
@@ -260,7 +270,7 @@ static void darkspike_start(void) {
        dark, so turn the hooks on now rather than after a run-loop turn.
        The rest of dm_activate (refreshing windows that already exist)
        still runs from the main queue below. */
-    if (dm_mode_is_dark() && ds_params_proven()) ds_set_active(1);
+    if (dm_mode_is_dark() && painted()) ds_set_active(1);
 
     /* apply current mode, and re-apply whenever it changes */
     mode_listen();

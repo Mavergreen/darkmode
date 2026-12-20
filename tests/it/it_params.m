@@ -1,8 +1,12 @@
 /* it_params: ds_params reads this app's fix parameters from a plist, and never
-   fails a launch over them. Last line: PARAMS OK / PARAMS FAIL. */
-#import <Foundation/Foundation.h>
+   fails a launch over them; it decides who gets the appearance answer and who
+   paints. The knob (TryUnproven) is read from a domain of the test's own, never
+   the user's, and removed at exit. Last line: PARAMS OK / PARAMS FAIL. */
+#import <Cocoa/Cocoa.h>
 #define DS_PARAMS_TEST 1
 #include "ds_params.h"
+#include "ds_appearance.h"
+#include "ds_toggle.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -19,6 +23,22 @@ static const char *FG = "dm.appviews.fixed-getter.v1";
 
 static void write_plist(NSDictionary *d) { [d writeToFile:[NSString stringWithUTF8String:P] atomically:YES]; }
 static NSDictionary *row(NSString *cls) { return @{ @"class": cls, @"getter": @"backgroundColor", @"role": @"adaptive" }; }
+/* the knob, in a domain of the test's own (ds_params_knob_domain): a killed run leaves nothing
+   the user's apps read */
+#define KNOB_DOMAIN "dev.mavergreen.darkmode.it-params"
+static void knob_remove(void) {
+    CFPreferencesSetAppValue(CFSTR(DM_UNPROVEN_KEY), NULL, CFSTR(KNOB_DOMAIN));
+    CFPreferencesAppSynchronize(CFSTR(KNOB_DOMAIN));
+}
+static void knob(int on) {
+    static int registered;
+    if (!registered) { registered = 1; atexit(knob_remove); ds_params_knob_domain(KNOB_DOMAIN); }
+    CFPreferencesSetAppValue(CFSTR(DM_UNPROVEN_KEY), on ? kCFBooleanTrue : kCFBooleanFalse, CFSTR(KNOB_DOMAIN));
+    CFPreferencesAppSynchronize(CFSTR(KNOB_DOMAIN));
+}
+static int answer_methods(void) {
+    return [NSClassFromString(@"NSAppearance") instancesRespondToSelector:NSSelectorFromString(@"bestMatchFromAppearancesWithNames:")];
+}
 static void load_as(const char *app) {
     ds_params_reset();
     setenv("DM_FIXES_PLIST", P, 1);
@@ -129,5 +149,61 @@ int main(void) { @autoreleasepool {
     write_plist(@{ @"off": @[ @"dm.menubar.v2" ] });
     load_as(NULL);
     expect("off with no app id", ds_params_off("dm.menubar.v2") == 1);
+
+    /* who gets the appearance answer (dm.appearance.v1, or the knob) and who paints */
+    const char *AP = "dm.appearance.v1";
+    knob(0);
+    write_plist(@{ @"com.example.a": @{ [NSString stringWithUTF8String:FG]: @[ row(@"First") ] } });
+    load_as("com.example.a");
+    expect("unlisted_app_unchanged", ds_appearance_start(1) == 0 && ds_params_answers() == 0 && !answer_methods()
+                                     && !ds_appearance_is_dark_answer());
+    write_plist(@{ @"com.example.a": @{ [NSString stringWithUTF8String:AP]: @[] } });
+    load_as("com.example.a");
+    expect("listed_app_answers", ds_params_answers() == 1 && ds_params_paints() == 1);
+    int installed = ds_appearance_start(1);   /* darkspike_start's, the app dark at launch */
+    expect("listed_app_answers: the methods are added", installed == 1 && answer_methods());
+    /* no run-loop turn yet: the first frame already answers dark */
+    NSView *v = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 10, 10)];
+    id eff = [v performSelector:NSSelectorFromString(@"effectiveAppearance")];
+    NSString *name = eff ? [eff performSelector:@selector(name)] : nil;
+    expect("dark_at_launch_answers_dark", ds_appearance_is_dark_answer() == 1 && [name isEqual:@"NSAppearanceNameDarkAqua"]);
+    [v release];
+    write_plist(@{ @"off": @[ [NSString stringWithUTF8String:AP] ], @"com.example.a": @{ [NSString stringWithUTF8String:AP]: @[] } });
+    load_as("com.example.a");
+    expect("answer_off_everywhere", ds_params_answers() == 0);
+    write_plist(@{ @"unpainted": @[ @"com.example.a", @"com.example.b" ],
+                   @"com.example.a": @{ [NSString stringWithUTF8String:AP]: @[] } });
+    load_as("com.example.a");
+    expect("unpainted_app", ds_params_paints() == 0 && ds_params_answers() == 1);
+    load_as("com.example.b");
+    expect("unpainted_app: unlisted, no answer", ds_params_paints() == 0 && ds_params_answers() == 0);
+    load_as("com.example.c");
+    expect("unpainted_app: another app paints", ds_params_paints() == 1);
+    load_as(NULL);
+    expect("unpainted_app: no app id paints", ds_params_paints() == 1);
+    write_plist(@{ @"unpainted": @"com.example.a" });
+    load_as("com.example.a");
+    expect("unpainted_app: malformed (a string), paints", ds_params_paints() == 1);
+    unlink(P);
+    load_as("com.example.a");
+    expect("no plist: paints, no answer", ds_params_paints() == 1 && ds_params_answers() == 0);
+
+    knob(1);
+    write_plist(@{ @"proven": @[ @"com.example.b" ] });
+    load_as("com.example.a");
+    expect("knob_answers_and_paints", ds_params_answers() == 1 && ds_params_proven() == 1 && ds_params_paints() == 1);
+    write_plist(@{ @"proven": @[ @"com.example.b" ], @"unpainted": @[ @"com.example.a" ] });
+    load_as("com.example.a");
+    expect("knob: an unpainted app stays unpainted", ds_params_paints() == 0 && ds_params_answers() == 1);
+    write_plist(@{ @"com.apple.dock": @{ [NSString stringWithUTF8String:AP]: @[] } });
+    load_as("com.apple.dock");
+    expect("knob_not_in_system", ds_params_answers() == 0 && ds_params_proven() == 0);
+    knob(0);
+    load_as("com.apple.dock");
+    expect("not in system, knob off, listed", ds_params_answers() == 0 && ds_params_proven() == 0);
+    knob(1);
+    load_as("com.example.a");
+    knob(0);
+    expect("knob: read once, at load", ds_params_answers() == 1);
     unlink(P);
 } printf("%s\n", g_fail ? "PARAMS FAIL" : "PARAMS OK"); return g_fail; }

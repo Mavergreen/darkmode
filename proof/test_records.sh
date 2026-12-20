@@ -135,6 +135,8 @@ d=$(tree offname); record "$d" off '{}' '[]' unproven null
 has "a record named off" "$(srun "$d")" "apps/off.json: off is reserved"
 d=$(tree provenname); record "$d" proven '{}' '[]' unproven null
 has "a record named proven" "$(srun "$d")" "apps/proven.json: proven is reserved"
+d=$(tree unpaintedname); record "$d" unpainted '{}' '[]' unproven null
+has "a record named unpainted" "$(srun "$d")" "apps/unpainted.json: unpainted is reserved"
 d=$(tree sysoff '"button.push"' "$(echo "$sys" | sed 's/}$/, "off": true}/')")
 "$R" params "$d" "$T/sysoff.plist" 2>/dev/null
 expect "off into params" "$(plutil -convert json -o - "$T/sysoff.plist" 2>/dev/null)" '{"off":["dm.sys.v1"]}'
@@ -151,6 +153,30 @@ expect "params: exit 0" "$st" 0
 expect "params: an unproven record's row" "$(pb com.example.x:dm.appviews.fixed-getter.v1:0:class)" "ABColoredView"
 expect "params: its role" "$(pb com.example.x:dm.appviews.fixed-getter.v1:0:role)" "adaptive"
 expect "params: a second row" "$(pb com.example.y:dm.bare.v1:1:class)" "W2"
+
+# paints: false: the app paints itself; params lists it under unpainted, sorted; it lists the answer only
+ans='{"id": "dm.appearance.v1", "kinds": [], "scope": "app", "params": [], "catalogue": [], "module": "ds_appearance.c"}'
+paints() { sed "s/\"verdict\"/\"paints\": $3, \"verdict\"/" "$1/apps/$2.json" > "$1/p.tmp" && mv "$1/p.tmp" "$1/apps/$2.json"; }
+d=$(tree paints '"button.push"' "$ans")
+record "$d" com.example.y '{"dm.appearance.v1": []}' '[]' unproven null; paints "$d" com.example.y false
+record "$d" com.example.w '{}' '[]' unproven null; paints "$d" com.example.w false
+record "$d" com.example.x "{\"dm.appearance.v1\": [], \"dm.appviews.fixed-getter.v1\": [$row]}" '[]' unproven null; paints "$d" com.example.x true
+out=$(run "$d"); st=$?
+expect "paints false (and true): exit 0" "$st" 0
+"$R" params "$d" "$T/paints.plist" 2>/dev/null
+ppb() { /usr/libexec/PlistBuddy -c "Print :$1" "$T/paints.plist" 2>/dev/null; }
+expect "paints false: unpainted's first, sorted" "$(ppb unpainted:0)" com.example.w
+expect "paints false: unpainted's second" "$(ppb unpainted:1)" com.example.y
+expect "paints false: no third" "$(ppb unpainted:2 >/dev/null; echo $?)" 1
+expect "paints false: its answer, no rows" "$(ppb com.example.y:dm.appearance.v1:0 >/dev/null; echo $?)$(ppb com.example.y:dm.appearance.v1 >/dev/null; echo $?)" 10
+d=$(tree paintsfix '"button.push"' "$ans")
+record "$d" com.example.y '{"dm.appearance.v1": [], "dm.bare.v1": [{"class": "W1"}]}' '[]' unproven null; paints "$d" com.example.y false
+out=$(run "$d"); st=$?
+expect "paints false with a painting fix: exit 1" "$st" 1
+has "paints false with a painting fix: says so" "$out" "apps/com.example.y.json: paints is false, but it lists dm.bare.v1: an app that paints itself gets only dm.appearance.v1"
+d=$(tree paintsno); record "$d" com.example.x '{}' '[]' unproven null
+sed 's/"verdict"/"paints": "no", "verdict"/' "$d/apps/com.example.x.json" > "$d/x.tmp" && mv "$d/x.tmp" "$d/apps/com.example.x.json"
+has "paints not a boolean" "$(run "$d")" "apps/com.example.x.json: paints is not a boolean"
 
 # allow: proven records only, sorted, and only from a tree records check passes
 # (it takes check's arguments: the reference, the apps reference, the corpus)

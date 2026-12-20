@@ -100,7 +100,24 @@ only): only a system fix may cite them, and a system fix cites only them.
 - `off`: the ids of the fixes whose manifest entry says `"off": true`, sorted; absent when none is.
 - `proven`: the bundle ids of the proven apps. An app not listed gets the system fixes only. **No
   `proven` key means every app counts as proven** (today's behaviour, until Stage 1's switch writes
-  it). `off` and `proven` are reserved: no record may have either as its bundle id.
+  it).
+- `unpainted`: the bundle ids of the records that say `"paints": false`, sorted; absent when none
+  does. A listed app gets none of the app fixes, proven or not (the system fixes still); the
+  appearance answer still, if its record lists `dm.appearance.v1`.
+- `off`, `proven` and `unpainted` are reserved: no record may have one as its bundle id.
+
+Who gets what, per process (`ds_params`), decided once at launch:
+- **System processes** (SystemUIServer, the Dock, Notification Center): the system fixes only,
+  whatever `fixes.plist` or the knob says.
+- **The app fixes:** an app that is proven (above) and not `unpainted`.
+- **The appearance answer** (`dm.appearance.v1`, Mojave's `effectiveAppearance` and friends): an app
+  whose record lists it, unless `off` does. In every other app nothing of it is added, so 10.9's
+  classes stay as they are.
+- **The knob** (developer only): the current user's `TryUnproven` in `dev.mavergreen.darkmode`
+  (`darkmode unproven on|off|status`), read at each app's launch. On, every app counts as proven
+  and as if its record listed `dm.appearance.v1`; `unpainted` and `off` still hold. A sandboxed
+  app reads its container's copy of the domain, where the key is absent, so the knob does not reach
+  it (measured on 10.9.5: TextEdit read no `TryUnproven` while an unsandboxed process read `true`).
 
 ## A record: `proof/apps/<bundle-id>.json`
 
@@ -111,6 +128,7 @@ only): only a system fix may cite them, and a system fix cites only them.
  "fixes": {"<fix-id>": [ {"<param>": "<value>", ...}, ... ], ...},
  "findings": [ {"id": ..., "kind": ..., "verdict": ..., "fix": ..., "reason": ...}, ... ],
  "driven": {"scenario": ..., "scores": {...}, "captures_sha256": ...} | null,
+ "paints": true|false (optional),
  "verdict": "proven"|"unproven", "date": "YYYY-MM-DD"}
 ```
 
@@ -129,5 +147,10 @@ only): only a system fix may cite them, and a system fix cites only them.
   is `{"<state>": {"light_area": v, "low_contrast_text": v, "restore": v, "switch": v, "crash": v}, ...}`,
   held to the apps reference (`gates/README.md`, "The apps reference"): `crash` exactly 0, `restore`
   and `switch` within its noise, the rest within its bar.
+- `paints` (optional boolean, default `true`): `false` for an app that darkens itself; it goes into
+  `fixes.plist`'s `unpainted`. Such a record lists no app fix but `dm.appearance.v1` (with no rows,
+  so the app hears darkmode's mode the way it would hear Mojave's): nothing reads a painting fix's
+  rows in an app that paints itself, so `records check` refuses one. Its findings are `EXCEPTED`
+  for "the app darkens itself".
 - `verdict` may be `proven` only with an `analyzer` report, no blocking finding, and a `driven` run
   within the bar (measured from Mojave: none exists yet, so nothing can be proven).

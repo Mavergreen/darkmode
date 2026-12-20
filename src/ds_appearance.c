@@ -1,5 +1,6 @@
 /* platform: macOS-only -- the payload, in apps on 10.9 */
 #include "ds_appearance.h"
+#include "ds_params.h"
 #include <CoreFoundation/CoreFoundation.h>
 #include <objc/runtime.h>
 #include <objc/message.h>
@@ -267,6 +268,12 @@ void ds_appearance_set_dark(int dark) {
         }
         announce(wanted);
     }
+}
+
+int ds_appearance_start(int dark) {
+    if (!ds_params_answers()) return 0;
+    ds_appearance_set_dark(dark);   /* before install: only recorded, so nothing is announced */
+    return ds_appearance_install();
 }
 
 int ds_appearance_is_dark_answer(void) { return g_dark; }
