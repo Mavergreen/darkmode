@@ -14,7 +14,7 @@
 # switches one fix off in the bundle; IT_SAVE_DARK=<dir> saves each window's
 # dark grab as <dir>/<window id>.png; IT_SHOT=<file> a full-screen grab in dark.
 set -u
-cd "$(dirname "$0")"
+cd "$(dirname "$0")/../.."
 MIP=/usr/share/mip
 SUPPORT="/Library/Application Support/DarkMode"
 [ -f "$MIP/disabled" ] || { echo "it_statusitems.sh: MIP is switched on: not our turn"; exit 3; }

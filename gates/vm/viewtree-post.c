@@ -1,7 +1,7 @@
 #include <CoreFoundation/CoreFoundation.h>
 #include <stdio.h>
 #include <stdlib.h>
-#include "../../ds_coverage.h"
+#include "../../src/ds_coverage.h"
 
 /* viewtree-post <pid> — asks that app's payload (coverage on) for its view
    tree: posts the distributed notification "<DS_VIEWTREE_NOTE>.<pid>". */

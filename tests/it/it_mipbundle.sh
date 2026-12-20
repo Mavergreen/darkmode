@@ -4,7 +4,7 @@
 # block: lines -> MIPExcludedBundleNames (always wins in MIP's loader).
 # allow: lines -> MIPBundleNames (whitelist); none -> MIPUseBlacklistMode (global).
 # Last line: MIPBUNDLE OK / MIPBUNDLE FAIL.
-DIR="$(cd "$(dirname "$0")" && pwd)"
+DIR="$(cd "$(dirname "$0")/../.." && pwd)"
 T=$(mktemp -d /tmp/it_mipbundle.XXXXXX)
 fail=0
 expect() { if [ "$2" = "$3" ]; then printf '%-60s ok\n' "$1"; else printf '%-60s FAIL (got "%s", want "%s")\n' "$1" "$2" "$3"; fail=1; fi; }

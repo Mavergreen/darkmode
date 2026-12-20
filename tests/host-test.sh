@@ -38,8 +38,8 @@ if [ -n "${DARKMODE_TEST_BUILD:-}" ]; then
     cp "$DARKMODE_TEST_BUILD/schedule-test" "$T/schedule-test" 2>"$T/cc2.log"; built=$?
     whence="$DARKMODE_TEST_BUILD/schedule-test"
 else
-    "${CC:-cc}" -std=c99 -O2 -Wall -I. -o "$T/schedule-test" tests/schedule-test.c ds_sun.c ds_schedule.c \
-        ds_zonetab.c -lm >"$T/cc2.log" 2>&1; built=$?
+    "${CC:-cc}" -std=c99 -O2 -Wall -Isrc -o "$T/schedule-test" tests/schedule-test.c src/ds_sun.c src/ds_schedule.c \
+        src/ds_zonetab.c -lm >"$T/cc2.log" 2>&1; built=$?
     whence="tests/schedule-test.c with ${CC:-cc}"
 fi
 if [ $built -eq 0 ]; then
