@@ -23,6 +23,7 @@
 #include "ds_refresh.h"
 #include "ds_prefpane.h"
 #include "ds_sysevents.h"
+#include "ds_appearance.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -181,11 +182,13 @@ void dm_activate(void) {
     g_applied = 1;
     ds_system_apply(1);
     if (ds_params_proven()) app_activate();
+    ds_appearance_set_dark(1);   /* announces only where installed; elsewhere it records the mode */
 }
 void dm_deactivate(void) {
     g_applied = 0;
     ds_system_apply(0);
     if (ds_params_proven()) app_deactivate();
+    ds_appearance_set_dark(0);
 }
 
 /* The switch's notification arrives on a Mach port whose run-loop source

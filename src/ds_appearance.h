@@ -21,8 +21,18 @@
    Main thread. */
 int ds_appearance_install(void);
 
-/* What "nothing set" answers from now on: dark (the stand-in) or light (10.9's own). Announces
-   nothing. Main thread. */
+/* What "nothing set" answers from now on: dark (the stand-in) or light (10.9's own). When
+   installed and the answer changes, announces it as Mojave does: for the app, then each window
+   ([NSApp windows], ordered in or not) followed by its views depth first, one object at a time,
+   KVO will-change and did-change for effectiveAppearance (that object's answer flips between
+   the two), and for a view whose answer changed, setNeedsDisplay: and
+   viewDidChangeEffectiveAppearance where it has one. Explicit appearances are left as they are
+   (10.9's caches are not touched). Views outside the windows' view trees (a tab not shown, a
+   view not in a window, one added during the walk) are not told: their answer changes silently
+   (what Mojave does there is not measured). A switch asked for during an announcement follows
+   it, up to 8 in a row (past that, one log line and it stops). Before install it only records
+   the mode. Any thread: from another, the switch happens on the main thread when its run loop
+   next turns (in the common modes, so a modal loop does not hold it). */
 void ds_appearance_set_dark(int dark);
 
 /* 1 when "nothing set" answers dark (for tests). */

@@ -221,7 +221,7 @@ dm_exe(appearance_probe gates/appearance-probe.m OUT gates OUTPUT_NAME appearanc
 target_include_directories(test_gate PRIVATE "${S}/gates")
 dm_exe(it_inspector tests/it/it_inspector.m src/ds_textview.c src/ds_syscolor.c src/ds_textcolor.c src/ds_listbg.c src/ds_color.c src/ds_remap.c
   src/ds_paint.c src/ds_coverage.c FRAMEWORKS Cocoa)
-dm_exe(it_appearance tests/it/it_appearance.m src/ds_appearance.c FRAMEWORKS Cocoa)
+dm_exe(it_appearance tests/it/it_appearance.m src/ds_appearance.c FRAMEWORKS Cocoa WebKit)
 dm_exe(it_listbg tests/it/it_listbg.m src/ds_listbg.c src/ds_color.c src/ds_remap.c src/ds_paint.c src/ds_coverage.c FRAMEWORKS Cocoa)
 dm_exe(it_reference tests/it/it_reference.c src/ds_reference.c)
 dm_exe(it_covreport tests/it/it_covreport.c reference/report/covreport.c src/ds_reference.c DEFS COVREPORT_NO_MAIN)
