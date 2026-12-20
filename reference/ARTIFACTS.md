@@ -25,6 +25,8 @@ What reads them, and what it does without them:
   be held to).
 - the `DarkMode.bundle` target, `tests/vm-check.sh` and `proof/check-records.sh`: run `records check` as above.
 - `gates/check-reference.sh` (host): skipped.
+- `it_appearance`'s `matches_mojave` (`gates/reference/appearance-macos-<ver>.txt`): skipped, saying
+  `regenerate:` with the probe's command.
 
 The bars a proven record is held to (`margin`, `noise`, `ceiling`) are decisions, not
 measurements: they live in `proof/apps-bars.txt`, committed.
