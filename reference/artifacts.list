@@ -8,3 +8,4 @@ gates/reference/macos-*.txt
 gates/reference/apps-macos-*.txt
 gates/widgets/*.png
 docs/surveys/*/*.png
+gates/reference/appearance-macos-*.txt
