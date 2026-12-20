@@ -60,7 +60,7 @@ function(dm_exe name)
   endif()
   set_target_properties(${name} PROPERTIES OUTPUT_NAME ${_oname}
     RUNTIME_OUTPUT_DIRECTORY "${_out}" LIBRARY_OUTPUT_DIRECTORY "${_out}")
-  target_include_directories(${name} PRIVATE "${S}")
+  target_include_directories(${name} PRIVATE "${S}/src")
   target_compile_options(${name} PRIVATE ${DM_WARN} ${A_FLAGS})
   target_compile_definitions(${name} PRIVATE ${A_DEFS})
   foreach(f ${A_FRAMEWORKS})
@@ -76,11 +76,11 @@ if(DARKMODE_HOST)
   dm_exe(analyze gates/analyze.m OUT gates FRAMEWORKS Cocoa FLAGS -fno-objc-arc -Wno-deprecated-declarations)
   dm_exe(records_host proof/records.c OUT proof OUTPUT_NAME records-host)
   set(_cf CoreFoundation ApplicationServices)
-  dm_exe(test_menubar_host test_menubar.c ds_menubar.c ds_statusitems.c ds_rebind.c ds_params.c
+  dm_exe(test_menubar_host tests/unit/test_menubar.c src/ds_menubar.c src/ds_statusitems.c src/ds_rebind.c src/ds_params.c
     OUTPUT_NAME test_menubar-host FRAMEWORKS ${_cf} LIBS objc FLAGS -Wno-deprecated-declarations)
-  dm_exe(test_statusitems_host test_statusitems.c ds_statusitems.c ds_menubar.c ds_rebind.c ds_params.c
+  dm_exe(test_statusitems_host tests/unit/test_statusitems.c src/ds_statusitems.c src/ds_menubar.c src/ds_rebind.c src/ds_params.c
     OUTPUT_NAME test_statusitems-host FRAMEWORKS ${_cf} LIBS objc FLAGS -Wno-deprecated-declarations)
-  dm_exe(test_dock_host test_dock.c ds_dock.c ds_rebind.c ds_params.c
+  dm_exe(test_dock_host tests/unit/test_dock.c src/ds_dock.c src/ds_rebind.c src/ds_params.c
     OUTPUT_NAME test_dock-host FRAMEWORKS ${_cf} LIBS objc FLAGS -Wno-deprecated-declarations)
   add_test(NAME menubar-unit COMMAND ./test_menubar-host WORKING_DIRECTORY "${B}")
   add_test(NAME statusitems-unit COMMAND ./test_statusitems-host WORKING_DIRECTORY "${B}")
@@ -112,10 +112,10 @@ mavericks_add_updater_app(
   CONFIRM_BODY "Apps pick up the new version when they next open.")
 
 set(CF CoreFoundation ApplicationServices)
-set(PAYLOAD_SRC darkmode_payload.c ds_menubar.c ds_statusitems.c ds_dock.c ds_core.c ds_rebind.c ds_paint.c
-    ds_textcolor.c ds_toggle.c ds_listbg.c ds_titlebar.c ds_coverage.c ds_remap.c ds_textview.c ds_color.c
-    ds_syscolor.c ds_fieldcell.c ds_iconview.c ds_appviews.c ds_scroller.c ds_segment.c ds_layerbg.c
-    ds_occurrence.c ds_webview.c ds_params.c ds_role.c ds_refresh.c ds_prefpane.c ds_sysevents.c)
+set(PAYLOAD_SRC src/darkmode_payload.c src/ds_menubar.c src/ds_statusitems.c src/ds_dock.c src/ds_core.c src/ds_rebind.c src/ds_paint.c
+    src/ds_textcolor.c src/ds_toggle.c src/ds_listbg.c src/ds_titlebar.c src/ds_coverage.c src/ds_remap.c src/ds_textview.c src/ds_color.c
+    src/ds_syscolor.c src/ds_fieldcell.c src/ds_iconview.c src/ds_appviews.c src/ds_scroller.c src/ds_segment.c src/ds_layerbg.c
+    src/ds_occurrence.c src/ds_webview.c src/ds_params.c src/ds_role.c src/ds_refresh.c src/ds_prefpane.c src/ds_sysevents.c)
 
 # The payload MIP loads into each app: pure C, GC-neutral (System Preferences on 10.9 is
 # garbage-collected, and an __objc_imageinfo section would mark it otherwise).
@@ -140,16 +140,16 @@ add_custom_command(TARGET darkmode_payload POST_BUILD
           sh "${MAVERICKS_SHARED_DIR}/scripts/assert_binary_compatible.sh" "$<TARGET_FILE:darkmode_payload>"
   VERBATIM COMMENT "compat guard: assert darkmode_payload is 10.9-safe")
 
-dm_exe(darkmode_cli darkmode.c ds_toggle.c FRAMEWORKS ${CF} OUTPUT_NAME darkmode)
+dm_exe(darkmode_cli src/darkmode.c src/ds_toggle.c FRAMEWORKS ${CF} OUTPUT_NAME darkmode)
 dm_exe(notelisten tests/vm/notelisten.c FRAMEWORKS ${CF})
 dm_exe(winlum tests/vm/winlum.c FRAMEWORKS ${CF})
 dm_exe(click tests/vm/click.c FRAMEWORKS ApplicationServices)
-dm_exe(menu_shown tests/vm/menu-shown.c ds_toggle.c FRAMEWORKS CoreFoundation OUTPUT_NAME menu-shown)
+dm_exe(menu_shown tests/vm/menu-shown.c src/ds_toggle.c FRAMEWORKS CoreFoundation OUTPUT_NAME menu-shown)
 dm_exe(viewtree_post gates/vm/viewtree-post.c FRAMEWORKS CoreFoundation OUTPUT_NAME viewtree-post)
 mavericks_assert_binary_compatible(darkmode_cli)
 
 # Dark Mode.app, the per-user helper that runs Auto (its LaunchAgent: packaging/dev.mavergreen.darkmode.helper.plist).
-dm_exe(dark_mode_app helper/main.m helper/DMHelper.m helper/DMScripting.m helper/DMStatusMenu.m helper/DMPlace.m helper/dm_locate.c ds_toggle.c ds_schedule.c ds_sun.c ds_zonetab.c
+dm_exe(dark_mode_app helper/main.m helper/DMHelper.m helper/DMScripting.m helper/DMStatusMenu.m helper/DMPlace.m helper/dm_locate.c src/ds_toggle.c src/ds_schedule.c src/ds_sun.c src/ds_zonetab.c
   OUTPUT_NAME "Dark Mode" FRAMEWORKS Cocoa CoreLocation IOKit ${CF} FLAGS -fobjc-arc)
 target_include_directories(dark_mode_app PRIVATE "${S}/helper")
 set_target_properties(dark_mode_app PROPERTIES MACOSX_BUNDLE TRUE
@@ -160,7 +160,7 @@ target_sources(dark_mode_app PRIVATE "${S}/helper/DarkMode.sdef")
 set_source_files_properties("${S}/helper/DarkMode.sdef" PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
 mavericks_assert_binary_compatible(dark_mode_app)
 # Its menu-bar item, built in-process from the helper's sources (the vm test helper-menu).
-dm_exe(it_helper_menu it_helper_menu.m helper/DMStatusMenu.m ds_toggle.c FRAMEWORKS Cocoa ${CF} FLAGS -fobjc-arc)
+dm_exe(it_helper_menu tests/it/it_helper_menu.m helper/DMStatusMenu.m src/ds_toggle.c FRAMEWORKS Cocoa ${CF} FLAGS -fobjc-arc)
 target_include_directories(it_helper_menu PRIVATE "${S}/helper")
 
 dm_exe(records proof/records.c OUT proof)
@@ -182,55 +182,55 @@ add_custom_command(OUTPUT "${B}/DarkMode.bundle/Contents/Info.plist"
 add_custom_target(DarkMode.bundle ALL DEPENDS "${B}/DarkMode.bundle/Contents/Info.plist")
 
 # The tests that run on 10.9, as make check ran them.
-dm_exe(sanity_checks sanity_checks.c ds_core.c ds_paint.c ds_coverage.c ds_remap.c ds_role.c FRAMEWORKS ${CF} LIBS objc)
-dm_exe(it_rebind_multi it_rebind_multi.c ds_rebind.c)
-dm_exe(it_rebind_late it_rebind_late.c SHARED OUTPUT_NAME it_rebind_late.dylib)
-dm_exe(it_rebind it_rebind.m ds_rebind.c ds_core.c FRAMEWORKS Cocoa ${CF} LIBS -Wl,-undefined,dynamic_lookup)
-dm_exe(it_textcolor it_textcolor.m ds_textcolor.c ds_color.c ds_paint.c ds_coverage.c FRAMEWORKS Cocoa)
-dm_exe(it_textview it_textview.m ds_textview.c ds_syscolor.c ds_color.c ds_remap.c ds_paint.c ds_coverage.c FRAMEWORKS Cocoa)
-dm_exe(it_syscolor it_syscolor.m ds_syscolor.c ds_listbg.c ds_color.c ds_paint.c ds_coverage.c FRAMEWORKS Cocoa)
+dm_exe(sanity_checks tests/unit/sanity_checks.c src/ds_core.c src/ds_paint.c src/ds_coverage.c src/ds_remap.c src/ds_role.c FRAMEWORKS ${CF} LIBS objc)
+dm_exe(it_rebind_multi tests/it/it_rebind_multi.c src/ds_rebind.c)
+dm_exe(it_rebind_late tests/it/it_rebind_late.c SHARED OUTPUT_NAME it_rebind_late.dylib)
+dm_exe(it_rebind tests/it/it_rebind.m src/ds_rebind.c src/ds_core.c FRAMEWORKS Cocoa ${CF} LIBS -Wl,-undefined,dynamic_lookup)
+dm_exe(it_textcolor tests/it/it_textcolor.m src/ds_textcolor.c src/ds_color.c src/ds_paint.c src/ds_coverage.c FRAMEWORKS Cocoa)
+dm_exe(it_textview tests/it/it_textview.m src/ds_textview.c src/ds_syscolor.c src/ds_color.c src/ds_remap.c src/ds_paint.c src/ds_coverage.c FRAMEWORKS Cocoa)
+dm_exe(it_syscolor tests/it/it_syscolor.m src/ds_syscolor.c src/ds_listbg.c src/ds_color.c src/ds_paint.c src/ds_coverage.c FRAMEWORKS Cocoa)
 add_library(viewtree SHARED gates/vm/viewtree.m)
 set_target_properties(viewtree PROPERTIES PREFIX "" SUFFIX "" OUTPUT_NAME viewtree.dylib LIBRARY_OUTPUT_DIRECTORY "${B}/gates/vm")
 target_compile_options(viewtree PRIVATE -Wall -O2)
 target_link_libraries(viewtree PRIVATE "-framework Cocoa" "-framework QuartzCore")
-dm_exe(it_viewtree it_viewtree.m ds_coverage.c FRAMEWORKS Cocoa QuartzCore)
+dm_exe(it_viewtree tests/it/it_viewtree.m src/ds_coverage.c FRAMEWORKS Cocoa QuartzCore)
 add_dependencies(it_viewtree viewtree)
-dm_exe(it_occurrence it_occurrence.m ds_occurrence.c ds_remap.c ds_color.c ds_paint.c ds_coverage.c ds_params.c ds_rebind.c
+dm_exe(it_occurrence tests/it/it_occurrence.m src/ds_occurrence.c src/ds_remap.c src/ds_color.c src/ds_paint.c src/ds_coverage.c src/ds_params.c src/ds_rebind.c
   FRAMEWORKS Cocoa QuartzCore DEFS DS_PARAMS_TEST=1)
 foreach(t it_textlayer it_titletext it_buttonimage it_statusitems it_menubar it_system)
-  dm_exe(${t} ${t}.m FRAMEWORKS Cocoa PAYLOAD)
+  dm_exe(${t} tests/it/${t}.m FRAMEWORKS Cocoa PAYLOAD)
 endforeach()
 foreach(t it_redraw it_switch)
-  dm_exe(${t} ${t}.m FRAMEWORKS Cocoa QuartzCore PAYLOAD)
+  dm_exe(${t} tests/it/${t}.m FRAMEWORKS Cocoa QuartzCore PAYLOAD)
 endforeach()
-dm_exe(it_textfield it_textfield.m FRAMEWORKS Cocoa FLAGS -fobjc-arc PAYLOAD)
-dm_exe(it_earlyload it_earlyload.m ds_toggle.c FRAMEWORKS Cocoa FLAGS -fobjc-arc PAYLOAD)
-dm_exe(it_iconview it_iconview.m ds_iconview.c ds_color.c ds_paint.c ds_coverage.c FRAMEWORKS Cocoa Quartz)
-dm_exe(it_titlebar it_titlebar.m ds_titlebar.c ds_paint.c ds_coverage.c FRAMEWORKS Cocoa QuartzCore)
-dm_exe(it_webview it_webview.m ds_webview.c ds_remap.c ds_color.c ds_paint.c ds_coverage.c ds_params.c FRAMEWORKS Cocoa WebKit)
-dm_exe(it_layerbg it_layerbg.m ds_layerbg.c ds_remap.c ds_color.c ds_paint.c ds_coverage.c ds_params.c ds_role.c
+dm_exe(it_textfield tests/it/it_textfield.m FRAMEWORKS Cocoa FLAGS -fobjc-arc PAYLOAD)
+dm_exe(it_earlyload tests/it/it_earlyload.m src/ds_toggle.c FRAMEWORKS Cocoa FLAGS -fobjc-arc PAYLOAD)
+dm_exe(it_iconview tests/it/it_iconview.m src/ds_iconview.c src/ds_color.c src/ds_paint.c src/ds_coverage.c FRAMEWORKS Cocoa Quartz)
+dm_exe(it_titlebar tests/it/it_titlebar.m src/ds_titlebar.c src/ds_paint.c src/ds_coverage.c FRAMEWORKS Cocoa QuartzCore)
+dm_exe(it_webview tests/it/it_webview.m src/ds_webview.c src/ds_remap.c src/ds_color.c src/ds_paint.c src/ds_coverage.c src/ds_params.c FRAMEWORKS Cocoa WebKit)
+dm_exe(it_layerbg tests/it/it_layerbg.m src/ds_layerbg.c src/ds_remap.c src/ds_color.c src/ds_paint.c src/ds_coverage.c src/ds_params.c src/ds_role.c
   FRAMEWORKS Cocoa QuartzCore)
-dm_exe(it_appviews it_appviews.m ds_appviews.c ds_layerbg.c ds_occurrence.c ds_rebind.c ds_fieldcell.c ds_syscolor.c
-  ds_color.c ds_remap.c ds_paint.c ds_coverage.c ds_params.c ds_role.c FRAMEWORKS Cocoa QuartzCore)
-dm_exe(it_catalogue it_catalogue.m gates/gate.m gates/harness.m gates/catalogue.m gates/pinned.m
+dm_exe(it_appviews tests/it/it_appviews.m src/ds_appviews.c src/ds_layerbg.c src/ds_occurrence.c src/ds_rebind.c src/ds_fieldcell.c src/ds_syscolor.c
+  src/ds_color.c src/ds_remap.c src/ds_paint.c src/ds_coverage.c src/ds_params.c src/ds_role.c FRAMEWORKS Cocoa QuartzCore)
+dm_exe(it_catalogue tests/it/it_catalogue.m gates/gate.m gates/harness.m gates/catalogue.m gates/pinned.m
   FRAMEWORKS Cocoa FLAGS -fno-objc-arc PAYLOAD)
 target_include_directories(it_catalogue PRIVATE "${S}/gates")
 dm_exe(test_gate gates/test_gate.m gates/gate.m OUT gates FRAMEWORKS Cocoa FLAGS -fno-objc-arc)
 target_include_directories(test_gate PRIVATE "${S}/gates")
-dm_exe(it_inspector it_inspector.m ds_textview.c ds_syscolor.c ds_textcolor.c ds_listbg.c ds_color.c ds_remap.c
-  ds_paint.c ds_coverage.c FRAMEWORKS Cocoa)
-dm_exe(it_listbg it_listbg.m ds_listbg.c ds_color.c ds_remap.c ds_paint.c ds_coverage.c FRAMEWORKS Cocoa)
-dm_exe(it_reference it_reference.c ds_reference.c)
-dm_exe(it_covreport it_covreport.c reference/report/covreport.c ds_reference.c DEFS COVREPORT_NO_MAIN)
+dm_exe(it_inspector tests/it/it_inspector.m src/ds_textview.c src/ds_syscolor.c src/ds_textcolor.c src/ds_listbg.c src/ds_color.c src/ds_remap.c
+  src/ds_paint.c src/ds_coverage.c FRAMEWORKS Cocoa)
+dm_exe(it_listbg tests/it/it_listbg.m src/ds_listbg.c src/ds_color.c src/ds_remap.c src/ds_paint.c src/ds_coverage.c FRAMEWORKS Cocoa)
+dm_exe(it_reference tests/it/it_reference.c src/ds_reference.c)
+dm_exe(it_covreport tests/it/it_covreport.c reference/report/covreport.c src/ds_reference.c DEFS COVREPORT_NO_MAIN)
 target_include_directories(it_covreport PRIVATE "${S}/reference/report")
-dm_exe(covreport reference/report/covreport.c ds_reference.c)
-dm_exe(schedule_test tests/schedule-test.c ds_sun.c ds_schedule.c ds_zonetab.c OUTPUT_NAME schedule-test)
+dm_exe(covreport reference/report/covreport.c src/ds_reference.c)
+dm_exe(schedule_test tests/schedule-test.c src/ds_sun.c src/ds_schedule.c src/ds_zonetab.c OUTPUT_NAME schedule-test)
 dm_exe(locate_test tests/locate-test.c helper/dm_locate.c OUTPUT_NAME locate-test)
-dm_exe(test_menubar test_menubar.c ds_menubar.c ds_statusitems.c ds_rebind.c ds_params.c FRAMEWORKS ${CF} LIBS objc)
-dm_exe(test_statusitems test_statusitems.c ds_statusitems.c ds_menubar.c ds_rebind.c ds_params.c FRAMEWORKS ${CF} LIBS objc)
-dm_exe(test_dock test_dock.c ds_dock.c ds_rebind.c ds_params.c FRAMEWORKS ${CF} LIBS objc)
-dm_exe(it_dock it_dock.m FRAMEWORKS Cocoa)
-dm_exe(it_params it_params.m ds_params.c FRAMEWORKS Foundation FLAGS -fno-objc-arc DEFS DS_PARAMS_TEST=1)
+dm_exe(test_menubar tests/unit/test_menubar.c src/ds_menubar.c src/ds_statusitems.c src/ds_rebind.c src/ds_params.c FRAMEWORKS ${CF} LIBS objc)
+dm_exe(test_statusitems tests/unit/test_statusitems.c src/ds_statusitems.c src/ds_menubar.c src/ds_rebind.c src/ds_params.c FRAMEWORKS ${CF} LIBS objc)
+dm_exe(test_dock tests/unit/test_dock.c src/ds_dock.c src/ds_rebind.c src/ds_params.c FRAMEWORKS ${CF} LIBS objc)
+dm_exe(it_dock tests/it/it_dock.m FRAMEWORKS Cocoa)
+dm_exe(it_params tests/it/it_params.m src/ds_params.c FRAMEWORKS Foundation FLAGS -fno-objc-arc DEFS DS_PARAMS_TEST=1)
 
 # dm_test(<name> <shell command>): run from the build directory, in make check's order.
 function(dm_test name)
@@ -255,7 +255,7 @@ dm_test(it-statusitems "sh gates/suite.sh ./it_statusitems")
 dm_test(dock-unit "sh gates/suite.sh ./test_dock")
 dm_test(it-menubar "sh gates/suite.sh ./it_menubar")
 dm_test(catalogue [=[out=`./it_catalogue 2>&1`; st=$?; echo "$out" | tail -1; [ $st -eq 0 ] || { echo "$out" | grep -v '^ok'; exit 1; }]=])
-dm_test(mipbundle "sh gates/suite.sh sh it_mipbundle.sh")
+dm_test(mipbundle "sh gates/suite.sh sh tests/it/it_mipbundle.sh")
 dm_test(reference "./it_reference")
 dm_test(records-test "sh gates/suite.sh sh proof/test_records.sh")
 dm_test(artifacts-absent "sh gates/suite.sh sh gates/test_artifacts_absent.sh")

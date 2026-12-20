@@ -30,7 +30,7 @@ SRC=$1 BID=$2 MODE=$3 WAIT=$4 OPEN=$5
 [ ! -e /usr/share/mip/disabled ] || { echo "vmshot: MIP is switched off (/usr/share/mip/disabled); is it our turn?" >&2; exit 3; }
 B=/tmp/dmbuild
 mkdir -p $B
-rsync -a --delete --exclude '*.o' --exclude 'it_*' --exclude 'sanity_checks' "$SRC/" $B/ 2>/dev/null || { rm -rf $B; cp -R "$SRC" $B; }
+rsync -a --delete --exclude '*.o' --exclude '/it_*' --exclude '/sanity_checks' "$SRC/" $B/ 2>/dev/null || { rm -rf $B; cp -R "$SRC" $B; }
 cd $B
 PATH=/usr/local/mavergreen/bin:$PATH
 { shipyard-cmake --preset x86_64 -B $B-x86_64 -DDARKMODE_VERSION=0 && shipyard-cmake --build $B-x86_64 --target DarkMode.bundle darkmode_cli; } >/tmp/vmshot-build.log 2>&1 || { cat /tmp/vmshot-build.log >&2; exit 1; }

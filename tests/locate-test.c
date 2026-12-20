@@ -1,6 +1,6 @@
 /* platform: host-agnostic */
 /* tests/locate-test.c: when the helper starts Core Location (helper/dm_locate.h). */
-#include "helper/dm_locate.h"
+#include "../helper/dm_locate.h"
 #include <stdio.h>
 
 static int fails;

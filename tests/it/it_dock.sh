@@ -14,7 +14,7 @@
 # Diagnostics (env): IT_SHOT=<file> a full-screen grab in dark; IT_DIAG=1
 # only restarts the Dock in dark and says whether the payload is loaded.
 set -u
-cd "$(dirname "$0")"
+cd "$(dirname "$0")/../.."
 MIP=/usr/share/mip
 [ -f "$MIP/disabled" ] || { echo "it_dock.sh: MIP is switched on: not our turn"; exit 3; }
 for f in darkmode.dylib darkmode it_dock mipbundle.sh proof/records; do

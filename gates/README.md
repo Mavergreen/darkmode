@@ -36,8 +36,8 @@ says how to regenerate each). Rules are proved against native
 | Where | Command | What |
 |---|---|---|
 | VM | `sh tests/vm-check.sh` | the whole suite, `it_catalogue` among it (`CATALOGUE OK`) |
-| VM | `sh it_statusitems.sh` (in the build directory, our MIP turn) | dm.statusitems.v1 in the real SystemUIServer and Notification Center: every status item light in dark, stock in light, no crash (`ITSTATUSITEMS-SUI OK`); not in `tests/vm-check.sh`, it takes MIP |
-| VM | `sh it_dock.sh` (in the build directory, our MIP turn) | dm.dock.v1 in the real Dock: the shelf dark in dark and stock in light across switches without a restart, on the left too, the running lights showing, Launchpad its own, no crash (`ITDOCK OK`); not in `tests/vm-check.sh`, it takes MIP |
+| VM | `sh tests/it/it_statusitems.sh` (in the build directory, our MIP turn) | dm.statusitems.v1 in the real SystemUIServer and Notification Center: every status item light in dark, stock in light, no crash (`ITSTATUSITEMS-SUI OK`); not in `tests/vm-check.sh`, it takes MIP |
+| VM | `sh tests/it/it_dock.sh` (in the build directory, our MIP turn) | dm.dock.v1 in the real Dock: the shelf dark in dark and stock in light across switches without a restart, on the left too, the running lights showing, Launchpad its own, no crash (`ITDOCK OK`); not in `tests/vm-check.sh`, it takes MIP |
 | VM | `IT_DUMP=/tmp/x ./it_catalogue` | also writes each entry's light and dark renders and a contact sheet |
 | Mojave | `sh gates/reference.sh` (on 10.14; the Mojave kit runs it too) | proves every rule on native DarkAqua; writes `reference/macos-<ver>.txt` and a contact sheet. After any gate source changes, run it on Mojave and commit its file: `gates-check` takes the highest version there |
 | host | `sh gates/check-reference.sh` | fails when a gate source (`catalogue.m`, the harness, the rule language) changed since the reference was written |
