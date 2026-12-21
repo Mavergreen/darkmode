@@ -1,17 +1,17 @@
 #!/bin/sh
 # platform: macOS-only -- 10.9 VM, Aqua session
 # tests/vm/prefpane-test.sh <build-dir> — the Dark Mode row in System Preferences ▸ General: the
-# payload (MIP on, this build's DarkMode.bundle) adds Light, Dark and Auto radios and the "Show Dark
-# Mode in menu bar" checkbox under 10.9's two-item "Appearance:" pop-up. The pane's controls are read
+# payload (MIP on, this build's DarkMode.bundle) adds Light, Dark and Auto radios and Auto's note
+# under 10.9's two-item "Appearance:" pop-up. The pane's controls are read
 # through the payload's view-tree probe (gates/vm/probe.sh, coverage on); a radio is clicked by a
 # synthesized mouse click at its frame, the pop-up's item by synthesized keys (click: only when the
-# topmost window there is this System Preferences'). Needs darkmode, click, menu-shown, viewtree-post,
+# topmost window there is this System Preferences'). Needs darkmode, click, viewtree-post,
 # gates/vm/viewtree.dylib, Dark Mode.app and DarkMode.bundle in <build-dir>; passwordless sudo, MIP
 # installed, and System Preferences not running (one already running is the user's, untouched):
 # without them, SKIP (exit 77). No other Dark Mode may run (its LaunchAgent, a stray): Auto turned on
 # here would have a real helper ask for the location, so the test fails first, touching nothing. It
 # quits only the instance it started. Leaves as it found them: the user's mode and Auto (restored
-# through darkmode, so running apps hear it), ShowInMenuBar, AutoPlace, AppleAquaColorVariant, System
+# through darkmode, so running apps hear it), AutoPlace, AppleAquaColorVariant, System
 # Preferences' saved window frame, MIP's state, the installed bundle (or none), the coverage flag and
 # its directory (made here, root's and 755, only when missing: a package install has none).
 # KEEP_TREE=<file>: launch 1's view tree is kept there. LANGS: the localizations localized_rows opens
@@ -39,7 +39,7 @@ skip_all() { echo "SKIP - prefpane ($1)"; echo "PREFPANE SKIP: $1"; exit 77; }  
 have_sudo() { [ "$(sudo -n id -u 2>/dev/null)" = 0 ]; }
 MIP=/usr/share/mip BUNDLE=$MIP/Bundles/DarkMode.bundle
 COV="/Library/Application Support/DarkMode/coverage"
-for f in darkmode click menu-shown viewtree-post gates/vm/viewtree.dylib "Dark Mode.app/Contents/MacOS/Dark Mode"; do
+for f in darkmode click viewtree-post gates/vm/viewtree.dylib "Dark Mode.app/Contents/MacOS/Dark Mode"; do
     [ -e "$B/$f" ] || { echo "FAIL - no $B/$f"; echo "PREFPANE FAIL"; exit 1; }
 done
 if ! have_sudo || [ ! -f $MIP/loader.dylib ] || [ ! -d "$B/DarkMode.bundle" ]; then
@@ -62,7 +62,6 @@ TMPDIR=$T; export TMPDIR
 APPTMP=$(getconf DARWIN_USER_TEMP_DIR)
 saved_style=$(defaults read -g AppleInterfaceStyle 2>/dev/null)
 saved_auto=$(defaults read -g AppleInterfaceStyleSwitchesAutomatically 2>/dev/null)
-saved_menu=$(defaults read $D ShowInMenuBar 2>/dev/null)
 saved_place=$(defaults read $D AutoPlace 2>/dev/null)
 saved_variant=$(defaults read -g AppleAquaColorVariant 2>/dev/null)
 FRAME="NSWindow Frame Main Window Frame SystemPreferencesApp 8.0"
@@ -100,8 +99,6 @@ cleanup() {
     # System Preferences (quit by now) writes its frame on quit: the one it had
     if [ -n "$saved_frame" ]; then defaults write com.apple.systempreferences "$FRAME" -string "$saved_frame"; else defaults delete com.apple.systempreferences "$FRAME" 2>/dev/null; fi
     if [ -n "$saved_place" ]; then defaults write $D AutoPlace -string "$saved_place"; else defaults delete $D AutoPlace 2>/dev/null; fi
-    # through dm_set_menu_shown, which posts: the menu bar's item follows now, not at the next post
-    "$B/menu-shown" "${saved_menu:-unset}"
     if [ -n "$saved_variant" ]; then defaults write -g AppleAquaColorVariant -int "$saved_variant"; else defaults delete -g AppleAquaColorVariant 2>/dev/null; fi
     # the mode and Auto last, through darkmode: it posts, so running apps follow, rather than
     # staying drawn as the test left them
@@ -198,11 +195,13 @@ click_on() {
     "$B/click" "$sp" $xy 2>"$T/click.err"
 }
 status_auto() { case $("$DM" status) in *" (auto)") return 0 ;; esac; return 1; }
-menu_shown() { v=$(defaults read $D ShowInMenuBar 2>/dev/null); [ "${v:-1}" = 1 ] && echo 1 || echo 0; }
 
-# row_present: the row (its label, radios, checkbox and Auto's note) below the two-item pop-up; every
-# control of Apple's still there, none under ours, all inside the window. Apple's labels and buttons,
-# and a radio of each matrix, as 10.9.5's General pane has them:
+# row_present: the row (its label, radios and Auto's note) below the two-item pop-up; every
+# control of Apple's still there, none under ours, all inside the window; in English, Highlight
+# color's pop-up 101 points under the two-item one, centre to centre (ds_prefpane.c's ROW_HEIGHT,
+# 69, plus 10.9's 32: the survey's ruling, as built 2026-12-20; frames are whole points, so
+# exactly). Apple's labels and buttons, and a radio of each matrix, as 10.9.5's General pane has
+# them:
 APPLE='Appearance:|For Buttons, Menus, and Windows|Highlight color:|Sidebar icon size:|Show scroll bars:|Click in the scroll bar to:|Ask to keep changes when closing documents|Close windows when quitting an application|Recent items:|Use LCD font smoothing when available'
 RADIOS='Automatically based on mouse or trackpad|Jump to the next page'
 row_check() {   # row_check <controls> [any]: prints what is wrong, nothing if all is well; any: another
@@ -214,9 +213,10 @@ row_check() {   # row_check <controls> [any]: prints what is wrong, nothing if a
                                     num(p,2) < num(q,2) + num(q,4) && num(q,2) < num(p,2) + num(p,4) }
     BEGIN { n = apple == "" ? 0 : split(apple, A, "|"); for (i = 1; i <= n; i++) want[A[i]] = 1
             n = radios == "" ? 0 : split(radios, R, "|"); for (i = 1; i <= n; i++) radio[R[i]] = 1
-            ours["Dark Mode:"] = ours["Light"] = ours["Dark"] = ours["Auto"] = ours["Show Dark Mode in menu bar"] = 1 }
+            ours["Dark Mode:"] = ours["Light"] = ours["Dark"] = ours["Auto"] = 1 }
     $2 == "WINDOW" { win = $1; next }
-    $2 == "NSPopUpButton" { pops++; if ($4 == "items=2" && (anchor == "" || num($1,2) < num(anchor,2))) anchor = $1 }
+    $2 == "NSPopUpButton" { pops++; pop[pops] = $1; if ($4 == "items=2" && (anchor == "" || num($1,2) < num(anchor,2))) anchor = $1 }
+    $3 == "Highlight color:" { hlabel = $1 }
     $2 == "NSMatrix" { for (k in radio) if (index($3, k "=")) seen[k]++ }
     { r[NR] = $1; t[NR] = $3; seen[$3]++
       if (($3 in ours) || index($3, "Switches at sunset and sunrise") == 1) { mine[NR] = 1; if (!($3 in ours)) note++ } }
@@ -228,6 +228,14 @@ row_check() {   # row_check <controls> [any]: prints what is wrong, nothing if a
         if (note != 1) print "Auto'"'"'s note seen " note + 0 " times"
         for (k in want) if (!seen[k]) print "Apple'"'"'s \"" k "\" missing"
         for (k in radio) if (!seen[k]) print "Apple'"'"'s radio \"" k "\" missing"
+        if (apple != "" && anchor != "" && hlabel != "") {
+            hpop = ""
+            for (i = 1; i <= pops; i++) { m = num(pop[i],2) + num(pop[i],4) / 2
+                if (m >= num(hlabel,2) && m <= num(hlabel,2) + num(hlabel,4)) hpop = pop[i] }
+            gap = num(hpop,2) + num(hpop,4) / 2 - (num(anchor,2) + num(anchor,4) / 2)
+            if (hpop == "") print "no pop-up beside \"Highlight color:\""
+            else if (gap != 101) print "Highlight color'"'"'s pop-up " gap " under the two-item one, not 101"
+        }
         for (i in r) {
             side = num(r[i],1) < num(win,1) || num(r[i],1) + num(r[i],3) > num(win,1) + num(win,3)
             if ((side && (any != "any" || (i in mine))) || num(r[i],2) < num(win,2) ||
@@ -272,14 +280,6 @@ else
     if ! click_on Dark; then bad hand_choice_ends_auto "$(cat "$T/click.err")"
     elif within 20 status_is dark; then ok hand_choice_ends_auto; else bad hand_choice_ends_auto "Dark: status '$("$DM" status)'"; fi
 fi
-
-# menu_checkbox: a click at "Show Dark Mode in menu bar" -> ShowInMenuBar flips within 2 s; again -> back
-m0=$(menu_shown)
-menu_is() { [ "$(menu_shown)" = "$1" ]; }
-if ! click_on "Show Dark Mode in menu bar"; then bad menu_checkbox "$(cat "$T/click.err")"
-elif ! within 20 menu_is $((1 - m0)); then bad menu_checkbox "still $(menu_shown) after a click"
-elif ! click_on "Show Dark Mode in menu bar"; then bad menu_checkbox "$(cat "$T/click.err")"
-elif within 20 menu_is "$m0"; then ok menu_checkbox; else bad menu_checkbox "$(menu_shown) after a second click, not $m0"; fi
 
 # reflects_elsewhere: `darkmode light` while the pane is open -> Light selected within 2 s: trees
 # taken until one shows it, each stamped with when it was read (no System Events: an ssh session's
@@ -342,7 +342,7 @@ else
     said=$(sudo -n syslog -k PID "$sp" 2>/dev/null | grep -c 'darkmode: General pane: LookPref has no willSelect of the expected kind')
     if [ "$hook" = "HOOK ds_prefpane_add_row bare 0 0 subviews 0" ] &&
        [ "$across" = "HOOK ds_prefpane_add_row across 0 subviews 2 box {{10, 10}, {120, 280}} frame {{0, 0}, {400, 300}}" ] &&
-       [ "$tall" = "HOOK ds_prefpane_add_row tall 1 ours 7 under 1" ] &&
+       [ "$tall" = "HOOK ds_prefpane_add_row tall 1 ours 6 under 1" ] &&
        [ "$hookable" = "HOOK ds_prefpane_hookable LookPref 1 NSObject 0" ] &&
        [ "$logs" = 1 ] && [ "$said" = 1 ] && within 20 kill -0 "$sp" 2>/dev/null; then ok unexpected_layout
     else bad unexpected_layout "hook '$hook'; '$across'; '$tall'; '$hookable'; log lines $logs (hookable's: $said); running: $(kill -0 "$sp" 2>/dev/null && echo yes || echo no)"; fi

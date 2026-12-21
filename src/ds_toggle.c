@@ -80,7 +80,6 @@ static int domain_set(const char *k, int on) {
     return failed;
 }
 
-int dm_menu_shown(void) { return domain_flag(DM_MENU_KEY, 1); }
 int dm_unproven_on(void) { return domain_flag(DM_UNPROVEN_KEY, 0); }
 
 static void set_style(int dark) { global_set(DM_STYLE_KEY, dark ? CFSTR("Dark") : NULL); }
@@ -99,12 +98,6 @@ int dm_apply_mode(int dark) {
 int dm_set_auto(int on) {
     global_set(DM_AUTO_KEY, on ? kCFBooleanTrue : NULL);
     return finish(global_sync());
-}
-
-int dm_set_menu_shown(int on) {
-    int failed = domain_set(DM_MENU_KEY, on);
-    notify_post(DM_NOTIFY_KEY);   /* ours alone: the theme did not change, so no app is told it did */
-    return failed;
 }
 
 int dm_set_unproven(int on) { return domain_set(DM_UNPROVEN_KEY, on); }   /* no app is told: each reads it at launch */

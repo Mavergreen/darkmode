@@ -6,8 +6,8 @@
 /* The Dark Mode row in System Preferences ▸ General (Appearance.prefPane,
    com.apple.preference.general, principal class LookPref): under 10.9's
    two-item "Appearance:" pop-up, the label "Dark Mode:", the radios Light,
-   Dark and Auto, Auto's note ("Switches at sunset and sunrise", then the
-   helper's DM_PLACE_KEY text) and the checkbox "Show Dark Mode in menu bar".
+   Dark and Auto, and Auto's note ("Switches at sunset and sunrise", then the
+   helper's DM_PLACE_KEY text).
    The pane's view grows by the row's height and Apple's controls below the
    pop-up move down as much. Layout: docs/surveys/2026-12-general-pane.md.
    Pure C over the Objective-C runtime, GC-neutral (System Preferences on
