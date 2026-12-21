@@ -257,7 +257,8 @@ stop_helper
 "$DM" light
 
 # payload_reaches_helper: with MIP on and our bundle (targets.conf's block list), the payload loads
-# into Dark Mode.app (dev.mavergreen.darkmode.helper: its status item is to be themed), and not into
+# into Dark Mode.app (dev.mavergreen.darkmode.helper: kept off the block list as this case's subject;
+# theming it gains nothing, it has no windows), and not into
 # an app whose bundle id is dev.mavergreen.darkmode, which the block list names: so MIP's exclusion
 # matches the id exactly, not as a prefix. The second app is a copy of the helper with that id. Auto
 # is off: neither copy locates or switches.

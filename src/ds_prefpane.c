@@ -17,7 +17,7 @@
 static SEL S(const char *name) { return sel_registerName(name); }
 
 /* The row's views carry these tags: Light's says the row is there. */
-enum { TAG_LABEL = 0x444d5001, TAG_LIGHT, TAG_DARK, TAG_AUTO, TAG_NOTE, TAG_PLACE, TAG_MENU };
+enum { TAG_LABEL = 0x444d5001, TAG_LIGHT, TAG_DARK, TAG_AUTO, TAG_NOTE, TAG_PLACE };
 
 /* The layout (docs/surveys/2026-12-general-pane.md, its ruling), in points
    down from the two-item pop-up's vertical centre. */
@@ -26,12 +26,13 @@ enum { TAG_LABEL = 0x444d5001, TAG_LIGHT, TAG_DARK, TAG_AUTO, TAG_NOTE, TAG_PLAC
 #define BUTTON_H    18.0 /* a regular radio or checkbox, as 10.9's own */
 #define NOTE_TOP    46   /* Auto's note, its first line's top */
 #define NOTE_LINE   14   /* Mojave's note line pitch */
-#define MENU_CENTRE 90   /* the checkbox's centre */
-#define ROW_HEIGHT  84   /* the pane grows, and Apple's controls below move down, by this (and by
-                            as much again as the row itself moves down: ds_prefpane_add_row) */
+#define ROW_HEIGHT  69   /* the pane grows, and Apple's controls below move down, by this (and by
+                            as much again as the row itself moves down: ds_prefpane_add_row): the
+                            next row's centre 33 under the note's second line, as Mojave's Recent
+                            items is under its note */
 #define NOTE_TEXT   "Switches at sunset and sunrise"
 
-enum { NSSwitchButton = 3, NSRadioButton = 4, NSLineBreakByTruncatingTail = 4,
+enum { NSRadioButton = 4, NSLineBreakByTruncatingTail = 4,
        NSViewMinYMargin = 8, NSViewMaxYMargin = 32 };
 enum { NSLayoutAttributeTop = 3, NSLayoutAttributeBottom = 4, NSLayoutAttributeCenterY = 10,
        NSLayoutAttributeBaseline = 11 };
@@ -58,13 +59,13 @@ static int unexpected(const char *why) {
     static int logged;
     if (!logged) {
         logged = 1;
-        syslog(LOG_NOTICE, "darkmode: General pane: %s: no Dark Mode row added (the menu bar and the darkmode command still switch)", why);
+        syslog(LOG_NOTICE, "darkmode: General pane: %s: no Dark Mode row added (the darkmode command and AppleScript still switch)", why);
     }
     return 0;
 }
 
 /* the row's views that change, kept (CFRetain: a root under GC) */
-static id g_light, g_dark, g_auto, g_place, g_menu;
+static id g_light, g_dark, g_auto, g_place;
 static id g_target;
 
 static void keep(id *slot, id v) {
@@ -78,12 +79,12 @@ static void keep(id *slot, id v) {
 static id tagged(id main, long tag) { return MSG(id, id, SEL, long)(main, S("viewWithTag:"), tag); }
 static void keep_row(id main) {
     keep(&g_light, tagged(main, TAG_LIGHT)); keep(&g_dark, tagged(main, TAG_DARK)); keep(&g_auto, tagged(main, TAG_AUTO));
-    keep(&g_place, tagged(main, TAG_PLACE)); keep(&g_menu, tagged(main, TAG_MENU));
+    keep(&g_place, tagged(main, TAG_PLACE));
 }
 
 static void set_state(id b, int on) { if (b) MSG(void, id, SEL, long)(b, S("setState:"), on ? 1 : 0); }
 
-/* The row as the settings are: the mode, Auto, ShowInMenuBar and, while Auto is on, the helper's
+/* The row as the settings are: the mode, Auto and, while Auto is on, the helper's
    place note (with Auto off it says nothing: a place Auto is not using would mislead). */
 static void refresh(void) {
     if (!g_light) return;
@@ -91,7 +92,6 @@ static void refresh(void) {
     set_state(g_light, !autoon && !dark);
     set_state(g_dark, !autoon && dark);
     set_state(g_auto, autoon);
-    set_state(g_menu, dm_menu_shown());
     CFPreferencesSynchronize(CFSTR(DM_DOMAIN), kCFPreferencesCurrentUser, kCFPreferencesAnyHost);
     CFPropertyListRef p = autoon ? CFPreferencesCopyValue(CFSTR(DM_PLACE_KEY), CFSTR(DM_DOMAIN), kCFPreferencesCurrentUser, kCFPreferencesAnyHost) : 0;
     CFStringRef s = p && CFGetTypeID(p) == CFStringGetTypeID() ? (CFStringRef)p : CFSTR("");
@@ -100,7 +100,7 @@ static void refresh(void) {
     if (p) CFRelease(p);
 }
 
-/* the radios' and the checkbox's target: a class made at run time (no __objc_imageinfo) */
+/* the radios' target: a class made at run time (no __objc_imageinfo) */
 static void act_choose(id self, SEL _cmd, id sender) {
     (void)self; (void)_cmd;
     long tag = MSG(long, id, SEL)(sender, S("tag"));
@@ -109,17 +109,11 @@ static void act_choose(id self, SEL _cmd, id sender) {
     else if (tag == TAG_AUTO) dm_set_auto(1);
     refresh();
 }
-static void act_menu(id self, SEL _cmd, id sender) {
-    (void)self; (void)_cmd;
-    dm_set_menu_shown(MSG(long, id, SEL)(sender, S("state")) == 1);
-    refresh();
-}
 static id target(void) {
     if (g_target) return g_target;
     Class c = (Class)objc_getClass("DMPrefPaneTarget");
     if (!c && (c = objc_allocateClassPair((Class)objc_getClass("NSObject"), "DMPrefPaneTarget", 0))) {
         class_addMethod(c, S("dmChoose:"), (IMP)act_choose, "v@:@");
-        class_addMethod(c, S("dmMenu:"), (IMP)act_menu, "v@:@");
         objc_registerClassPair(c);
     }
     if (!c) return 0;
@@ -128,8 +122,8 @@ static id target(void) {
     return g_target = t;
 }
 
-/* Changes made elsewhere while the pane is open: the mode, Auto and ShowInMenuBar (the CLI, the menu
-   bar, the helper: DM_NOTIFY_KEY) and the helper's place note (DM_PLACE_NOTE), on one port. */
+/* Changes made elsewhere while the pane is open: the mode and Auto (the CLI, AppleScript, the
+   helper: DM_NOTIFY_KEY) and the helper's place note (DM_PLACE_NOTE), on one port. */
 static void changed(CFMachPortRef port, void *msg, CFIndex size, void *info) {
     (void)port; (void)msg; (void)size; (void)info;
     refresh();
@@ -339,12 +333,6 @@ int ds_prefpane_add_row(id main) {
     MSG(void, id, SEL, unsigned long)(MSG(id, id, SEL)(place, S("cell")), S("setLineBreakMode:"), NSLineBreakByTruncatingTail);
     place_at(place, nx, c + NOTE_TOP + NOTE_LINE, nw, frame_of(note).size.height);
     add(main, place);
-
-    /* the checkbox, under the radios at the pop-up's left edge */
-    id menu = button(CFSTR("Show Dark Mode in menu bar"), NSSwitchButton, "dmMenu:", TAG_MENU);
-    f = frame_of(menu);
-    place_at(menu, af.origin.x, c + MENU_CENTRE - BUTTON_H / 2, f.size.width, BUTTON_H);
-    add(main, menu);
 
     keep_row(main);
     if (MSG(signed char, id, SEL, SEL)(main, S("respondsToSelector:"), S("setNeedsLayout:")))

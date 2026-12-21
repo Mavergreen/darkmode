@@ -2,12 +2,12 @@
 # platform: macOS-only -- 10.9 VM, Aqua session
 # tests/vm/toggle-test.sh <build-dir> — the one switch, per user: `darkmode` sets and reads
 # Apple's keys in the running user's global preferences, tells everyone, and the payload follows.
-# Needs the built darkmode, notelisten, menu-shown, winlum (given a pid), it_switch and
+# Needs the built darkmode, notelisten, winlum (given a pid), it_switch and
 # DarkMode.bundle in <build-dir>, and passwordless sudo for the cases that make a user or install the
-# bundle (those say SKIP without it). Leaves ShowInMenuBar, TryUnproven, the user's mode and Auto (restored through
+# bundle (those say SKIP without it). Leaves TryUnproven, the user's mode and Auto (restored through
 # darkmode, so running apps hear it), MIP's state (on or off) and the installed bundle as it found them.
 B=${1:-.}
-DM=$B/darkmode NL=$B/notelisten WL=$B/winlum MS=$B/menu-shown
+DM=$B/darkmode NL=$B/notelisten WL=$B/winlum
 fail=0
 ok() { echo "ok - $1"; }
 bad() { echo "FAIL - $1${2:+ ($2)}"; fail=1; }
@@ -15,9 +15,7 @@ skip() { echo "SKIP - $1 ($2)"; }
 T=$(mktemp -d "${TMPDIR:-/tmp}/toggle-test.XXXXXX") || exit 1
 saved_style=$(defaults read -g AppleInterfaceStyle 2>/dev/null)
 saved_auto=$(defaults read -g AppleInterfaceStyleSwitchesAutomatically 2>/dev/null)
-saved_menu=$(defaults read dev.mavergreen.darkmode ShowInMenuBar 2>/dev/null)
 saved_unproven=$(defaults read dev.mavergreen.darkmode TryUnproven 2>/dev/null)
-menu_touched=0
 MIP=/usr/share/mip BUNDLE=$MIP/Bundles/DarkMode.bundle
 if [ -e $MIP/disabled ]; then mip_was_off=1; else mip_was_off=0; fi
 mip_touched=0 dmtest_made=0 te_pid=
@@ -33,7 +31,6 @@ cleanup() {
         sudo -n dscl . -delete /Users/dmtest 2>/dev/null
         sudo -n rm -rf /Users/dmtest
     fi
-    [ $menu_touched = 0 ] || "$MS" "${saved_menu:-unset}"
     if [ -z "$saved_unproven" ]; then defaults delete dev.mavergreen.darkmode TryUnproven 2>/dev/null
     elif [ "$saved_unproven" = 0 ]; then defaults write dev.mavergreen.darkmode TryUnproven -bool false
     else defaults write dev.mavergreen.darkmode TryUnproven -bool true; fi
@@ -83,19 +80,6 @@ wait $lp
 if grep -qx 'darwin dev.mavergreen.darkmode.changed' "$T/notes" && grep -qx 'distributed AppleInterfaceThemeChangedNotification' "$T/notes"; then
     ok both_notifications
 else bad both_notifications "heard: $(tr '\n' ';' < "$T/notes")"; fi
-
-# menu_checkbox_posts_ours_alone: showing or hiding the menu-bar item posts our note (the helper and
-# the pane follow it), not Apple's theme note: no theme changed. ShowInMenuBar put back after.
-menu_touched=1
-"$NL" dev.mavergreen.darkmode.changed AppleInterfaceThemeChangedNotification 3 > "$T/notes2" &
-lp=$!
-n=0; while ! grep -q ready "$T/notes2" 2>/dev/null && [ $n -lt 20 ]; do sleep 0.1; n=$((n+1)); done
-"$MS" 0
-wait $lp
-"$MS" "${saved_menu:-unset}"; menu_touched=0
-if grep -qx 'darwin dev.mavergreen.darkmode.changed' "$T/notes2" && ! grep -q '^distributed' "$T/notes2"; then
-    ok menu_checkbox_posts_ours_alone
-else bad menu_checkbox_posts_ours_alone "heard: $(tr '\n' ';' < "$T/notes2")"; fi
 
 # payload_follows: it_switch's modal case, where every switch is the setting alone (dm_set_mode: the
 # preference and both notifications), the payload following by the notification. Not its timing case:

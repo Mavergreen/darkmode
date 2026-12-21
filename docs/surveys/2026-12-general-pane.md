@@ -97,13 +97,24 @@ frames move).
 ## Ruling: the 10.9 row
 
 ```
+                                                  (as built, 2026-12-20)
  Appearance:  [ Blue ▾ ]  For Buttons, Menus, and Windows       (10.9's, unchanged)
   Dark Mode:  (•) Light    ( ) Dark     ( ) Auto                (new)
                                             Switches at sunset and sunrise
                                             Using New York (Date & Time)
-              [x] Show Dark Mode in menu bar                    (new)
- Highlight color: [ Blue ▾ ]                                     (10.9's, 84 lower)
+ Highlight color: [ Blue ▾ ]                                     (10.9's, 69 lower)
 ```
+
+2026-12-20: the checkbox "Show Dark Mode in menu bar", and the menu-bar item it
+showed, were dropped (the maintainer's call: the row, the `darkmode` command,
+AppleScript and Auto are enough, and Mojave has no such item either). The
+measurements and the ruling below stand as made; what changed is the end of
+the row. Highlight color now comes under Auto's note as Mojave's Recent items
+comes under the note before it: its centre 33 under the note's second line
+(Mojave: 32.75). The pane grows by 69 points, not 84: as built on 10.9.5 the
+window is 668 x 566 and Highlight color's centre 190 from its top (the pop-up
+101 under the Appearance pop-up's). The checkbox lines below record what was
+built until then.
 
 - Order: the row comes right under 10.9's "Appearance:" pop-up, where Mojave
   has its Light/Dark choice next to its accent colour (Mojave's is above it;

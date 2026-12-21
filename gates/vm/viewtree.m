@@ -202,7 +202,7 @@ static void hooks(NSString *tmp) {
     CGFloat h = [tall frame].size.height, cap_bottom = h - NSMinY([cap frame]), first = h;
     unsigned long ours = 0;
     for (NSView *v in [tall subviews])
-        if ([v tag] >= 0x444d5001 && [v tag] <= 0x444d5007) { ours++; if (h - NSMaxY([v frame]) < first) first = h - NSMaxY([v frame]); }
+        if ([v tag] >= 0x444d5001 && [v tag] <= 0x444d5006) { ours++; if (h - NSMaxY([v frame]) < first) first = h - NSMaxY([v frame]); }
     fprintf(g_out, "HOOK ds_prefpane_add_row tall %d ours %lu under %d\n", t, ours, first >= cap_bottom);
     [pop release]; [cap release]; [tall release];
     if (!hookable) { fprintf(g_out, "HOOK ds_prefpane_hookable absent\n"); return; }

@@ -145,12 +145,11 @@ dm_exe(darkmode_cli src/darkmode.c src/ds_toggle.c FRAMEWORKS ${CF} OUTPUT_NAME 
 dm_exe(notelisten tests/vm/notelisten.c FRAMEWORKS ${CF})
 dm_exe(winlum tests/vm/winlum.c FRAMEWORKS ${CF})
 dm_exe(click tests/vm/click.c FRAMEWORKS ApplicationServices)
-dm_exe(menu_shown tests/vm/menu-shown.c src/ds_toggle.c FRAMEWORKS CoreFoundation OUTPUT_NAME menu-shown)
 dm_exe(viewtree_post gates/vm/viewtree-post.c FRAMEWORKS CoreFoundation OUTPUT_NAME viewtree-post)
 mavericks_assert_binary_compatible(darkmode_cli)
 
 # Dark Mode.app, the per-user helper that runs Auto (its LaunchAgent: packaging/dev.mavergreen.darkmode.helper.plist).
-dm_exe(dark_mode_app helper/main.m helper/DMHelper.m helper/DMScripting.m helper/DMStatusMenu.m helper/DMPlace.m helper/dm_locate.c src/ds_toggle.c src/ds_schedule.c src/ds_sun.c src/ds_zonetab.c
+dm_exe(dark_mode_app helper/main.m helper/DMHelper.m helper/DMScripting.m helper/DMPlace.m helper/dm_locate.c src/ds_toggle.c src/ds_schedule.c src/ds_sun.c src/ds_zonetab.c
   OUTPUT_NAME "Dark Mode" FRAMEWORKS Cocoa CoreLocation IOKit ${CF} FLAGS -fobjc-arc)
 target_include_directories(dark_mode_app PRIVATE "${S}/helper")
 set_target_properties(dark_mode_app PROPERTIES MACOSX_BUNDLE TRUE
@@ -160,9 +159,6 @@ set_target_properties(dark_mode_app PROPERTIES MACOSX_BUNDLE TRUE
 target_sources(dark_mode_app PRIVATE "${S}/helper/DarkMode.sdef")
 set_source_files_properties("${S}/helper/DarkMode.sdef" PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
 mavericks_assert_binary_compatible(dark_mode_app)
-# Its menu-bar item, built in-process from the helper's sources (the vm test helper-menu).
-dm_exe(it_helper_menu tests/it/it_helper_menu.m helper/DMStatusMenu.m src/ds_toggle.c FRAMEWORKS Cocoa ${CF} FLAGS -fobjc-arc)
-target_include_directories(it_helper_menu PRIVATE "${S}/helper")
 
 dm_exe(records proof/records.c OUT proof)
 # The bundle step runs records on the building host, which may be Linux: a build of its own with the
@@ -272,7 +268,6 @@ dm_test(helper "sh ${S}/tests/vm/helper-test.sh ${B}")
 dm_test(applescript "sh ${S}/tests/vm/applescript-test.sh ${B} helper")
 dm_test(applescript-sysevents "sh ${S}/tests/vm/applescript-test.sh ${B} sysevents")
 set_tests_properties(applescript-sysevents PROPERTIES SKIP_RETURN_CODE 77)   # no MIP, or System Events already running
-dm_test(helper-menu "sh gates/suite.sh ./it_helper_menu ./darkmode")
 dm_test(prefpane "sh ${S}/tests/vm/prefpane-test.sh ${B}")
 set_tests_properties(prefpane PROPERTIES SKIP_RETURN_CODE 77)   # no MIP, or System Preferences already open
 

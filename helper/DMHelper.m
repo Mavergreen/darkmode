@@ -1,7 +1,6 @@
 /* platform: macOS-only -- Dark Mode.app */
 #import "DMHelper.h"
 #import "DMPlace.h"
-#import "DMStatusMenu.h"
 #include <IOKit/IOKitLib.h>
 #include <notify.h>
 #include <stdio.h>
@@ -68,10 +67,8 @@ static int view_place(void *ctx, ds_place *out)
 
 @implementation DMHelper {
     DMPlace *_place;
-    DMStatusMenu *_statusMenu;   /* the menu-bar item: it follows the settings itself */
     dispatch_source_t _timer;
     BOOL _autoOn;
-    BOOL _menuShown;         /* the menu checkbox, as last seen: its post is no reason to switch now */
     int _notifyToken;
     NSString *_noteWritten;
     /* the test hook's fake clock */
@@ -100,8 +97,6 @@ static int view_place(void *ctx, ds_place *out)
     const char *src = getenv("DM_HELPER_SOURCES");
     if (src && *src) _sourcesPath = [NSString stringWithUTF8String:src];
 
-    _statusMenu = [[DMStatusMenu alloc] init];
-
     __weak DMHelper *weakSelf = self;
     _place = [[DMPlace alloc] initWithChange:^{ [weakSelf locationChanged]; }];
 
@@ -129,7 +124,6 @@ static int view_place(void *ctx, ds_place *out)
     }];
 
     _autoOn = dm_auto_is_on();
-    _menuShown = dm_menu_shown() != 0;
     if (_autoOn) {
         /* login: the right mode before the user starts working (and no location question at login
            unless the user already said yes: keepLocating) */
@@ -156,8 +150,7 @@ static int view_place(void *ctx, ds_place *out)
 /* DM_NOTIFY_KEY: the mode or Auto changed, by anyone (our own switches included). */
 - (void)settingChanged
 {
-    BOOL was = _autoOn, menu = dm_menu_shown() != 0, menuChanged = menu != _menuShown;
-    _menuShown = menu;
+    BOOL was = _autoOn;
     if (![self autoStillOn]) return;
     if (!was) {
         _autoOn = YES;
@@ -165,9 +158,9 @@ static int view_place(void *ctx, ds_place *out)
         [self replan:YES];   /* Auto just turned on: no idle wait */
     } else {
         /* Posts coalesce: one with Auto on, as it was, may be a quick off-then-on, or `darkmode auto`
-           again; both are Auto turned on, so at once. Only the menu checkbox's post is not, and
-           neither is the echo of our own switch (the mode then matches the sun: no switch either way). */
-        [self replan:!menuChanged];
+           again; both are Auto turned on, so at once. So may be the echo of our own switch: the mode
+           then matches the sun, no switch either way. */
+        [self replan:YES];
     }
 }
 

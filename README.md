@@ -21,8 +21,7 @@ on any host, with [shipyard](https://github.com/Mavergreen/shipyard). On 10.9,
 ## How to use
 
 System Preferences ▸ General gains a Dark Mode row under Appearance: Light,
-Dark or Auto, and "Show Dark Mode in menu bar", for a menu-bar item that
-offers the same three. In a shell, as yourself (not with sudo):
+Dark or Auto. In a shell, as yourself (not with sudo):
 
     darkmode dark | light | auto | toggle | status
 
